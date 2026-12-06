@@ -1511,7 +1511,7 @@ class LsdynaKeywordIndexProvider {
                     activeCancellationToken = cancellationToken;
                     let nextRoots;
                     if (this.projectSession) {
-                        const handle = await this.projectSession({ action: 'open', rootFile }, cancellationToken);
+                        const handle = await this.projectSession({ action: 'open', rootFile, options: { keywordView: true } }, cancellationToken);
                         if (cancellationToken?.isCancellationRequested || scanGeneration !== this.scanGeneration) {
                             await this.projectSession({ action: 'release', lease: handle.lease }); return;
                         }

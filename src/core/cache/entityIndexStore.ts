@@ -286,18 +286,11 @@ export class EntityIndexStore {
         });
     }
 
-    appendProjectRows(build: EntityIndexBuild, input: any[], token?: Token) {
+    async appendProjectRows(build: EntityIndexBuild, input: any[], token?: Token) {
         const { normalizeKeyword } = require('../keywordDisplayIdentity');
         const { resolveKeywordCategory, getCategory } = require('../keywordCategory');
-        const rows = input.map(({ key, sequence, value, fileOrder }) => {
-            const keyword = value.type === 'keyword' ? normalizeKeyword(value.keyword) : '';
-            const category = keyword ? resolveKeywordCategory(keyword).primaryCategory : '';
-            const payload = JSON.stringify(value);
-            return [build.generation, key, sequence, value.type, value.filePath || '', fileOrder, keyword, category,
-                getCategory(category)?.displayIndex ?? 9999, value.startLine ?? -1, value.endLine ?? -1, payload];
-        });
-        if (Buffer.byteLength(JSON.stringify(rows)) > BATCH_BYTES) throw new RangeError('Project write batch exceeds budget');
-        return this.serial(() => this.cancellable(() => this.appendWithEviction(async () => {
+        let rows = [], bytes = 2;
+        const write = () => this.serial(() => this.cancellable(() => this.appendWithEviction(async () => {
             await this.assertCapacity(); await this.own(build);
             for (let offset = 0; offset < rows.length; offset += 64) {
                 throwIfCancellationRequested(token);
@@ -309,12 +302,36 @@ export class EntityIndexStore {
                     end_line=excluded.end_line,payload=excluded.payload`, batch.flat());
             }
         }, token), token));
+        for (const { key, sequence, value, fileOrder } of input) {
+            const keyword = value.type === 'keyword' ? normalizeKeyword(value.keyword) : '';
+            const category = keyword ? resolveKeywordCategory(keyword).primaryCategory : '';
+            const row = [build.generation, key, sequence, value.type, value.filePath || '', fileOrder, keyword, category,
+                getCategory(category)?.displayIndex ?? 9999, value.startLine ?? -1, value.endLine ?? -1, JSON.stringify(value)];
+            const size = Buffer.byteLength(JSON.stringify(row)) + 1;
+            if (size + 2 > BATCH_BYTES) throw new RangeError('Project write batch exceeds budget');
+            if (rows.length && bytes + size > BATCH_BYTES) {
+                await write();
+                rows = []; bytes = 2;
+            }
+            rows.push(row); bytes += size;
+        }
+        if (rows.length) await write();
     }
 
-    projectRows(build: EntityIndexBuild, request: any, token?: Token) {
+    projectRows(build: EntityIndexBuild, request: any, token?: Token, published = false) {
         return this.serial(async () => {
             throwIfCancellationRequested(token);
-            await this.own(build);
+            if (published) {
+                const touched = await this.run("UPDATE generations SET accessed=? WHERE generation=? AND shard=? AND state='published'",
+                    [this.now(), build.generation, build.key]);
+                if (!touched) throw new Error('Expired project view');
+            } else {
+                // A page queued before publication may run immediately after the publishing transaction.
+                try { await this.own(build); } catch (error) {
+                    if (!await this.get("SELECT 1 FROM generations WHERE generation=? AND owner=? AND state='published'",
+                        [build.generation, build.owner])) throw error;
+                }
+            }
             const clauses = ['generation=?'], args: any[] = [build.generation];
             if (request.action === 'read') {
                 clauses.push('sequence>?'); args.push(request.after ?? 0);

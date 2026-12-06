@@ -123,7 +123,7 @@ async function main() {
             if (hostError) throw hostError;
             await attachTargets();
             for (const candidate of contexts.values()) {
-                try { if(await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.goto button:not(:disabled)') && !!document.querySelector('.viewport')")){ context=candidate;break; } } catch {}
+                try { if(await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.search-float button[type=submit]:not(:disabled)') && !!document.querySelector('.viewport .field.queryable') && !!document.querySelector('.navigation-field')")){ context=candidate;break; } } catch {}
             }
             if(!context) await delay(100);
         }
@@ -274,7 +274,7 @@ async function main() {
         // Poll outside Runtime.evaluate so the 30-second CDP call timeout cannot truncate the scan budget.
         const reloadDeadline=Date.now()+120000;
         while (!reload.reloaded && Date.now()<reloadDeadline) {
-            const state=await evaluate(context, `({ready:!document.querySelector('.goto button').disabled,warning:document.querySelector('.status.warning')?.textContent,trace:window.reloadTrace})`);
+            const state=await evaluate(context, `({ready:!document.querySelector('.search-float button[type=submit]').disabled,warning:document.querySelector('.status.warning')?.textContent,trace:window.reloadTrace})`);
             if(state.warning)throw Error('Reload failed: '+JSON.stringify(state));
             if(state.ready) {reload.reloaded=true;reload.reloadTrace=state.trace;}
             else await delay(100);
@@ -286,7 +286,6 @@ async function main() {
             const target = await evaluate(context, `(() => {
                 if(document.querySelector('.record-edit,textarea')) throw Error('Record editor is still exposed');
                 const field = document.querySelector('.field');
-                const row = field.closest('.line');
                 const target = JSON.parse(field.getAttribute('data-vscode-context'));
                 field.click();
                 return { line:target.line, token:target.token, text:field.textContent, label:document.querySelector('.open-native').title };
@@ -311,7 +310,7 @@ async function main() {
             while (!context && Date.now() < readyDeadline) {
                 await attachTargets();
                 for (const candidate of contexts.values()) {
-                    try { if (await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.goto button:not(:disabled)') && !!document.querySelector('.open-native:not(:disabled)')")) { context = candidate; break; } } catch {}
+                    try { if (await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.open-native:not(:disabled)') && !!document.querySelector('.viewport .field.queryable')")) { context = candidate; break; } } catch {}
                 }
                 if (!context) await delay(100);
             }
@@ -364,7 +363,7 @@ async function main() {
             while (!recoveryContext && Date.now() < recoveryDeadline) {
                 await attachTargets();
                 for (const candidate of contexts.values()) {
-                    try { if (await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.goto button:not(:disabled)') && !!document.querySelector('.viewport')?.textContent.includes('230000') && /Recovered unsaved changes|已恢复未保存的修改/.test(document.querySelector('.status').textContent)")) { recoveryContext=candidate;break; } } catch {}
+                    try { if (await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.search-float button[type=submit]:not(:disabled)') && !!document.querySelector('.viewport')?.textContent.includes('230000') && /Recovered unsaved changes|已恢复未保存的修改/.test(document.querySelector('.status').textContent)")) { recoveryContext=candidate;break; } } catch {}
                 }
                 if (!recoveryContext) await delay(100);
             }
@@ -425,6 +424,22 @@ async function main() {
                 const viewport=document.querySelector('.viewport');
                 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
                 document.querySelector('.field-heading button')?.click();
+                const input = document.querySelector('.goto input'), button = document.querySelector('.goto button');
+                const setLine = line => {
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(line));
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                };
+                setLine(50000000); await wait(30);
+                if (!button.disabled) throw Error('Jump outside confirmed lines enabled');
+                setLine(400); await wait(30);
+                if (button.disabled) throw Error('Jump to scanned line disabled');
+                button.click();
+                const visible = n => [...document.querySelectorAll('.line-number')].some(row => Number(row.textContent) === n);
+                for (let i=0; i<100 && !visible(400); i++) await wait(20);
+                if (!visible(400)) throw Error('Scanned line did not appear during indexing');
+                setLine(1); await wait(30); button.click();
+                for (let i=0; i<100 && !visible(1); i++) await wait(20);
+                if (!visible(1)) throw Error('Return to file head failed');
                 const first=Number(document.querySelector('.line-number').textContent);
                 for(let i=0;i<80;i++) {
                     viewport.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',bubbles:true,cancelable:true}));
@@ -438,7 +453,7 @@ async function main() {
                 for(let i=0;i<3;i++) {viewport.dispatchEvent(new KeyboardEvent('keydown',{key:'PageUp',bubbles:true,cancelable:true}));await wait(50);}
                 const back=Number(document.querySelector('.line-number').textContent);
                 if(!(paged>first && wheeled>paged && back<wheeled) || !document.querySelector('.index-progress')) throw Error('Navigation blocked during indexing');
-                return {first,paged,wheeled,back};
+                return {first,paged,wheeled,back,confirmedJump:400,unavailableJump:50000000};
             }).toString() + ')()');
             if (early.navigation.paged <= progress.lines) throw Error('Paging did not cross the indexed frontier');
             fs.writeFileSync(path.join(root,'continue-index'),'continue');

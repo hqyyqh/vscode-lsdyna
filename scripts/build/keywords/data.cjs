@@ -378,13 +378,37 @@ function rebuild(root = ROOT, destination) {
     const index = referenceGenerator.buildIndex(JSON.parse(outputs.get('keywords/runtime/schema/field_data.json')),manual.rules,
         {runtimeId:manual.manifest.runtimeId,manifestSha256:manual.manifestSha256,lsppHandoffSha256:inputs[handoffPath]},handoff,
         require(path.join(coreRoot,'keywordSchema')),
-        compilerInputs['keywords/sources/semantic-inputs/entity_reference_user_exclusions.v2.json.gz']);
+        compilerInputs['keywords/sources/semantic-inputs/entity_reference_user_exclusions.v2.json.gz'], bundles['input-form'].manifest.value.keywords,
+        undefined, bundles['semantic-v2'].manifest.value.optionSpellingIndex);
     index.lsppBlockedReferences = referenceGenerator.writeBlockedRuntime(index.blockedReferences,
         path.join(destination,'keywords/runtime/references/lspp_reference_blockers.runtime.json.gz'));
     delete index.blockedReferences;
     outputs.set('keywords/runtime/references/field_reference_index.json',Buffer.from(JSON.stringify(index,null,2)+'\n'));
     outputs.set('keywords/runtime/references/lspp_reference_blockers.runtime.json.gz',fs.readFileSync(path.join(destination,'keywords/runtime/references/lspp_reference_blockers.runtime.json.gz')));
     for (const [file, bytes] of outputs) write(destination,file,bytes);
+    const nameSourceFile = 'keywords/authoring/engineering/nativeFileNames.json';
+    const nameSource = read(path.join(root, nameSourceFile));
+    inputs[nameSourceFile] = sha(fs.readFileSync(path.join(root, nameSourceFile)));
+    assert.equal(nameSource.sourceSha256, bundles['input-form'].manifest.value.dataset.sha256);
+    const recognition = require(path.join(coreRoot, 'keywordRecognition'));
+    const schema = read(path.join(destination, 'keywords/runtime/schema/field_data.json'));
+    const snippets = Object.keys(read(path.join(destination, 'snippets/lsdyna.json')));
+    recognition.setKnownKeywordSnippets(new Set(snippets.filter(key => key.startsWith('*')).map(key => key.slice(1).toUpperCase())));
+    const names = new Set();
+    const rejected = new Set(nameSource.rejected);
+    for (const group of nameSource.accepted) {
+        assert.equal(group.keywordsSha256, sha(Buffer.from(JSON.stringify(group.keywords))));
+        for (const name of group.keywords) {
+            assert.match(name, /^[A-Z0-9][A-Z0-9_+/-]*$/);
+            assert.ok(!rejected.has(name), 'Conflicting native file evidence: ' + name);
+            assert.ok(!names.has(name), 'Duplicate native file evidence: ' + name);
+            names.add(name);
+        }
+    }
+    const nameFile = 'keywords/runtime/engineering/nativeFileNames.json';
+    const delta = [...names].filter(name => !recognition.hasExistingKeywordBinding(name, schema)).sort();
+    outputs.set(nameFile, Buffer.from(JSON.stringify(delta) + '\n'));
+    write(destination, nameFile, outputs.get(nameFile));
     const schemaFile = 'keywords/runtime/schema/field_data.json';
     const schemaGenerator = require('../generate-field-schema-runtime.cjs');
     schemaGenerator.generateFieldSchemaRuntime({ inputPath: path.join(destination, schemaFile),

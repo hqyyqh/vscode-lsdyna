@@ -51,7 +51,7 @@ function copyVisibleSelection(event: ClipboardEvent<HTMLDivElement>, state: Larg
 }
 
 export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTransport }) {
-    const [cursor, setCursor] = useState<{ line: number; token?: string } | null>(null);
+    const [cursor, setCursor] = useState<{ line: number; field?: LargeFileFieldSpan } | null>(null);
     const [state, setState] = useState<LargeFileViewerState | null>(null);
     const [displayLine, setDisplayLine] = useState(0);
     const [lineTarget, setLineTarget] = useState<number | null>(null);
@@ -90,6 +90,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
                 if (next.indexing !== 'loading' || previous.indexing !== 'loading' ||
                     (next.scannedBytes || 0) <= (previous.scannedBytes || 0)) return;
                 const progress = { ...previous, scannedBytes: next.scannedBytes,
+                    confirmedLineCount: Math.max(previous.confirmedLineCount || 0, next.confirmedLineCount || 0),
                     availableLineCount: Math.max(previous.availableLineCount || 0, next.availableLineCount || 0) };
                 currentState.current = progress;
                 if (next.anchorLine === desiredLine.current) desiredLine.current = null;
@@ -269,13 +270,16 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
         setPixelOffset(0);
         return run(action, reportFalse);
     };
+    const gotoNumber = Number(gotoLine);
+    const canGoto = !state.stale && Number.isSafeInteger(gotoNumber) && gotoNumber > 0 &&
+        (state.indexing === 'ready' || (state.indexing === 'loading' &&
+            (gotoNumber <= (state.confirmedLineCount || 0) || state.lines.some(row => row.lineNumber === gotoNumber - 1))));
     const submitGoto = (event: FormEvent) => {
         event.preventDefault();
-        const parsed = Number(gotoLine);
-        if (Number.isSafeInteger(parsed) && parsed > 0 && !state.stale && state.indexing === 'ready') {
+        if (canGoto) {
             setCursor(null);
-            setLineTarget(Math.min(lastLine, parsed - 1));
-            navigate(parsed - 1);
+            setLineTarget(Math.min(lastLine, gotoNumber - 1));
+            navigate(gotoNumber - 1);
         }
     };
     const submitSearch = async (event: FormEvent, direction: -1 | 1 = 1) => {
@@ -350,9 +354,17 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
         <header className="titlebar">
             <button type="button" className="open-native" title={state.labels.openNative} aria-label={state.labels.openNative}
                 disabled={state.stale || !shownLines.length} onClick={() => void run(next => {
-                    const target = cursor && shownLines.some(row => row.lineNumber === cursor.line && (!cursor.token || row.fields.some(field => field.token === cursor.token))) ? cursor
-                        : { line: (shownLines.some(row => row.lineNumber === lineTarget) ? lineTarget! : undefined) ?? (shownLines.some(row => row.lineNumber === next.navigationTarget?.line) ? next.navigationTarget!.line : displayLineRef.current) };
-                    return transport.openNative(next.revision, next.lines.some(row => row.lineNumber === target.line) ? target.line : displayLineRef.current, target.token);
+                    const row = cursor && shownLines.some(row => row.lineNumber === cursor.line)
+                        ? next.lines.find(row => row.lineNumber === cursor.line) : undefined;
+                    if (row) {
+                        // Index completion can renew field tokens while the same source span stays visible.
+                        const field = row.fields.find(field => field.startColumn === cursor?.field?.startColumn &&
+                            field.endColumn === cursor?.field?.endColumn && field.label === cursor?.field?.label);
+                        return transport.openNative(next.revision, row.lineNumber, field?.token);
+                    }
+                    const line = (shownLines.some(row => row.lineNumber === lineTarget) ? lineTarget! : undefined) ??
+                        (shownLines.some(row => row.lineNumber === next.navigationTarget?.line) ? next.navigationTarget!.line : displayLineRef.current);
+                    return transport.openNative(next.revision, next.lines.some(row => row.lineNumber === line) ? line : displayLineRef.current, undefined);
                 }, false)}><span className="codicon codicon-edit" aria-hidden="true" /></button>
             <form className="goto" onSubmit={submitGoto}>
                 <label htmlFor="goto-line">{state.labels.line}</label>
@@ -363,7 +375,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
                             setGotoLine(String(displayLineRef.current + 1));
                     }}
                     onChange={event => setGotoLine(event.target.value)} />
-                <button type="submit" title={state.labels.gotoHint} disabled={state.indexing !== 'ready' || state.stale} aria-label={state.labels.goto}><span className="codicon codicon-go-to-file" aria-hidden="true" /></button>
+                <button type="submit" title={state.labels.gotoHint} disabled={!canGoto} aria-label={state.labels.goto}><span className="codicon codicon-go-to-file" aria-hidden="true" /></button>
             </form>
             <form className="search-float" onSubmit={submitSearch}>
             <button type="button" className="search-mode" aria-pressed={searchMode === 'keyword'}
@@ -414,7 +426,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
             <div className="deck" style={{ '--line-digits': digits, transform: `translateY(${-translation}px)` } as CSSProperties}>
                 {shownLines.map(line => <LineRow key={line.lineNumber} line={line} state={lineTarget === null ? state : { ...state, search: { ...state.search, currentLine: undefined }, navigationTarget: { line: lineTarget, startColumn: 0, endColumn: 0 } }}
                     point={target => { setCursor(target); setLineTarget(target.line); }}
-                    select={token => { setCursor({ line: line.lineNumber, token }); if (!state.stale) void run(next => transport.selectField(next.revision, token)); }}
+                    select={field => { setCursor({ line: line.lineNumber, field }); if (!state.stale) void run(next => transport.selectField(next.revision, field.token)); }}
                     query={token => { if (!state.stale) void run(next => transport.queryField(next.revision, token)); }} />)}
             </div>
             </div>
@@ -425,10 +437,10 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
 }
 
 function LineRow({ line, state, select, query, point }: {
-    point: (target: { line: number; token?: string }) => void;
+    point: (target: { line: number }) => void;
     line: LargeFileViewerLine;
     state: LargeFileViewerState;
-    select: (token: string) => void;
+    select: (field: LargeFileFieldSpan) => void;
     query: (token: string) => void;
 }) {
     const fields = [...line.fields].sort((left, right) => left.startColumn - right.startColumn);
@@ -472,11 +484,11 @@ function FieldSpan({ field, text, selected, target, select, query, context }: {
     text: ReactNode;
     selected: boolean;
     target: boolean;
-    select: (token: string) => void;
+    select: (field: LargeFileFieldSpan) => void;
     query: (token: string) => void;
 }) {
     return <button data-vscode-context={context} type="button" className={`field ${selected ? 'selected' : ''} ${field.queryable ? 'queryable' : ''} ${target ? 'navigation-field' : ''}`}
-        title={field.label} onClick={() => select(field.token)}
+        title={field.label} onClick={() => select(field)}
         onKeyDown={event => {
             if (event.key !== 'Enter') return;
             event.stopPropagation();

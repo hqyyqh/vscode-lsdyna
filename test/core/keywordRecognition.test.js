@@ -15,6 +15,30 @@ const cases = [
 ];
 
 describe('shared keyword recognition', () => {
+    it('recognizes verified native input names without inferring suffix combinations', () => {
+        for (const name of ['EM_CIRCUIT_SOURCE_TITLE', 'EM_EOS_PERMEABILITY_TITLE', 'ICFD_MODEL_POROUS_TITLE',
+            'IGA_1D_BREP_TITLE', 'IGA_2D_BREP_TITLE', 'INTERFACE_DE_HBOND_ID', 'INTERFACE_DE_HBOND_TITLE',
+            'ALE_STRUCTURED_MESH_CONTROL_POINTS_ID', 'ELEMENT_SOLID_H64_TITLE', 'ALE_AMBIENT_HYDROSTATIC_ID']) {
+            assert.equal(isKnownKeywordName('*' + name.toLowerCase()), true, name);
+            assert.equal(suggestSimilarKeywords(name).tier, 'none');
+            const unknown = spelling => validator.collectKeywordValidationDiagnostics(fakeDoc('*' + spelling + '\n*END'), () => false)
+                .some(item => item.code === 'unknown-keyword');
+            assert.equal(unknown(name), false, name);
+            assert.equal(unknown(name + '_UNKNOWN'), true);
+        }
+    });
+
+    it('covers the complete accepted evidence through the product name entry point', () => {
+        const evidence = require('../../keywords/authoring/engineering/nativeFileNames.json');
+        const { keywordDataPath } = require('../../out/core/keywordDataPath');
+        const names = require(keywordDataPath('engineering/nativeFileNames.json'));
+        assert.deepEqual(names, [...new Set(names)].sort());
+        for (const group of evidence.accepted)
+            for (const name of group.keywords) assert.equal(isKnownKeywordName(name), true, name);
+        for (const rejected of evidence.rejected) assert.ok(!names.includes(rejected), rejected);
+        assert.equal(evidence.normalizedOutput.INTERFACE_DE_HBOND_TITLE, '*INTERFACE_DE_HBOND_ID');
+    });
+
     it('recognizes attached input-format markers and validates slash spellings', () => {
         validator.init(new Set(['NODE', 'END']));
         for (const name of ['CONSTRAINED_JOINT_REVOLUTE_ID', 'MAT_054/055_TITLE', 'MAT_3-PARAMETER_BARLAT_TITLE'])

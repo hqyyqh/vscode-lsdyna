@@ -80,12 +80,26 @@ function resultState(status: EntityReferencesViewState['status'] = 'ready'): Ent
 test('keeps empty-view controls in the native title bar and preserves follow status', async () => {
     const { api } = transport(state());
     render(<EntityReferencesApp transport={api} />);
-    expect(await screen.findByText('正在跟随光标')).toBeVisible();
+    expect(await screen.findByText('跟随光标已开启')).toBeVisible();
     expect(screen.queryByRole('button', { name: '查找对象' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', {name:/选择主文件/})).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开启跟随光标' })).not.toBeInTheDocument();
-    expect(screen.getByText('正在跟随光标')).toBeVisible();
+    expect(screen.getByText('跟随光标已开启')).toBeVisible();
+});
+
+test('shows the cursor preference when results are pinned and unpinned', async () => {
+    const value = resultState(), t = transport(value);
+    render(<EntityReferencesApp transport={t.api} />);
+    const status = await screen.findByRole('status', { name: value.labels.follow });
+    expect(status).toHaveTextContent('跟随光标已开启');
+    const pinned = { ...value.activeSession!, pinned: true };
+    act(() => t.publish({ ...value, revision: 4, activeSession: pinned }));
+    expect(status).toHaveTextContent('结果已固定，跟随光标已暂停');
+    act(() => t.publish({ ...value, revision: 5 }));
+    expect(status).toHaveTextContent('跟随光标已开启');
+    act(() => t.publish({ ...value, revision: 6, following: false, activeSession: pinned }));
+    expect(status).toHaveTextContent('跟随光标已关闭');
 });
 
 test('shows the host failure instead of the empty hint and clears it on the next state', async () => {
@@ -120,11 +134,11 @@ test.each(['ready', 'partial'] as const)('keeps %s results visually stable durin
     vi.mocked(t.api.open).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     render(<EntityReferencesApp transport={t.api} />);
     const row = await screen.findByRole('button', { name: /\*LOAD_CURVE/ });
-    const statusBefore = screen.queryByRole('status')?.textContent;
+    const statusBefore = screen.queryByRole('status', { name: '' })?.textContent;
     await userEvent.click(row);
     expect(row).toBeEnabled();
     expect(row.closest('.results')).not.toHaveClass('unavailable');
-    expect(screen.queryByRole('status')?.textContent).toBe(statusBefore);
+    expect(screen.queryByRole('status', { name: '' })?.textContent).toBe(statusBefore);
     expect(screen.queryByText('正在处理…')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument();
 
@@ -210,7 +224,7 @@ test.each(['stale', 'needs-refresh', 'incomplete'] as const)('explains %s and di
     const { api } = transport(initial);
     render(<EntityReferencesApp transport={api} />);
     await screen.findByRole('main');
-    expect(screen.getByRole('status')).toHaveTextContent(initial.labels[status]);
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent(initial.labels[status]);
     expect(screen.queryByText('internal-error-code')).not.toBeInTheDocument();
     expect(screen.getByText('技术详情')).toBeVisible();
     expect(screen.getByRole('button', { name: /\*LOAD_CURVE/ })).toBeDisabled();
@@ -266,8 +280,8 @@ test.each(['ready', 'partial', 'stale', 'incomplete', 'missing'] as const)('dist
     render(<EntityReferencesApp transport={transport(initial).api} />);
     await screen.findByRole('main');
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-    if (status === 'ready') expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    else expect(screen.getByRole('status')).toHaveTextContent(initial.labels[status]);
+    if (status === 'ready') expect(screen.queryByRole('status', { name: '' })).not.toBeInTheDocument();
+    else expect(screen.getByRole('status', { name: '' })).toHaveTextContent(initial.labels[status]);
     if (status !== 'missing') expect(screen.queryByText(initial.labels.missing)).not.toBeInTheDocument();
 });
 

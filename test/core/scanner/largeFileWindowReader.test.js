@@ -39,6 +39,55 @@ describe('largeFileWindowReader', () => {
         assert.deepEqual(bounded.lines, window.lines);
     });
 
+    it('keeps Include-only leaf facts separate and reads mixed-case directives split across chunks', async () => {
+        const file = path.join(root, 'leaf.k'), child = path.join(root, 'child.k');
+        const { createProjectIndexer } = require('../../../out/core/project/projectIndexer');
+        const indexer = createProjectIndexer();
+        const prefix = '$ padding\n'.repeat(104857);
+        fs.writeFileSync(file, prefix + '*NODE\n1,0,0,0\n');
+        const leaf = await indexer.buildProjectIndex(file, { structureOnly: true, includeGraphOnly: true });
+        assert.equal(leaf.fileIndexes.get(file).scanStats.mode, 'include-graph');
+        const full = await indexer.buildProjectIndex(file, { structureOnly: true });
+        assert(full.fileIndexes.get(file).keywordBlocks.some(row => row.keyword === '*NODE'));
+        fs.writeFileSync(child, '*END\n');
+        fs.writeFileSync(file, prefix + '  *iNcLuDe\nchild.k\n');
+        const graph = await indexer.buildProjectIndex(file, { structureOnly: true, includeGraphOnly: true });
+        assert(graph.files.includes(child));
+    });
+
+    it('upgrades an active Include probe when a full structure subscriber joins', async function () {
+        this.timeout(10000);
+        const file = path.join(root, 'shared-leaf.k');
+        fs.writeFileSync(file, '*NODE\n' + '1,0,0,0\n'.repeat(140000));
+        let started, loads = 0;
+        const ready = new Promise(resolve => { started = resolve; });
+        const indexer = require('../../../out/core/project/projectIndexer').createProjectIndexer({
+            loadFileStructure: async (name, options) => {
+                loads++;
+                if (options.includeGraphOnly) {
+                    started();
+                    const deadline = Date.now() + 5000;
+                    while (!options.needsFullStructure() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 1));
+                }
+                return require('../../../out/core/scanner/fileIndexBuilder').buildFileStructure(name, options);
+            },
+        });
+        const graph = indexer.buildProjectIndex(file, { structureOnly: true, includeGraphOnly: true });
+        await ready;
+        const [tree, full] = await Promise.all([graph, indexer.buildProjectIndex(file, { structureOnly: true })]);
+        assert.equal(loads, 1);
+        assert.deepEqual(tree.files, full.files);
+        assert.equal(full.fileIndexes.get(file).keywordBlocks[0].dataLineCount, 140000);
+    });
+
+    it('finds numeric literals spanning input chunks after skipping complete lines', async () => {
+        const file = path.join(root, 'boundary.k');
+        const prefix = '0\n'.repeat(65535);
+        fs.writeFileSync(file, prefix + '12345\n0\n12345');
+        const result = await searchLargeFileLiteral(file, '12345');
+        assert.deepEqual(result.matches.map(row => row.lineNumber), [65535, 65537]);
+    });
+
     it('continues before indexing, preserving byte cursors across BOM, CRLF and truncated lines', async () => {
         const filePath = path.join(root, 'progress.key');
         const rows = ['\ufeff*KEYWORD', '中'.repeat(30000), ...Array.from({ length: 1000 }, (_, i) => `row-${i}`)];
@@ -79,6 +128,20 @@ describe('largeFileWindowReader', () => {
         await buildFileIndex(filePath, { highWaterMark:16,onProgress:event=>events.push(event) });
         assert(events.length > 0);
         assert(events.every(event=>typeof event === 'object' && event.phase === 'references'));
+    });
+
+    it('bounds the initial preview without inventing a newline or caching a partial row', async () => {
+        const file = path.join(root, 'long-first-line.k');
+        fs.writeFileSync(file, 'x'.repeat(1024 * 1024) + '\n*END');
+        const preview = await readLargeFileWindow(file, null, 0, { previewHead: true });
+        assert.equal(preview.partialPreview, true);
+        assert.equal(preview.lines.length, 1);
+        assert.equal(preview.lines[0].truncated, true);
+        assert.equal(preview.cursor, undefined);
+        assert.equal(preview.lineCount, undefined);
+        const full = await readLargeFileWindow(file, null, 0);
+        assert.equal(full.lines[1].text, '*END');
+        assert.equal(full.lineCount, 2);
     });
 
     it('bounds pathological lines and detects stale signatures', async () => {

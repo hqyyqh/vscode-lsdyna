@@ -6275,11 +6275,13 @@ describe('LS-DYNA keyword option interactions', () => {
 
         try {
             const provider = new LsdynaKeywordOptionsCodeLensProvider();
-            const doc = fakeDoc('*NODE\n*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE\n*NOT_A_VERIFIED_KEYWORD\n');
+            const doc = fakeDoc('*NODE\n*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE\n*NOT_A_VERIFIED_KEYWORD\n*INTERFACE_DE_HBOND_TITLE\n');
             const lenses = provider.provideCodeLenses(doc);
             const nodeLenses = lenses.filter(lens => lens.range.start.line === 0);
             const optionLenses = lenses.filter(lens => lens.range.start.line === 1);
 
+            assert.deepEqual(lenses.filter(lens => lens.range.start.line === 3).map(lens => lens.command.command),
+                ['extension.selectKeyword']);
             assert.equal(nodeLenses.length, 3);
             const nodeManagerLens = nodeLenses.find(lens => lens.command.command === 'extension.lsdynaChooseKeywordOptions');
             assert.ok(nodeManagerLens);

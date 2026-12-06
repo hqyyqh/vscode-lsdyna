@@ -16,6 +16,17 @@ describe('progressive entity queries', function() {
         fs.writeFileSync(file, '*NODE\n1,0,0,0\n');
         return { root, file, query: { rootFile: file, scope: 'single-file', targetKind: 'node', id: 1 } };
     }
+    it('keeps stable missing Include occurrences current until their target appears', async () => {
+        const { file, root } = fixture();
+        const target = path.join(root, 'missing.k');
+        const row = { fromFile: file, fileName: 'missing.k', filePath: target, lineIndex: 1 };
+        const entry = { files: [], includeOccurrences: [{ ...row, missing: true }],
+            missingFiles: [row], searchPaths: new Map([[file, [root]]]) };
+        const service = new ProgressiveEntityQueries();
+        assert.equal(await service.current(entry), true);
+        fs.writeFileSync(target, '*END\n');
+        assert.equal(await service.current(entry), false);
+    });
     it('rejects concurrent low-memory queries before reading files or creating SQLite storage', async () => {
         const { root, file, query } = fixture();
         fs.unlinkSync(file);

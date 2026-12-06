@@ -429,6 +429,94 @@ describe('bounded project sessions', () => {
         assert.equal(scans.get(child), 3);
     });
 
+    it('restores committed keyword pages and rebuilds when an unresolved Include appears', async function () {
+        this.timeout(20000);
+        const dir = temporary(path.join(os.tmpdir(), 'keyword-view-'));
+        const root = path.join(dir, 'main.k'), child = path.join(dir, 'new.k');
+        fs.writeFileSync(root, '*INCLUDE\nnew.k\n*END\n');
+        const store = await require('../../out/core/cache/entityIndexStore').EntityIndexStore.open(dir);
+        let builds = 0;
+        const run = async () => {
+            const indexer = createProjectIndexer({ getFileSignature: entityFileSignature });
+            const sessions = new ProjectSessions((...args) => { builds++; return indexer.buildProjectIndex(...args); },
+                16 * 1024 * 1024, undefined, async () => store);
+            try {
+                const handle = await sessions.open(root, { keywordView: true });
+                await drain(sessions, handle);
+                const page = await request(sessions, { action: 'keywords', ...handle });
+                assert.equal(page.state, 'complete');
+                return page.rows.map(row => row.keyword);
+            } finally { await sessions.clear(); }
+        };
+        try {
+            const first = await run();
+            assert.deepEqual(await run(), first);
+            assert.equal(builds, 1);
+            fs.writeFileSync(child, '*NODE\n1,0,0,0\n');
+            assert((await run()).includes('NODE'));
+            assert.equal(builds, 2);
+        } finally { await store.close(); }
+    });
+
+    it('pages the dependency manifest across SQLite facts for a large Include tree', async function () {
+        this.timeout(30000);
+        const dir = temporary(path.join(os.tmpdir(), 'keyword-manifest-')), root = path.join(dir, 'main.k');
+        const children = Array.from({ length: 205 }, (_, i) => 'child-' + i + '.k');
+        for (const child of children) fs.writeFileSync(path.join(dir, child), '*END\n');
+        fs.writeFileSync(root, children.map(child => '*INCLUDE\n' + child + '\n').join(''));
+        const store = await require('../../out/core/cache/entityIndexStore').EntityIndexStore.open(dir);
+        let builds = 0;
+        try {
+            for (let run = 0; run < 2; run++) {
+                const indexer = createProjectIndexer({ getFileSignature: entityFileSignature });
+                const sessions = new ProjectSessions((...args) => { builds++; return indexer.buildProjectIndex(...args); },
+                    16 * 1024 * 1024, undefined, async () => store);
+                try {
+                    const handle = await sessions.open(root, { keywordView: true });
+                    const result = await drain(sessions, handle);
+                    assert.equal(result.page.state, 'complete');
+                    const page = await request(sessions, { action: 'keywords', ...handle });
+                    assert.equal(page.total, 410);
+                } finally { await sessions.clear(); }
+            }
+            assert.equal(builds, 1);
+        } finally { await store.close(); }
+    });
+
+    it('does not announce a completed keyword view when the source changes during manifest storage', async () => {
+        const dir = temporary(path.join(os.tmpdir(), 'keyword-changed-')), root = path.join(dir, 'main.k');
+        fs.writeFileSync(root, '*KEYWORD\n*END\n');
+        const store = await require('../../out/core/cache/entityIndexStore').EntityIndexStore.open(dir);
+        const append = store.appendFacts.bind(store);
+        store.appendFacts = async (build, facts, token) => {
+            await append(build, facts, token);
+            if (facts.some(row => row.section === 'manifest')) fs.appendFileSync(root, '*NODE\n1,0,0,0\n');
+        };
+        const indexer = createProjectIndexer({ getFileSignature: entityFileSignature });
+        const sessions = new ProjectSessions(indexer.buildProjectIndex, 16 * 1024 * 1024, undefined, async () => store);
+        try {
+            const handle = await sessions.open(root, { keywordView: true });
+            assert.equal((await drain(sessions, handle)).page.state, 'incomplete');
+        } finally { await sessions.clear(); await store.close(); }
+    });
+
+    it('keeps the completed keyword view usable if optional persistence fails', async () => {
+        const dir = temporary(path.join(os.tmpdir(), 'keyword-publication-')), root = path.join(dir, 'main.k');
+        fs.writeFileSync(root, '*NODE\n1,0,0,0\n');
+        const store = await require('../../out/core/cache/entityIndexStore').EntityIndexStore.open(dir);
+        let publications = 0;
+        store.publish = async () => { publications++; throw Error('injected failure'); };
+        const sessions = new ProjectSessions(createProjectIndexer({ getFileSignature: entityFileSignature }).buildProjectIndex,
+            16 * 1024 * 1024, undefined, async () => store);
+        try {
+            const handle = await sessions.open(root, { keywordView: true });
+            assert.equal((await drain(sessions, handle)).page.state, 'complete');
+            const page = await request(sessions, { action: 'keywords', ...handle });
+            assert.equal(page.rows[0].keyword, 'NODE');
+            assert.equal(publications, 1);
+        } finally { await sessions.clear(); await store.close(); }
+    });
+
     it('rejects wrong protocol versions and malformed cursors', async () => {
         const sessions = new ProjectSessions(async () => ({ fileIndexes: new Map() }));
         await assert.rejects(sessions.request({ action: 'open', protocolVersion: -1 }), /protocol mismatch/);

@@ -122,6 +122,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
         currentSummaryAccumulator = null;
     }
 
+    let chunkHasParameters = true;
     function processLine(lineBuffer, startOffset, currentLine) {
         options.onLineStart?.(currentLine, startOffset);
         if (opaqueActive) {
@@ -134,7 +135,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
         }
 
         const activeBlock = currentBlockOpen ? blocks[blocks.length - 1] : null;
-        if (activeBlock && (lineBuffer.includes(0x26) || lineBuffer.includes(0x3c))) activeBlock.parameterCandidates = true;
+        if (chunkHasParameters && activeBlock && !activeBlock.parameterCandidates && (lineBuffer.includes(0x26) || lineBuffer.includes(0x3c))) activeBlock.parameterCandidates = true;
         const parsed = extractKeywordFromLine(lineBuffer);
         if (!parsed) {
             const block = currentBlockOpen ? blocks[blocks.length - 1] : null;
@@ -203,6 +204,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
         for await (const chunk of stream) {
             throwIfCancellationRequested(options.cancellationToken);
             const combined = remainder.length > 0 ? Buffer.concat([remainder, chunk]) : chunk;
+            chunkHasParameters = combined.includes(0x26) || combined.includes(0x3c);
             const combinedStartOffset = absoluteOffset - remainder.length;
             let offset = 0;
             let nextNewLine = -1;
@@ -219,8 +221,10 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
                     dataStart < nextNewLine && combined[dataStart] >= 0x30 && combined[dataStart] <= 0x39) {
                     options.onLineStart?.(lineIndex, startOffset);
                     block.dataLineCount++;
-                    const row = combined.subarray(offset, nextNewLine);
-                    if (row.includes(0x26) || row.includes(0x3c)) block.parameterCandidates = true;
+                    if (chunkHasParameters && !block.parameterCandidates) {
+                        const row = combined.subarray(offset, nextNewLine);
+                        block.parameterCandidates = row.includes(0x26) || row.includes(0x3c);
+                    }
                 } else {
                     processLine(combined.subarray(offset, nextNewLine), startOffset, lineIndex);
                 }

@@ -2377,6 +2377,7 @@ async function chooseKeywordOptionsForEditor(editor = vscode.window.activeTextEd
 }
 
 class LsdynaKeywordOptionsCodeLensProvider {
+    constructor(readonly onDidChangeCodeLenses?: import('vscode').Event<void>) {}
     provideCodeLenses(document) {
         if (!document || shouldSkipAutomaticDocumentScan(document)) return [];
         const showOnAll = getLsdynaConfigurationValue('codeLens.showOnAllKeywords', false, document.uri);
@@ -2390,12 +2391,15 @@ class LsdynaKeywordOptionsCodeLensProvider {
             const classification = classifyKeywordLine(text);
             if (!classification.isKeyword || classification.rawKeyword.startsWith('**')) continue;
             const lookup = lookupKeywordInfo(keywordLineNameFromText(text));
-            if (!require('./core/keywordRecognition').isBuiltInKeywordName(keywordLineNameFromText(text))) continue;
+            const recognition = require('./core/keywordRecognition');
+            const name = keywordLineNameFromText(text);
+            const hasBinding = recognition.hasExistingKeywordBinding(name);
+            if (!hasBinding && !recognition.isBuiltInKeywordName(name)) continue;
 
             const range = new vscode.Range(lineNum, 0, lineNum, 0);
 
             const summary = lookup ? keywordOptionSummary(lookup.entry, lookup.canonicalName) : '';
-            lenses.push(new vscode.CodeLens(range, {
+            if (hasBinding) lenses.push(new vscode.CodeLens(range, {
                 title: summary ? i18n.get('keywordOptionsCodeLensWithSummary', summary) : i18n.get('keywordOptionsCodeLens'),
                 command: 'extension.lsdynaChooseKeywordOptions',
                 arguments: [lineNum],
@@ -2406,7 +2410,7 @@ class LsdynaKeywordOptionsCodeLensProvider {
                 command: 'extension.selectKeyword',
                 arguments: [lineNum],
             }));
-            lenses.push(new vscode.CodeLens(range, {
+            if (hasBinding) lenses.push(new vscode.CodeLens(range, {
                 title: i18n.get('formatKeywordCodeLens'),
                 command: 'extension.lsdynaFormatSelection',
                 arguments: [lineNum],
@@ -2419,7 +2423,10 @@ class LsdynaKeywordOptionsCodeLensProvider {
 function appendKeywordHoverActions(md, lineNum, document, maintenance) {
     const args = encodeURIComponent(JSON.stringify([lineNum]));
     const actions = [];
-    if (require('./core/keywordRecognition').isBuiltInKeywordName(keywordLineNameFromText(document.lineAt(lineNum).text))) {
+    const recognition = require('./core/keywordRecognition');
+    const name = keywordLineNameFromText(document.lineAt(lineNum).text);
+    const hasBinding = recognition.hasExistingKeywordBinding(name);
+    if (hasBinding) {
         const managerArgs = encodeURIComponent(JSON.stringify([{ uri: documentUriIdentity(document), documentVersion: document.version, keywordLine: lineNum }]));
         actions.push(
             `[${i18n.get('keywordHoverConfigureOptions')}](command:extension.lsdynaChooseKeywordOptions?${managerArgs} "${i18n.get('keywordHoverConfigureOptionsTooltip')}")`,
@@ -2427,6 +2434,8 @@ function appendKeywordHoverActions(md, lineNum, document, maintenance) {
     }
     actions.push(
         `[${i18n.get('keywordHoverSelectCards')}](command:extension.selectKeyword?${args} "${i18n.get('keywordHoverSelectCardsTooltip')}")`,
+    );
+    if (hasBinding || !recognition.isBuiltInKeywordName(name)) actions.push(
         `[${i18n.get('keywordHoverFormatCards')}](command:extension.lsdynaFormatSelection?${args} "${i18n.get('keywordHoverFormatCardsTooltip')}")`,
     );
     const commentAction = maintenance
@@ -3528,7 +3537,8 @@ class LsdynaFieldHoverProvider {
                 const cards = nativeCards?.length ? nativeCards : lookup ? keywordSchema.getRenderedCardsForLookup(lookup, prefixDataLines, undefined, { keywordText: text, globalInputFormat: documentGlobalInputFormat(document), parameterContext }) : [];
                 const body = previewMd || (previewDefinition ? i18n.get('hoverUnavailable') : compactFieldGrid(cards));
                 const args = encodeURIComponent(JSON.stringify([{ uri: documentUriIdentity(document), documentVersion: document.version, keywordLine: position.line }]));
-                const manager = `[$(settings-gear)](command:extension.lsdynaChooseKeywordOptions?${args} "${i18n.get('keywordHoverConfigureOptionsTooltip')}")`;
+                const manager = require('./core/keywordRecognition').hasExistingKeywordBinding(kwName)
+                    ? `[$(settings-gear)](command:extension.lsdynaChooseKeywordOptions?${args} "${i18n.get('keywordHoverConfigureOptionsTooltip')}")` : '';
                 const update = maintenance ? ` &nbsp; [$(comment)](command:extension.updateKeywordCards?${encodeURIComponent(JSON.stringify([maintenance.request]))} "${maintenance.title}")` : '';
                 return new vscode.Hover(compactHoverCard(title, body, kwName, request, manager + update));
             }
@@ -7952,10 +7962,13 @@ let largeFileViewerProvider = null;
         })
     );
 
+    const keywordLensChanges = new vscode.EventEmitter();
+    context.subscriptions.push(keywordLensChanges);
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(e => {
             const affects = key => e && typeof e.affectsConfiguration === 'function' && e.affectsConfiguration(key);
             const languageChanged = refreshRuntimeLanguageIfNeeded({ force: affects('lsdyna.language') });
+            if (languageChanged || affects('lsdyna.codeLens.showOnAllKeywords')) keywordLensChanges.fire();
             if (affects('lsdyna.additionalExtensions')) {
                 associateLsdynaLanguages();
                 workspaceWatcherManager?.rebuild(
@@ -8114,7 +8127,7 @@ let largeFileViewerProvider = null;
         vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaParameterCodeLensProvider())
     );
     context.subscriptions.push(
-        vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaKeywordOptionsCodeLensProvider())
+        vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaKeywordOptionsCodeLensProvider(keywordLensChanges.event))
     );
     context.subscriptions.push(
         vscode.languages.registerCompletionItemProvider(
@@ -12300,8 +12313,14 @@ async function handleIndexedEntityIdQueryCommand(indexClient, target: any = null
                 loadingLocations = loadingSession?.locations;
                 loadingPublication = loadingSession?.publishRevision;
             };
-            const response = progressive ? await indexClient.queryEntityProgressive(request, publishProgress, cancellationToken, isCurrentRequest)
+            let response = progressive ? await indexClient.queryEntityProgressive(request, publishProgress, cancellationToken, isCurrentRequest)
                 : await indexClient.queryEntity(request, cancellationToken);
+            // An editor change can retire the first lease while the worker opens it.
+            if (progressive && response?.status === 'stale' && isCurrentRequest() &&
+                !cancellationToken?.isCancellationRequested && scope.kind === 'single-file' &&
+                findOpenDocumentByPath(scope.filePath)?.isDirty) {
+                response = await indexClient.queryEntityProgressive(request, publishProgress, cancellationToken, isCurrentRequest);
+            }
             if (!isCurrentRequest() || cancellationToken?.isCancellationRequested) {
                 response?.result?.release?.(); return null;
             }

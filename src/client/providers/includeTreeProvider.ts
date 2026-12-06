@@ -519,7 +519,7 @@ class LsdynaIncludeTreeProvider {
 
                     let nextRoot = null;
                     if (this.loadProjectStructure || this.loadProjectSnapshot) {
-                        const snapshot = await (this.loadProjectStructure || this.loadProjectSnapshot)(uri.fsPath, {}, (event) => {
+                        const snapshot = await (this.loadProjectStructure || this.loadProjectSnapshot)(uri.fsPath, this.loadProjectStructure ? { includeGraphOnly: true } : {}, (event) => {
                             if (!isCurrent() || cancellationToken?.isCancellationRequested) return;
                             if (event?.type === 'structureProgress') {
                                 this.acceptStructure(event.snapshot, uri.fsPath);

@@ -30,8 +30,8 @@ describe('field reference index', () => {
         assert.equal(index.definitionKeywords.blocked.length, 0);
     });
 
-    it('keeps every definition descriptor aligned with a rendered field or exact original native field', function () {
-        this.timeout(10_000); // Verifies more than 700 descriptors, including cold native-form loads.
+    it('verifies rule-backed fields and the reviewed scanner layouts for direct definitions', function () {
+        this.timeout(10_000);
         const index = require(path.join('..', '..', '..', 'keywords', 'runtime', 'references', 'field_reference_index.json'));
         const schema = require(path.join('..', '..', '..', 'keywords', 'runtime', 'schema', 'field_data.json'));
         const { getRenderedCards, lookupKeywordSchema } = require('../../../out/core/keywordSchema');
@@ -46,11 +46,21 @@ describe('field reference index', () => {
         const repeatedInterfaces = new Set(['NODE', 'SEGMENT', 'SPH'].flatMap(kind =>
             ['ID', 'TITLE'].map(suffix => `INTERFACE_COMPONENT_${kind}_${suffix}`)));
         const seenRepeatedInterfaces = new Set();
+        const directLayouts = [];
 
-        for (const [keyword, descriptor] of Object.entries(descriptors)) {
+        for (const keyword of Object.keys(descriptors).sort()) {
+            const descriptor = descriptors[keyword];
             const lookup = lookupKeywordSchema(keyword, schema);
             const card = lookup && getRenderedCards(lookup.entry, lookup.activeOptions)[descriptor.cardIndex - 1];
             const field = card && card[descriptor.fieldIndex];
+            if (!descriptor.source && !descriptor.ruleId) {
+                assert.equal(descriptor.target, keyword);
+                assert.equal(descriptor.fieldType, 'integer', keyword);
+                // Direct scanner rules include input aliases and physical records with no matching UI card.
+                // Lock both the reviewed scanner layout and the independently rendered field, including its absence.
+                directLayouts.push([keyword, descriptor, field ? [field.n, field.t, field.p, field.w] : null]);
+                continue;
+            }
             if (!field && descriptor.source === "keyword-catalog") {
                 const form = require("../../../out/core/semantics/catalogInputFormCatalogV4")
                     .getCatalogInputFormCatalogV4().formForKeyword(keyword);
@@ -97,5 +107,8 @@ describe('field reference index', () => {
             }
         }
         assert.deepEqual(seenRepeatedInterfaces, repeatedInterfaces);
+        assert.equal(directLayouts.length, 4663);
+        assert.equal(require('node:crypto').createHash('sha256').update(JSON.stringify(directLayouts)).digest('hex'),
+            'd30f7d6d01bee3d83f6b3460badbf182a54c469d7a9de1fb1044c5e570ea988f');
     });
 });

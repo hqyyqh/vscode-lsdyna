@@ -382,10 +382,24 @@ function createProjectIndexer({
      * @param {{scannedFileCount: number, reusedFileCount: number, includeOccurrenceCount: number}} stats - Indexing session statistics.
      * @returns {Promise<Object>} The cached or newly scanned file result.
      */
-    async function loadFileScan(filePath, options, stats): Promise<FileScanResult> {
+    async function loadFileScan(filePath, options, stats, allowGraphJoin = true): Promise<FileScanResult> {
         if (!options.structureOnly) return loadFileScanUnshared(filePath, options, stats);
         const signature = await getFileSignature(filePath);
-        const key = JSON.stringify([getProjectFileCacheKey(filePath), signature, fileStructureOptionsKey(options)]);
+        // Small and live sources already need the full parser. Let both views share its job and facts.
+        if (options.includeGraphOnly && signature.size < 1024 * 1024) options = { ...options, includeGraphOnly: false };
+        const sourceKey = getProjectFileCacheKey(filePath);
+        let key = JSON.stringify([sourceKey, signature, fileStructureOptionsKey(options)]);
+        if (options.includeGraphOnly) {
+            const fullKey = JSON.stringify([sourceKey, signature, fileStructureOptionsKey({ ...options, includeGraphOnly: false })]);
+            if (sharedStructures.has(fullKey)) key = fullKey;
+        } else if (allowGraphJoin && !sharedStructures.has(key) && signature.size >= 1024 * 1024) {
+            const graphKey = JSON.stringify([sourceKey, signature, fileStructureOptionsKey({ ...options, includeGraphOnly: true })]);
+            const graphJob = sharedStructures.get(graphKey);
+            if (graphJob) {
+                graphJob.needsBlocks = true;
+                key = graphKey;
+            }
+        }
         const subscriber = { options, error: null };
         let job = sharedStructures.get(key);
         const joined = !!job;
@@ -406,6 +420,7 @@ function createProjectIndexer({
             sharedStructures.set(key, job);
             job.promise = Promise.resolve().then(() => loadFileScanUnshared(filePath, { ...options,
                 cancellationToken: token,
+                needsFullStructure: () => job.needsBlocks === true,
                 onStructureBlock: (...args) => notify('onStructureBlock', ...args),
                 onLargeFileProgress: (...args) => notify('onLargeFileProgress', ...args),
                 onStructureStart: (...args) => notify('onStructureStart', ...args),
@@ -423,6 +438,9 @@ function createProjectIndexer({
             const result = await job.promise.catch(error => { throw subscriber.error || error; });
             if (subscriber.error) throw subscriber.error;
             throwIfCancellationRequested(options.cancellationToken);
+            // A late subscriber can arrive after a graph-only cache hit or a completed absence check.
+            if (!options.includeGraphOnly && result.fileIndex.scanStats?.mode === 'include-graph')
+                return loadFileScan(filePath, options, stats, false);
             stats.scannedFileCount += joined ? 0 : job.stats.scannedFileCount;
             stats.reusedFileCount += joined ? 1 : job.stats.reusedFileCount;
             return result;
@@ -436,6 +454,7 @@ function createProjectIndexer({
             options.maxReferenceBlockBytes ?? null, options.largeFileThresholdBytes ?? null,
             options.fullScanLargeFiles ?? false,
             ...(options.deferDisplayIdentity ? ['deferred-display'] : []),
+            ...(options.includeGraphOnly ? ['include-graph'] : []),
             ...(options.excludeMeshEntities && !options.structureOnly ? ['exclude-mesh'] : []),
             ...(options.referenceTargetKinds && !options.structureOnly ? [[...new Set(options.referenceTargetKinds)].sort()] : [])]);
         const fileCacheKey = getProjectFileCacheKey(resolvedFilePath) + scanOptionsKey + (options.structureOnly ? ':structure' : '');
@@ -793,6 +812,7 @@ function createProjectIndexer({
     }
 
     async function buildProjectIndex(rootFile, options: any = {}, onProgress = null) {
+        if (options.includeGraphOnly && options.structureOnly !== true) options = { ...options, includeGraphOnly: false };
         for (let attempt = 0; ; attempt++) {
             let stopped = false;
             const pending = new Set<Promise<any>>();

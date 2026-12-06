@@ -515,7 +515,7 @@ describe('EntityReferencesWebviewProvider', () => {
             await request('toggleFollow'); assert.equal(provider.isFollowingCursor(), true);
             await model.pin(model.getActiveSession());
             assert.equal(provider.isFollowingCursor(), false);
-            assert.equal(provider.viewState().following, false);
+            assert.equal(provider.viewState().following, true, 'pinning preserves the preference shown in the panel');
             await model.unpin(model.getActiveSession());
             assert.equal(provider.isFollowingCursor(), true);
             webview.visible = false;

@@ -38,6 +38,18 @@ const TEST_DEFINITION_KEYWORDS = {
 };
 
 describe('onDemandDefinitionScanner', () => {
+    it('reads the contact ID from the heading and the part set ID after its title', () => {
+        for (const [keyword, lines, ordinal, kind] of [
+            ['CONTACT_AUTOMATIC_GENERAL_ID', ['8000202   AutomaticGeneral_for_Bolt_NullBeam', '   8000202                   2'], 0, 'contact'],
+            ['SET_PART_ADD_TITLE', ['SET_NullBeam_for_AutoGel', '   8000202'], 1, 'part-set'],
+        ]) {
+            const descriptor = runtimeDefinitionKeywords().onDemand[keyword];
+            assert.ok(descriptor, keyword);
+            assert.equal(descriptor.targetKind, kind);
+            assert.equal(descriptor.dataRecordOrdinal, ordinal);
+            assert.equal(parseOnDemandIdCandidates(lines[ordinal], descriptor)[0].input.value, 8000202);
+        }
+    });
     it('reads declared non-first identity fields in standard, long and comma records', () => {
         const descriptor = runtimeDefinitionKeywords().onDemand.DEFINE_DE_MESH_BEAM;
         assert.equal(descriptor.fieldIndex, 5);
@@ -55,6 +67,375 @@ describe('onDemandDefinitionScanner', () => {
         let root;
         beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'lsdyna-on-demand-occurrences-')); });
         afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+        it('navigates to distinct contact and set definitions with the same ID in an include', async () => {
+            const main = path.join(root, 'main.k'), deck = path.join(root, 'contact.k');
+            fs.writeFileSync(main, '*KEYWORD\n*INCLUDE\ncontact.k\n*END\n');
+            for (const cid of [8000202, 8000203]) {
+                fs.writeFileSync(deck, [
+                    '*CONTACT_AUTOMATIC_GENERAL_ID', cid + '   AutomaticGeneral_for_Bolt_NullBeam',
+                    '   8000202                   2                                       0         0',
+                    '       0.2                                                 0',
+                    '         5         5                            1.        1.        1.        1.',
+                    '         1       0.1               1.025        0.         0         0         0',
+                    '        0.         0         0         1         0         0        0.        0.',
+                    '                   1        0.        0.                            0.',
+                    '*SET_PART_ADD_TITLE', 'SET_NullBeam_for_AutoGel', '   8000202',
+                    '  27999990  28999990  29999990  49999990  57999990  62999990  84999990',
+                ].join('\n'));
+                const snapshot = await buildProjectIndex(main);
+                const definitions = async (id, targetKind) => (await queryIndexedEntityId({ snapshot, id, targetKind }))
+                    .locations.filter(location => location.role === 'definition');
+                const contact = await definitions(cid, 'contact');
+                assert.equal(contact[0]?.entityName, 'AutomaticGeneral_for_Bolt_NullBeam');
+                assert.deepEqual(contact.map(row => [row.line, row.startCharacter, row.endCharacter]), [[1, 0, 7]]);
+                assert.deepEqual((await definitions(8000202, 'part-set')).map(row => row.line), [10]);
+                if (cid !== 8000202) assert.deepEqual(await definitions(8000202, 'contact'), []);
+            }
+        });
+
+        it('indexes contact option cards and plain part sets without claiming body IDs or numeric titles', async () => {
+            const deck = path.join(root, 'variants.k');
+            const cases = [
+                ['CONTACT_AUTOMATIC_GENERAL_EDGEONLY_ID', 'contact', true],
+                ['CONTACT_AUTOMATIC_NODES_TO_SURFACE_ID', 'contact', true],
+                ['CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID', 'contact', true],
+                ['CONTACT_AUTOMATIC_GENERAL_ID_MPP', 'contact', true],
+                ['CONTACT_AUTOMATIC_GENERAL_MPP_ID', 'contact', true],
+                ['CONTACT_AUTOMATIC_GENERAL', 'contact', false],
+                ['CONTACT_AUTOMATIC_GENERAL_TITLE', 'contact', true],
+                ['CONTACT_COUPLING_TITLE', 'contact', false],
+                ['CONTACT_AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE_THERMAL_TITLE', 'contact', true],
+                ['SET_PART_ADD', 'part-set', true],
+            ];
+            const lines = ['*KEYWORD'];
+            const rows = cases.map(([keyword, , expected], i) => {
+                lines.push('*' + keyword, '$ header');
+                const row = lines.length;
+                lines.push(String(8100010 + i).padStart(10) + (keyword.startsWith('CONTACT_') && expected ? 'Contact heading' : ''),
+                    '   9100000                   2');
+                return row;
+            });
+            fs.writeFileSync(deck, lines.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(deck);
+            for (const [i, [keyword, targetKind, expected]] of cases.entries()) {
+                const result = await queryIndexedEntityId({ snapshot, id: 8100010 + i, targetKind });
+                assert.deepEqual(result.locations.filter(row => row.role === 'definition').map(row => row.line),
+                    expected ? [rows[i]] : [], keyword);
+            }
+            const bodyId = await queryIndexedEntityId({ snapshot, id: 9100000, targetKind: 'contact' });
+            assert.deepEqual(bodyId.locations.filter(row => row.role === 'definition'), []);
+        });
+
+        it('finds owning IDs on non-contact headers and skips supplemental material references', async () => {
+            const file = path.join(root, 'headers.k'), lines = ['*KEYWORD'], expected = [];
+            for (const [base, kind] of [
+                ['MAT_000', 'material'], ['SECTION_SHELL_THERMAL', 'section'],
+                ['SET_2D_SEGMENT', 'segment-set'], ['HOURGLASS', 'hourglass'],
+                ['MAT_PML_ANISOTROPIC_ELASTIC', 'material'], ['SET_BOX', 'box-set'],
+                ['SET_POINT_LIST', 'point-set'], ['SET_PERI_LAMINATE', 'peri-laminate-set'],
+                ['DEFINE_BOX_ADAPTIVE_LOCAL', 'box'], ['DEFINE_COORDINATE_SYSTEM_IGES', 'coordinate-system'],
+                ['DEFINE_CURVE_TRIM', 'trim-curve'], ['DEFINE_CURVE_TRIM_2D', 'trim-curve'],
+                ['DEFINE_CURVE_TRIM_3D', 'trim-curve'], ['DEFINE_CURVE_TRIM_NEW', 'trim-curve'],
+                ['DEFINE_CONNECTION_PROPERTIES', 'connection'], ['DEFINE_FILTER', 'filter'],
+            ]) {
+                for (const suffix of ['', '_TITLE']) {
+                    const id = 8300000 + expected.length, keyword = base + suffix;
+                    lines.push('*' + keyword, '$ ID header');
+                    if (suffix) lines.push('8300999');
+                    expected.push({ id, kind, keyword, line: lines.length });
+                    lines.push(String(id).padStart(10));
+                }
+            }
+            lines.push('*MAT_ADD_EROSION', '   8300000', '*END');
+            fs.writeFileSync(file, lines.join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const { id, kind, keyword, line } of expected) {
+                const result = await queryIndexedEntityId({ snapshot, id, targetKind: kind });
+                assert.deepEqual(result.locations.filter(row => row.role === 'definition')
+                    .map(row => [row.line, row.startCharacter, row.endCharacter]), [[line, 3, 10]], keyword);
+            }
+        });
+
+        it('keeps the ISPG coupling definition separate from the part and surface fields', async () => {
+            const file = path.join(root, 'coupling.k');
+            fs.writeFileSync(file, ['*DEFINE_ISPG_TO_SURFACE_COUPLING_TITLE', '8800001',
+                '   8800001   8800002         0         0   8800003', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const id of [8800001, 8800002, 8800003]) {
+                const r = await queryIndexedEntityId({ snapshot, targetKind: 'ispg-surface-coupling', id });
+                assert.deepEqual(r.locations.filter(x => x.role === 'definition').map(x => [x.line, x.startCharacter, x.endCharacter]),
+                    id === 8800003 ? [[2, 43, 50]] : []);
+            }
+        });
+
+        it('separates a trim curve number from a load curve and a numeric TITLE', async () => {
+            const file = path.join(root, 'trim.k');
+            fs.writeFileSync(file, ['*DEFINE_CURVE', '   8800001', '0,0', '1,1',
+                '*DEFINE_CURVE_TRIM_NEW_TITLE', '8800001', '   8800002         1', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, targetKind, lines] of [[8800001, 'curve', [1]], [8800001, 'trim-curve', []],
+                [8800002, 'trim-curve', [6]], [8800002, 'curve', []]]) {
+                const result = await queryIndexedEntityId({ snapshot, id, targetKind });
+                assert.deepEqual(result.locations.filter(row => row.role === 'definition').map(row => row.line), lines);
+            }
+        });
+
+        it('distinguishes wall, interface, EOS and strength IDs from same-number body fields', async () => {
+            const file = path.join(root, 'owners.k');
+            const cases = [
+                ['RIGIDWALL_PLANAR_ID', 'rigidwall'], ['INTERFACE_DE_HBOND', 'interface-id'],
+                ['EFV_EOS_004', 'efv-eos'], ['EFV_STRENGTH_004', 'efv-strength'],
+                ['AIRBAG_ADIABATIC_GAS_MODEL_ID', 'airbag-id'], ['EFV_FAILURE_004', 'efv-failure'],
+                ['BOUNDARY_PWP_NODE_ID', 'pore-pressure-boundary'],
+            ];
+            const lines = cases.flatMap(([keyword]) => ['*' + keyword, '   8000202', '   8000203']);
+            fs.writeFileSync(file, lines.concat('*RIGIDWALL_PLANAR', '   8000202',
+                '*AIRBAG_REFERENCE_GEOMETRY_ID', '   8000202', '*BOUNDARY_PWP_NODE', '   8000202',
+                '*INTERFACE_COMPONENT_NODE', '   8000202', '*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [i, [, targetKind]] of cases.entries()) {
+                const result = await queryIndexedEntityId({ snapshot, id: 8000202, targetKind });
+                assert.deepEqual(result.locations.filter(row => row.role === 'definition')
+                    .map(row => [row.line, row.startCharacter, row.endCharacter]), [[3 * i + 1, 3, 10]]);
+                const body = await queryIndexedEntityId({ snapshot, id: 8000203, targetKind });
+                assert.deepEqual(body.locations.filter(row => row.role === 'definition'), []);
+            }
+        });
+
+        it('skips numeric titles and member rows on native set aliases', async () => {
+            const file = path.join(root, 'native-sets.k');
+            fs.writeFileSync(file, ['*SET_NODES_LIST_TITLE', '8100001', '$ header', '   8100002',
+                '   8100003', '*SET_SEGMENT_N8_TITLE', '8100001', '   8100002', '   8100003', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [kind, line] of [['node-set', 3], ['segment-set', 7]]) {
+                for (const id of [8100001, 8100002, 8100003]) {
+                    const r = await queryIndexedEntityId({ snapshot, targetKind: kind, id });
+                    assert.deepEqual(r.locations.filter(x => x.role === 'definition')
+                        .map(x => [x.line, x.startCharacter, x.endCharacter]), id === 8100002 ? [[line, 3, 10]] : []);
+                }
+            }
+        });
+
+        it('respects the MPP card before BAGID and optional joint IDs in either order', async () => {
+            const file = path.join(root, 'options.k');
+            fs.writeFileSync(file, ['*AIRBAG_PARTICLE_MPP_DECOMPOSITION_TITLE_JET_TIME', '   8000010',
+                '   8000011Bag heading', '*CONSTRAINED_JOINT_REVOLUTE_LOCAL_FAILURE_ID', '   8000010',
+                '*CONSTRAINED_JOINT_COOR_REVOLUTE_ID_FAILURE_LOCAL', '   8000010',
+                '*CONSTRAINED_JOINT_REVOLUTE_FAILURE', '   8000010', '*AIRBAG_PARTICLE_MPP_INFLATION_ID',
+                '   8000010', '   8000012Bag heading', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, targetKind, lines] of [[8000010, 'airbag-id', []], [8000011, 'airbag-id', [2]],
+                [8000012, 'airbag-id', [11]], [8000010, 'joint', [4, 6]]]) {
+                const r = await queryIndexedEntityId({ snapshot, id, targetKind });
+                assert.deepEqual(r.locations.filter(x => x.role === 'definition').map(x => x.line), lines);
+            }
+        });
+
+        it('reads the adiabatic airbag TITLE alias ID and heading on the same row', async () => {
+            const file = path.join(root, 'airbag.k');
+            fs.writeFileSync(file, ['*AIRBAG_ADIABATIC_GAS_MODEL_TITLE', '   8500123Airbag example',
+                '   8500124', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, expected] of [[8500123, [[1, 3, 10]]], [8500124, []]]) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: 'airbag-id', id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), expected);
+            }
+        });
+
+        it('reads only the optional cross-section identification card', async () => {
+            const file = path.join(root, 'sections.k');
+            fs.writeFileSync(file, ['*DATABASE_CROSS_SECTION_PLANE_ID', '   8500201Plane',
+                '   8500202', '*DATABASE_CROSS_SECTION_SET_ID', '   8500201Set', '   8500202',
+                '*DATABASE_CROSS_SECTION_SET', '   8500202', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, expected] of [[8500201, [1, 4]], [8500202, []]]) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: 'database-cross-section', id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition').map(x => x.line), expected);
+            }
+        });
+
+        it('reads repeated two-card elbow elements on the native display-only alias', async () => {
+            const file = path.join(root, 'elbows.k');
+            fs.writeFileSync(file, ['*ELEMENT_BEAM_ELBOW_TITLE', ' 8100001', ' 9100001', ' 8100002',
+                '$ continuation', ' 9100002', ' 8100003', '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, lines] of [[8100001, [1]], [8100002, [3]], [9100001, []], [8100003, []]]) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: 'element-beam', id });
+                assert.deepEqual(result.locations.filter(row => row.role === 'definition').map(row => row.line), lines);
+            }
+        });
+
+        it('skips continuation fields on native multi-record TITLE elements', async () => {
+            const file = path.join(root, 'multi.k'), rows = [], expected = [];
+            for (const [base, kind, stride, width] of [
+                ['ELEMENT_TSHELL_BETA', 'element-tshell', 2, 8],
+                ['ELEMENT_SHELL_MCID', 'element-shell', 3, 8],
+                ['ELEMENT_SHELL_THICKNESS_MCID', 'element-shell', 3, 8],
+                ['ELEMENT_SOLID_H27_DOF', 'element-solid', 5, 8],
+                ['ELEMENT_SOLID_H8TOH20_DOF', 'element-solid', 2, 8],
+                ['ELEMENT_SOLID_H8TOH27_DOF', 'element-solid', 2, 8],
+                ['ELEMENT_SOLID_H8TOH20_ORTHO_DOF', 'element-solid', 4, 8],
+                ['ELEMENT_SOLID_H8TOH27_ORTHO_DOF', 'element-solid', 4, 8],
+                ['ELEMENT_SOLID_TET4TOTET10_ORTHO_DOF', 'element-solid', 4, 8],
+                ['ELEMENT_SEATBELT_SLIPRING', 'seatbelt-slipring', 2, 10],
+            ]) {
+                rows.push('*' + base + '_TITLE');
+                for (let i = 0; i < 2 * stride; i++) {
+                    const id = 8100000 + rows.length;
+                    expected.push({ id, kind, positions: i % stride ? [] : [[rows.length, width - 7, width]] });
+                    rows.push(String(id).padStart(width) + '1'.padStart(width));
+                }
+            }
+            fs.writeFileSync(file, rows.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const { id, kind, positions } of expected) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: kind, id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), positions, String(id));
+            }
+        });
+
+        it('indexes each eight-column TSHELL TITLE element at its original position', async () => {
+            const file = path.join(root, 'tshell.k'), ids = [8100101, 8100102];
+            fs.writeFileSync(file, ['*ELEMENT_TSHELL_TITLE', ...ids.map(id =>
+                [id, 1, 1, 2, 3, 4, 5, 6, 7, 8].map(value => String(value).padStart(8)).join('')), '*END'].join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [index, id] of ids.entries()) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: 'element-tshell', id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), [[index + 1, 1, 8]]);
+            }
+        });
+
+        it('keeps native constraint, ALE and DUALCESE header IDs separate from payload IDs', async () => {
+            const file = path.join(root, 'owners.k'), lines = [], expected = [];
+            for (const [kind, keyword, owners, length] of [
+                ['ale-structured-mesh', 'ALE_STRUCTURED_MESH_TITLE', [0, 2], 4],
+                ['ale-structured-mesh-control-points', 'ALE_STRUCTURED_MESH_CONTROL_POINTS_ID', [0], 4],
+                ['joint-stiffness', 'CONSTRAINED_JOINT_STIFFNESS_FLEXION-TORSION', [0, 4], 8],
+                ['point-constraint', 'CONSTRAINED_POINTS_TITLE', [0, 4], 8],
+                ['spot-weld', 'CONSTRAINED_SPOTWELD_FILTERED_FORCE_TITLE', [0, 3], 6],
+                ['ale-airbag', 'DEFINE_ALEBAG_BAG_TITLE', [1, 5], 8],
+                ['ale-airbag-hole', 'DEFINE_ALEBAG_HOLE_TITLE', [1, 3], 4],
+                ['dualcese-eos', 'DUALCESE_EOS_IDEAL_GAS', [0, 1], 2],
+                ['dualcese-part-set', 'DUALCESE_PARTSET', [0], 3],
+                ['joint-stiffness', 'CONSTRAINED_JOINT_STIFFNESS_GENERAL_ID', [1, 6], 10],
+                ['hex-spot-weld', 'DEFINE_HEX_SPOTWELD_ASSEMBLY_16_TITLE', [1, 5], 8],
+                ['sensor-control', 'SENSOR_CONTROL_TITLE', [1, 4], 6],
+                ['sensor-define', 'SENSOR_DEFINE_NODE_SET_UPDATE_TITLE', [1, 4], 6],
+                ['sensor-define', 'SENSOR_DEFINE_FUNCTION_UPDATE_TITLE', [1], 6],
+                ['multi-set', 'SET_MULTI_MATERIAL_GROUP_LIST_GPNAME_TITLE', [1], 4],
+                ['iga-edge-uvw', 'IGA_EDGE_UVW_TITLE', [0, 1], 2],
+            ]) {
+                lines.push('*' + keyword);
+                for (let i = 0; i < length; i++) {
+                    const id = 8100000 + lines.length;
+                    expected.push([kind, id, owners.includes(i) ? [[lines.length, 3, 10]] : []]);
+                    lines.push(String(id).padStart(10) + '   8999999');
+                }
+            }
+            fs.writeFileSync(file, lines.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [targetKind, id, positions] of expected) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind, id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), positions);
+            }
+        });
+
+        it('indexes native curve aliases without treating their numeric titles as IDs', async () => {
+            const file = path.join(root, 'curves.k'), lines = [], expected = [];
+            for (const keyword of ['DEFINE_CURVE_3858', 'DEFINE_CURVE_5434A', 'DEFINE_CURVE_COMPENSATION_CONSTRAINT_BEGIN',
+                'DEFINE_CURVE_COMPENSATION_CONSTRAINT_END'].flatMap(base => [base, base + '_TITLE'])
+                .concat('DEFINE_CURVE_BOX_ADAPTIVITY_TITLE', 'DEFINE_CURVE_DRAWBEAD_TITLE')) {
+                lines.push('*' + keyword);
+                if (keyword.endsWith('_TITLE')) lines.push('8999999');
+                const id = 8100000 + lines.length;
+                expected.push([id, [[lines.length, 3, 10]]]);
+                lines.push(String(id).padStart(10), '0,0', '1,1');
+            }
+            fs.writeFileSync(file, lines.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, positions] of expected.concat([[8999999, []]])) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: 'curve', id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), positions);
+            }
+        });
+
+        it('reads fixed native element groups on exact base and TITLE spellings', async () => {
+            const file = path.join(root, 'fixed-elements.k'), lines = [], expected = [];
+            for (const [keyword, kind, count] of [
+                ['ELEMENT_BEAM_PID', 'element-beam', 2], ['ELEMENT_BEAM_ORIENTATION_OFFSET_TITLE', 'element-beam', 3],
+                ['ELEMENT_SOLID_H20_DOF_TITLE', 'element-solid', 4], ['ELEMENT_SOLID_H64_TITLE', 'element-solid', 8],
+                ['ELEMENT_SOLID_H8TOH27', 'element-solid', 1], ['ELEMENT_SHELL_OFFSET', 'element-shell', 2],
+                ['ELEMENT_MASS_NODE_SET', 'element-mass', 1], ['ELEMENT_SEATBELT_TITLE', 'element-seatbelt', 1],
+            ]) {
+                lines.push('*' + keyword);
+                for (let i = 0; i < 2 * count; i++) {
+                    const id = 8200000 + lines.length;
+                    expected.push([kind, id, i % count ? [] : [[lines.length, 1, 8]]]);
+                    lines.push(String(id).padStart(8) + '       1       1       2       3       4       5       6       7       8');
+                }
+            }
+            fs.writeFileSync(file, lines.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [targetKind, id, locations] of expected) {
+                const query = await queryIndexedEntityId({ snapshot, targetKind, id });
+                assert.deepEqual(query.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), locations);
+            }
+        });
+
+        it('indexes the second record of MPP particle airbags with trailing ID and TITLE options', async () => {
+            const file = path.join(root, 'particle.k'), lines = [], expected = [];
+            for (const decomposition of ['', '_DECOMPOSITION']) for (const model of ['', '_INFLATION', '_JET', '_MOLEFRACTION']) {
+                for (const segment of ['', '_SEGMENT']) for (const time of ['', '_TIME']) for (const suffix of ['_ID', '_TITLE']) {
+                    const keyword = 'AIRBAG_PARTICLE_MPP' + decomposition + model + segment + time + suffix;
+                    const id = 8800000 + lines.length;
+                    lines.push('*' + keyword, '   8999999', '$ ID and heading', String(id).padStart(10) + 'Bag');
+                    expected.push([id, lines.length - 1]);
+                }
+            }
+            fs.writeFileSync(file, lines.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const [id, line] of expected.concat([[8999999, -1]])) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: 'airbag-id', id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), line < 0 ? [] : [[line, 3, 10]]);
+            }
+        });
+
+        it('reads native TITLE aliases with repeated entities and normalized owning headers', async () => {
+            const file = path.join(root, 'native.k'), lines = ['*KEYWORD'], expected = [];
+            for (const [keyword, kind, repeat] of [
+                ['ELEMENT_DISCRETE_SPHERE_TITLE', 'element-discrete-sphere', true],
+                ['ELEMENT_DISCRETE_SPHERE_VOLUME_TITLE', 'element-discrete-sphere', true],
+                ['IGA_SHELL_TITLE', 'iga-shell', true],
+                ['LOAD_SHELL_SET_TITLE', 'shell-load', false],
+                ...['', '_ID', '_TITLE', '_LOCAL', '_LOCAL_ID', '_LOCAL_TITLE'].map(suffix =>
+                    ['CONSTRAINED_INTERPOLATION' + suffix, 'interpolation-constraint', false]),
+                ['AIRBAG_FLUID_AND_GAS_TITLE', 'airbag-id', false],
+                ...['FLAT', 'PRISM'].flatMap(shape => ['ID_DISPLAY', 'ID_MOTION', 'ID_MOTION_DISPLAY', 'MOTION_ID_DISPLAY']
+                    .map(options => ['RIGIDWALL_GEOMETRIC_' + shape + '_' + options, 'rigidwall', false])),
+            ]) {
+                lines.push('*' + keyword);
+                for (let row = 0; row < 2; row++) {
+                    const id = 8700000 + expected.length;
+                    expected.push({ id, kind, line: row === 0 || repeat ? lines.length : -1 });
+                    lines.push(String(id).padStart(10) + '         1');
+                }
+            }
+            fs.writeFileSync(file, lines.concat('*END').join('\n'));
+            const snapshot = await buildProjectIndex(file);
+            for (const { id, kind, line } of expected) {
+                const result = await queryIndexedEntityId({ snapshot, targetKind: kind, id });
+                assert.deepEqual(result.locations.filter(x => x.role === 'definition')
+                    .map(x => [x.line, x.startCharacter, x.endCharacter]), line < 0 ? [] : [[line, 3, 10]]);
+            }
+        });
 
         async function project(alternatePaths = false, repeat = true) {
             fs.writeFileSync(path.join(root, 'main.k'), `*KEYWORD\n*INCLUDE\na.k\n${repeat ? 'b.k\n' : ''}*END\n`);
@@ -198,8 +579,12 @@ describe('onDemandDefinitionScanner', () => {
         const node = selectOnDemandDefinitionDescriptors(['node'], []);
         const element = selectOnDemandDefinitionDescriptors(['element'], []);
 
-        assert.deepEqual(node.map(item => item.keyword), ['NODE']);
-        assert.equal(element.length, 11);
+        assert.deepEqual(node.map(item => item.keyword), ['NODE', 'NODE_NODES', 'NODES']);
+        assert.equal(element.length, 16);
+        for (const keyword of ['ELEMENT_DISCRETE_TITLE', 'ELEMENT_MASS_TITLE', 'ELEMENT_PLOTEL_TITLE'])
+            assert.ok(element.some(item => item.keyword === keyword && item.recordMode === 'repeat-all-data-records'));
+        for (const keyword of ['ELEMENT_BEAM_TITLE', 'ELEMENT_SHELL_TITLE'])
+            assert.ok(element.some(item => item.keyword === keyword && item.recordStride === 1));
         assert.ok(element.some(item => item.keyword === 'ELEMENT_SHELL'));
         assert.ok(!element.some(item => item.keyword === 'ELEMENT_SEATBELT'));
         assert.ok(selectOnDemandDefinitionDescriptors(['element-seatbelt'], []).some(item => item.keyword === 'ELEMENT_SEATBELT'));

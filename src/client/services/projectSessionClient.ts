@@ -9,11 +9,11 @@ export async function followProjectStructure(request: (params: any, token?: any)
     let restarted = false;
     let graph = new ProjectGraph(); graph.addFile(rootFile);
     const files = new Map<string, any>();
-    const occurrences = new Map<string, any>();
+    const occurrences = new Map<string, Map<number, any>>();
     // Physical files may appear several times; tree identity belongs to the Include occurrence.
     const toTree = (filePath, ancestry = []) => ({ filePath, scanState: files.get(filePath)?.state || 'waiting',
-        children: ancestry.includes(filePath) ? [] : [...occurrences.values()]
-            .filter(row => row.fromFile === filePath).sort((a, b) => a.lineIndex - b.lineIndex)
+        children: ancestry.includes(filePath) ? [] : [...(occurrences.get(filePath)?.values() || [])]
+            .sort((a, b) => a.lineIndex - b.lineIndex)
             .map(row => ({ ...row, ...(row.pending || row.missing ? { children: [] }
                 : graph.toTree(row.filePath, [...ancestry, filePath])),
                 occurrenceId: `${row.fromFile}:${row.lineIndex}` })),
@@ -54,9 +54,10 @@ export async function followProjectStructure(request: (params: any, token?: any)
             for (const row of page.rows) {
                 if (row.type === 'file') { files.set(row.filePath, row); graph.addFile(row.filePath); }
                 if (row.type !== 'include') continue;
-                const key = `${row.fromFile}:${row.lineIndex}`;
-                const previous = occurrences.get(key);
-                occurrences.set(key, row);
+                let children = occurrences.get(row.fromFile);
+                if (!children) occurrences.set(row.fromFile, children = new Map());
+                const previous = children.get(row.lineIndex);
+                children.set(row.lineIndex, row);
                 if (row.pending || previous && !previous.pending) continue;
                 if (row.missing) graph.addMissingFile(row);
                 else if (row.cycle) { graph.addIncludeOccurrence(row.fromFile, row); graph.addCycle(row); }

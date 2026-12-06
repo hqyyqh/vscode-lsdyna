@@ -619,6 +619,22 @@ test('disables native navigation for stale content', async () => {
     expect(await screen.findByRole('button', { name: '在文本编辑器中打开' })).toBeDisabled();
 });
 
+test('opens the clicked source field after indexing renews its token', async () => {
+    const row = viewState().lines[0];
+    const lines = [{ ...row, lineNumber: 99, fields: [] }, row];
+    const initial = viewState({ anchorLine: 99, lines, indexing: 'loading' });
+    const api = transport(initial);
+    let notify!: (value: LargeFileViewerState) => void;
+    api.onStateChanged = handler => { notify = handler; return () => undefined; };
+    render(<LargeFileViewerApp transport={api} />);
+    await userEvent.click(await screen.findByRole('button', { name: /2000101/ }));
+    act(() => notify({ ...initial, revision: 5, indexing: 'ready', lines: [
+        lines[0], { ...row, fields: [{ ...row.fields[0], token: 'renewed' }] },
+    ] }));
+    await userEvent.click(screen.getByRole('button', { name: '在文本编辑器中打开' }));
+    expect(api.openNative).toHaveBeenLastCalledWith(5, 100, 'renewed');
+});
+
 test('copies visible source text across fields and rows without gutters or truncation markers', async () => {
     const state = viewState({ lines: [
         viewState().lines[0],
@@ -730,7 +746,11 @@ test('scrolls and pages during indexing, reports byte progress and keeps full se
     render(<LargeFileViewerApp transport={api} />);
     await screen.findByDisplayValue('101');
     expect(screen.getByRole('status')).toHaveTextContent('37%');
-    expect(screen.getByRole('button', { name: '跳转' })).toBeDisabled();
+    const gotoButton = screen.getByRole('button', { name: '跳转' });
+    expect(gotoButton).toBeEnabled();
+    fireEvent.change(document.querySelector('.goto input')!, { target: { value: '2000' } });
+    expect(gotoButton).toBeDisabled();
+    fireEvent.change(document.querySelector('.goto input')!, { target: { value: '101' } });
     const viewport = document.querySelector('.viewport') as HTMLElement;
     vi.useFakeTimers();
     try {
@@ -766,11 +786,15 @@ test('merges same-window progress without replacing row actions, focus or positi
     render(<LargeFileViewerApp transport={api} />);
     const input=await screen.findByDisplayValue('101');
     input.focus();
-    await act(async()=>notify({...initial,scannedBytes:4800,anchorLine:0,lines:[]}));
+    await act(async()=>notify({...initial,scannedBytes:4800,confirmedLineCount:500,anchorLine:0,lines:[]}));
     expect(screen.getByRole('status')).toHaveTextContent('48%');
     expect(input).toHaveValue('101');
     expect(input).toHaveFocus();
     expect(document.querySelector('.field')).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '499' } });
+    expect(screen.getByRole('button', { name: '跳转' })).toBeEnabled();
+    fireEvent.change(input, { target: { value: '501' } });
+    expect(screen.getByRole('button', { name: '跳转' })).toBeDisabled();
     await act(async()=>notify({...initial,scannedBytes:4000}));
     expect(screen.getByRole('status')).toHaveTextContent('48%');
 });

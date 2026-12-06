@@ -14,6 +14,12 @@ export function indexJsonBytes(value: any, limit = INDEX_PAYLOAD_BYTES): number 
     };
     const string = (text: string) => {
         add(2);
+        if (text.length > limit - bytes) throw new RangeError('Index record exceeds transport budget');
+        // Most keywords, field labels and identifiers need no JSON escaping.
+        if (!/["\\\x00-\x1f\ud800-\udfff]/.test(text)) {
+            add(Buffer.byteLength(text, 'utf8'));
+            return;
+        }
         // JSON escapes control characters, quotes and backslashes; lone surrogates use six bytes.
         for (let i = 0; i < text.length; i++) {
             const c = text.charCodeAt(i);

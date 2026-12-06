@@ -158,10 +158,14 @@ export class ProgressiveEntityQueries {
         if (!entry.searchPaths) return true;
         const { resolveIncludeFromSearchPathsAsync } = require('../core/project/projectIndexer');
         const cache = new Map();
-        for (const row of [...entry.includeOccurrences || [], ...entry.missingFiles || []]) {
-            throwIfCancellationRequested(token);
-            const resolved = await resolveIncludeFromSearchPathsAsync(row.fileName, entry.searchPaths.get(row.fromFile), cache);
-            if (resolved !== (entry.missingFiles?.includes(row) ? null : row.filePath)) return false;
+        // Missing targets can appear in both collections. Both checks share path-resolution I/O.
+        for (const records of [entry.includeOccurrences, entry.missingFiles]) {
+            for (const row of records || []) {
+                throwIfCancellationRequested(token);
+                const expected = records === entry.missingFiles || row.missing ? null : row.filePath;
+                if (await resolveIncludeFromSearchPathsAsync(row.fileName, entry.searchPaths.get(row.fromFile), cache) !== expected)
+                    return false;
+            }
         }
         return true;
     }

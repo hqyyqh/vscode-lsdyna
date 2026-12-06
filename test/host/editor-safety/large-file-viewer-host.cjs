@@ -92,15 +92,18 @@ exports.run = async () => {
                         recoveryPanel.dispose(); recoveryProvider.dispose(); recoveryDocument.dispose();
                     } else if (request.command === 'test.nativeEdit') {
                         await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+                        const waitForDirty = async expected => {
+                            const deadline = Date.now() + 10000;
+                            while (vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty !== expected && Date.now() < deadline)
+                                await new Promise(resolve => setTimeout(resolve, 25));
+                            assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty, expected);
+                        };
+                        // A preceding revert can finish before the workbench updates its tab.
+                        await waitForDirty(false);
                         await vscode.commands.executeCommand('type', { text: '8' });
-                        const deadline = Date.now() + 10000;
-                        while (!vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty && Date.now() < deadline)
-                            await new Promise(resolve => setTimeout(resolve, 25));
-                        assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty, true);
+                        await waitForDirty(true);
                         await vscode.commands.executeCommand('undo');
-                        while (vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty && Date.now() < deadline)
-                            await new Promise(resolve => setTimeout(resolve, 25));
-                        assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.isDirty, false);
+                        await waitForDirty(false);
                     } else if (request.command === 'test.dirtyText') {
                         const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
                         const edit = new vscode.WorkspaceEdit();

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { EntityIndexStore } from './entityIndexStore';
 const { FILE_SCAN_CACHE_SCHEMA_VERSION } = require('./fileScanCacheStore');
+const { estimateMemorySize } = require('./memorySize');
 const { restoreReferenceMetadata } = require('../references/referenceMetadata');
 const { throwIfCancellationRequested } = require('../scanner/scannerContracts');
 
@@ -8,7 +9,7 @@ const { throwIfCancellationRequested } = require('../scanner/scannerContracts');
 export class SqliteFileScanCache {
     constructor(private getStore: () => Promise<EntityIndexStore | undefined>, private maxBytes = 32 * 1024 * 1024) {}
     private key(file: string, variant: string) {
-        return 'file-facts-v2:' + createHash('sha256').update(JSON.stringify([file, variant, FILE_SCAN_CACHE_SCHEMA_VERSION])).digest('hex');
+        return 'file-facts-v3:' + createHash('sha256').update(JSON.stringify([file, variant, FILE_SCAN_CACHE_SCHEMA_VERSION])).digest('hex');
     }
     private revision(signature: any) { return JSON.stringify([signature.size, signature.mtimeMs, signature.sourceRevision]); }
 
@@ -17,6 +18,8 @@ export class SqliteFileScanCache {
         if (header.state !== 'ready' || header.records.length !== 1) return null;
         const { value, arrays } = header.records[0];
         let bytes = Buffer.byteLength(JSON.stringify(header.records)) * 4;
+        let decodedBytes = estimateMemorySize(value, this.maxBytes);
+        const accounting = { seen: new WeakSet(), strings: new Set() };
         for (const descriptor of arrays) {
             let parent = value;
             for (const part of descriptor.path.slice(0, -1)) parent = parent[part];
@@ -27,8 +30,22 @@ export class SqliteFileScanCache {
                 if (page.state !== 'ready') return null;
                 bytes += Buffer.byteLength(JSON.stringify(page.records)) * 4;
                 if (bytes > this.maxBytes) return null;
-                for (const group of page.records) rows.push(...group.map(row =>
-                    descriptor.sharedFilePath ? { ...row, filePath: descriptor.sharedFilePath } : row));
+                for (const group of page.records) {
+                    for (const record of group) {
+                        let row = record;
+                        if (descriptor.columns) {
+                            if (!Array.isArray(record) || record.length > descriptor.columns.length) return null;
+                            row = {};
+                            for (let i = 0; i < record.length; i++) {
+                                if (record[i] !== null) row[descriptor.columns[i]] = record[i];
+                            }
+                        }
+                        if (descriptor.sharedFilePath) row.filePath = descriptor.sharedFilePath;
+                        decodedBytes += 8 + estimateMemorySize(row, this.maxBytes - decodedBytes, accounting);
+                        if (decodedBytes > this.maxBytes) return null;
+                        rows.push(row);
+                    }
+                }
                 offset = page.next;
             } while (offset !== undefined);
             if (rows.length !== descriptor.length) return null;
@@ -37,12 +54,21 @@ export class SqliteFileScanCache {
     }
 
     private async write(store: EntityIndexStore, key: string, revision: string, input: any, token: any) {
-        const arrays: { path: string[]; rows: any[]; sharedFilePath?: string }[] = [];
+        const arrays: { path: string[]; rows: any[]; sharedFilePath?: string; columns?: string[] }[] = [];
         const split = (value: any, path: string[]): any => {
             if (Array.isArray(value)) {
                 const sharedFilePath = value.length && typeof value[0]?.filePath === 'string' &&
                     value.every(row => row?.filePath === value[0].filePath) ? value[0].filePath : undefined;
-                arrays.push({ path, rows: value, sharedFilePath }); return [];
+                // A null slot represents an absent JSON property. Keep ordinary objects for nullable schemas.
+                let columns: string[] | undefined;
+                if (path[path.length - 1] === 'keywordBlocks' && value.length &&
+                    value.every(row => row && typeof row === 'object' && !Object.values(row).includes(null))) {
+                    const names = new Set<string>();
+                    for (const row of value) for (const name of Object.keys(row))
+                        if (name !== 'filePath' || !sharedFilePath) names.add(name);
+                    columns = [...names];
+                }
+                arrays.push({ path, rows: value, sharedFilePath, columns }); return [];
             }
             if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
                 .map(([key, child]) => [key, split(child, [...path, key])]));
@@ -53,7 +79,7 @@ export class SqliteFileScanCache {
         if (!build) return;
         try {
             await store.appendFacts(build, [{ section: 'header', ordinal: 0, payload: { value,
-                arrays: arrays.map(({ path, rows, sharedFilePath }) => ({ path, length: rows.length, sharedFilePath })) } }], token);
+                arrays: arrays.map(({ path, rows, sharedFilePath, columns }) => ({ path, length: rows.length, sharedFilePath, columns })) } }], token);
             let total = Buffer.byteLength(JSON.stringify(value)) * 4;
             for (const array of arrays) {
                 let batch = [], bytes = 0;
@@ -71,8 +97,8 @@ export class SqliteFileScanCache {
                 // Resolved entity matches remain individual rows with their own 200-result page boundary.
                 const groupLimit = Math.min(8 * 1024, store.maxFactBytes);
                 for (const item of array.rows) {
-                    const payload = array.sharedFilePath ? { ...item } : item;
-                    if (array.sharedFilePath) delete payload.filePath;
+                    const payload = array.columns ? array.columns.map(name => item[name]) : array.sharedFilePath ? { ...item } : item;
+                    if (!array.columns && array.sharedFilePath) delete payload.filePath;
                     const size = Buffer.byteLength(JSON.stringify(payload)); total += size * 4;
                     if (total > this.maxBytes) throw new Error('File index exceeds restore memory budget');
                     if (group.length && groupBytes + size + 1 > groupLimit) await flushGroup();

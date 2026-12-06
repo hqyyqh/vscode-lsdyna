@@ -274,7 +274,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             const filter = parts.join(' ').toLowerCase().replace(/^\*/, '');
             const sourcePath = this.input.scopePreference === 'project' ? this.scopeContext.projectRoot : this.scopeContext.filePath;
             picker.items = id ? kinds.filter(kind =>
-                `${kind} ${this.kindLabel(kind)}`.toLowerCase().includes(filter),
+                `${kind} ${this.shortKindLabel(kind)} ${this.kindLabel(kind)}`.toLowerCase().includes(filter),
             ).map(targetKind => ({
                 // Quick Pick sorts matching labels. Equal ID labels preserve our type order.
                 label: String(id),
@@ -538,7 +538,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             ? 'missing' : active.state;
         const state: EntityReferencesViewState = {
             locale: i18n.getLanguage() === 'zh-cn' ? 'zh' : 'en',
-            following: this.following && !active?.pinned,
+            following: this.following,
             revision: this.revision,
             ...(page ? { appendPage: { baseRevision: page.baseRevision, role: page.role } } : {}),
             scope: {

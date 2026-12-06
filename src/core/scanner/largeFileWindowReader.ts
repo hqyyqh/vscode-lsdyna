@@ -38,8 +38,8 @@ export async function scanPhysicalLines(
     filePath: string,
     startOffset: number,
     startLine: number,
-    accept: (line: Buffer, lineNumber: number, truncated: boolean, nextOffset: number) => boolean | Promise<boolean>,
-    options: { cancellationToken?: CancellationToken; maxLineBytes: number; isCurrent?: () => boolean; endOffset?: number },
+    accept: (line: Buffer, lineNumber: number, truncated: boolean, nextOffset: number, terminated: boolean) => boolean | Promise<boolean>,
+    options: { cancellationToken?: CancellationToken; maxLineBytes: number; numericNeedle?: Buffer; isCurrent?: () => boolean; endOffset?: number },
 ): Promise<void> {
     const stream = fs.createReadStream(filePath, {
         start: Math.max(0, startOffset),
@@ -63,14 +63,14 @@ export async function scanPhysicalLines(
         }
         if (value.length > remaining) lineTruncated = true;
     };
-    const finishLine = async (nextOffset: number) => {
+    const finishLine = async (nextOffset: number, terminated: boolean) => {
         let line = partBytes === 0 ? Buffer.alloc(0) : Buffer.concat(parts, partBytes);
         if (line.length > 0 && line[line.length - 1] === 0x0d) line = line.subarray(0, line.length - 1);
         if (lineNumber === 0 && line.length >= 3 &&
             line[0] === 0xef && line[1] === 0xbb && line[2] === 0xbf) {
             line = line.subarray(3);
         }
-        const keepGoing = await accept(line, lineNumber, lineTruncated, nextOffset);
+        const keepGoing = await accept(line, lineNumber, lineTruncated, nextOffset, terminated);
         lineNumber++;
         parts = [];
         partBytes = 0;
@@ -90,20 +90,27 @@ export async function scanPhysicalLines(
             }
             const chunk = rawChunk as Buffer;
             let cursor = 0;
+            // Preserve boundary lines: a literal can span two input chunks.
+            const skipInterior = options.numericNeedle && !chunk.includes(options.numericNeedle);
             while (!stopped) {
                 const newline = chunk.indexOf(0x0a, cursor);
                 if (newline < 0) {
                     append(chunk.subarray(cursor));
                     break;
                 }
+                if (skipInterior && cursor > 0) {
+                    lineNumber++;
+                    cursor = newline + 1;
+                    continue;
+                }
                 append(chunk.subarray(cursor, newline));
-                await finishLine(chunkOffset + newline + 1);
+                await finishLine(chunkOffset + newline + 1, true);
                 cursor = newline + 1;
             }
             chunkOffset += chunk.length;
             if (stopped) break;
         }
-        if (!stopped && (partBytes > 0 || lineTruncated)) await finishLine(chunkOffset);
+        if (!stopped && (partBytes > 0 || lineTruncated)) await finishLine(chunkOffset, false);
     } finally {
         stream.destroy();
     }
@@ -115,6 +122,7 @@ export async function readLargeFileWindow(
     anchorLine: number,
     options: {
         expectedSignature?: LargeFileSignature;
+        previewHead?: boolean;
         cancellationToken?: CancellationToken;
         maxLines?: number;
         maxBytes?: number;
@@ -127,6 +135,8 @@ export async function readLargeFileWindow(
     lineCount?: number;
     signature: LargeFileSignature;
     stale: boolean;
+    firstCursor?: { line: number; offset: number };
+    partialPreview?: boolean;
     cursor?: { line: number; offset: number };
 }> {
     throwIfCancellationRequested(options.cancellationToken);
@@ -148,17 +158,31 @@ export async function readLargeFileWindow(
         startLine = options.cursor.line; startOffset = options.cursor.offset;
     }
     let cursor = { line: startLine, offset: startOffset };
+    let firstCursor: typeof cursor | undefined;
     const lines: LargeFileWindowLine[] = [];
     const maxLines = Math.max(1, Math.min(300, options.maxLines || LARGE_FILE_WINDOW_LINES));
     const maxBytes = Math.max(1, Math.min(LARGE_FILE_WINDOW_MAX_BYTES,
         options.maxBytes || LARGE_FILE_WINDOW_MAX_BYTES));
     let decodedBytes = 0;
+    const previewEnd = options.previewHead && targetLine === 0 && before.size > 128 * 1024 ? 128 * 1024 : undefined;
+    let partialPreview = false;
 
-    await scanPhysicalLines(filePath, startOffset, startLine, (buffer, lineNumber, truncated, nextOffset) => {
+    await scanPhysicalLines(filePath, startOffset, startLine, (buffer, lineNumber, truncated, nextOffset, terminated) => {
         if (lineNumber < targetLine) { cursor = { line: lineNumber + 1, offset: nextOffset }; return true; }
+        if (previewEnd !== undefined && nextOffset === previewEnd) {
+            partialPreview = true;
+            if (!terminated) {
+                if (!lines.length) {
+                    firstCursor = cursor;
+                    lines.push({ lineNumber, text: buffer.toString('utf8'), truncated: true });
+                }
+                return false;
+            }
+        }
         if (lines.length >= maxLines) return false;
         const nextBytes = buffer.length;
         if (lines.length > 0 && decodedBytes + nextBytes > maxBytes) return false;
+        firstCursor ??= cursor;
         lines.push({ lineNumber, text: buffer.toString('utf8'), truncated });
         cursor = { line: lineNumber + 1, offset: nextOffset };
         decodedBytes += nextBytes;
@@ -166,6 +190,7 @@ export async function readLargeFileWindow(
     }, {
         cancellationToken: options.cancellationToken,
         maxLineBytes: LARGE_FILE_LINE_MAX_BYTES,
+        endOffset: previewEnd,
         isCurrent: options.isCurrent,
     });
 
@@ -175,7 +200,9 @@ export async function readLargeFileWindow(
         anchorLine: targetLine,
         lines,
         lineCount: knownCount ?? (cursor.offset === before.size ? cursor.line : undefined),
-        cursor,
+        cursor: partialPreview && cursor.line === startLine ? undefined : cursor,
+        firstCursor,
+        partialPreview,
         signature: after,
         stale: !sameSignature(before, after),
     };
@@ -218,6 +245,7 @@ export async function searchLargeFileLiteral(
     }, {
         cancellationToken: options.cancellationToken,
         maxLineBytes: LARGE_FILE_WINDOW_MAX_BYTES,
+        numericNeedle: /^[0-9]+$/.test(needle) ? Buffer.from(needle) : undefined,
         isCurrent: options.isCurrent,
     });
     const after = await signature(filePath);

@@ -94,6 +94,12 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             </div>}
         </section>}
 
+        <div className="status-row" role="status" aria-label={state.labels.follow}>
+            {state.following ? target?.pinned
+                ? (zh ? '结果已固定，跟随光标已暂停' : 'Results are pinned. Cursor following is paused.')
+                : (zh ? '跟随光标已开启' : 'Cursor following is on')
+                : (zh ? '跟随光标已关闭' : 'Cursor following is off')}
+        </div>
             {state.pinnedSessions.length > 0 && <details className="pinned">
                 <summary>{state.labels.pinned} ({state.pinnedSessions.length})</summary>
                 {state.pinnedSessions.map(session => <div className="pinned-row" key={session.key}>
@@ -112,9 +118,6 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
         <div className="result-content">
             {!error && statusMessage && statusMessage !== state.message && (!state.message || state.status !== 'empty') && <div className="status-row" role="status">
                 <span>{statusMessage}</span>
-            </div>}
-            {!target && state.following && <div className="status-row" role="status">
-                {zh ? '正在跟随光标' : 'Following the cursor'}
             </div>}
             {target && ['stale', 'needs-refresh', 'incomplete'].includes(state.status) &&
                 <button disabled={busy} onClick={() => void run(() => transport.refresh(state.revision))}>

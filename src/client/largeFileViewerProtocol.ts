@@ -45,6 +45,7 @@ export type LargeFileViewerState = {
     navigationTarget?: { requestId?: string; line: number; startColumn: number; endColumn: number };
     lineCount?: number;
     availableLineCount?: number;
+    confirmedLineCount?: number;
     scannedBytes?: number;
     lines: LargeFileViewerLine[];
     currentKeyword: string;

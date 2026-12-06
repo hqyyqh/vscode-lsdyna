@@ -70,6 +70,8 @@ type CachedWindow = {
     bytes: number;
 };
 
+type SavedPosition = { line: number; version: string; cursor: { line: number; offset: number } };
+
 type ViewerSession = {
     document: LargeFileDocument;
     panel: vscode.WebviewPanel;
@@ -77,6 +79,9 @@ type ViewerSession = {
     handlers: vscode.Disposable[];
     watcher: vscode.FileSystemWatcher;
     signature: LargeFileSignature;
+    fileVersion?: string;
+    windowCursor?: SavedPosition['cursor'];
+    webviewReady?: () => void;
     index: any | null;
     state: LargeFileViewerState;
     generation: number;
@@ -89,6 +94,7 @@ type ViewerSession = {
     readCursors?: Map<number, number>;
     navigationEpoch?: number;
     pendingLine?: number;
+    deferredLine?: number;
     windowLoading?: boolean;
     helpThroughLine?: number;
     fieldInputFormat?: KeywordInputFormatMode | null;
@@ -115,6 +121,10 @@ function hasDirtyText(uri: vscode.Uri): boolean {
 
 function signatureFromStat(stat: fs.Stats): LargeFileSignature {
     return { size: stat.size, mtimeMs: stat.mtimeMs };
+}
+
+function fileVersion(stat: fs.Stats): string {
+    return JSON.stringify([stat.dev, stat.ino, stat.birthtimeMs, stat.ctimeMs, stat.mtimeMs, stat.size]);
 }
 
 function sameSignature(left: LargeFileSignature, right: LargeFileSignature): boolean {
@@ -315,7 +325,8 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             localResourceRoots: [vscode.Uri.file(dist)],
         };
         const participant = this.messenger.registerWebviewPanel(panel);
-        const initialLine = this.consumeInitialLine(document.uri);
+        const saved = this.workspaceState.get<Record<string, number | SavedPosition>>(ANCHOR_STORAGE_KEY, {})[keyForUri(document.uri)];
+        const initialLine = this.consumeInitialLine(document.uri, saved);
         const state: LargeFileViewerState = {
             revision: 0,
             viewer: crypto.randomUUID(),
@@ -347,6 +358,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             handlers: [],
             watcher,
             signature: signatureFromStat(stat),
+            fileVersion: fileVersion(stat),
             index: null,
             state,
             generation: 1,
@@ -358,6 +370,12 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             windowCacheBytes: 0,
             indexCancellation: null,
         };
+        if (typeof saved === 'object' && saved?.version === session.fileVersion && !document.edits.checkpoint &&
+            Number.isSafeInteger(saved.cursor?.line) && Number.isSafeInteger(saved.cursor?.offset) &&
+            saved.cursor.line >= 0 && saved.cursor.line <= initialLine && initialLine - saved.cursor.line < 300 &&
+            saved.cursor.offset >= 0 && saved.cursor.offset < stat.size) {
+            session.windowCursor = saved.cursor;
+        }
         this.sessions.set(keyForUri(document.uri), session);
         session.handlers = this.registerHandlers(session);
         const stale = () => {
@@ -370,7 +388,8 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         watcher.onDidDelete(stale, undefined, session.handlers);
         panel.onDidDispose(() => this.disposeSession(session));
         panel.webview.html = this.html(panel.webview, dist);
-        void this.initialize(session, initialLine);
+        const ready = new Promise<void>(resolve => { session.webviewReady = resolve; });
+        void this.initialize(session, initialLine, ready);
     }
 
     async openAt(uri: vscode.Uri, line = 0, column: vscode.ViewColumn = vscode.ViewColumn.Active, startColumn = 0, endColumn = startColumn): Promise<boolean> {
@@ -387,6 +406,14 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         if (existing) {
             existing.panel.reveal(column, false);
             existing.state = { ...existing.state, navigationTarget: target };
+            if (existing.state.indexing === 'loading' && line >= (existing.state.confirmedLineCount || 0) &&
+                !existing.state.lines.some(row => row.lineNumber === line)) {
+                existing.deferredLine = anchor;
+                existing.requestGeneration++;
+                existing.windowLoading = false;
+                this.publish(existing);
+                return true;
+            }
             return this.navigate(existing, anchor);
         }
         this.pendingTargets.set(key, target);
@@ -429,25 +456,28 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             : null;
     }
 
-    private consumeInitialLine(uri: vscode.Uri): number {
+    private consumeInitialLine(uri: vscode.Uri, saved?: number | SavedPosition): number {
         const key = keyForUri(uri);
         const pending = this.pendingLines.get(key);
         this.pendingLines.delete(key);
         if (Number.isSafeInteger(pending)) return Number(pending);
-        const anchors = this.workspaceState.get<Record<string, number>>(ANCHOR_STORAGE_KEY, {});
-        return Math.max(0, Math.floor(Number(anchors[key]) || 0));
+        const line = typeof saved === 'number' ? saved : saved?.line;
+        return Number.isSafeInteger(line) && line >= 0 ? line : 0;
     }
 
     private rememberAnchor(session: ViewerSession): void {
         const key = keyForUri(session.document.uri);
-        const anchors = { ...this.workspaceState.get<Record<string, number>>(ANCHOR_STORAGE_KEY, {}) };
+        const anchors = { ...this.workspaceState.get<Record<string, number | SavedPosition>>(ANCHOR_STORAGE_KEY, {}) };
         delete anchors[key];
-        anchors[key] = session.state.anchorLine;
+        const line = session.deferredLine ?? session.state.anchorLine;
+        anchors[key] = session.fileVersion && session.windowCursor && !session.state.stale && !session.document.edits?.checkpoint &&
+            session.windowCursor.line <= line && line - session.windowCursor.line < 300
+            ? { line, version: session.fileVersion, cursor: session.windowCursor } : line;
         const entries = Object.entries(anchors).slice(-100);
         void this.workspaceState.update(ANCHOR_STORAGE_KEY, Object.fromEntries(entries));
     }
 
-    private async initialize(session: ViewerSession, initialLine: number): Promise<void> {
+    private async initialize(session: ViewerSession, initialLine: number, webviewReady?: Promise<void>): Promise<void> {
         const generation = session.generation;
         const navigationEpoch = session.navigationEpoch || 0;
         session.indexCancellation?.cancel();
@@ -455,19 +485,29 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const indexCancellation = new vscode.CancellationTokenSource();
         session.indexCancellation = indexCancellation;
         try {
-            await this.loadWindow(session, session.index ? initialLine : 0);
+            session.deferredLine = initialLine > 0 && !session.index && !session.windowCursor ? initialLine : undefined;
+            await this.loadWindow(session, session.deferredLine === undefined ? initialLine : 0);
             if (!this.isLive(session, generation)) return;
             const index = await this.actions.loadFileIndex(
                 session.document.edits?.contentPath || session.document.uri.fsPath,
                 indexCancellation.token,
                 async progress => {
+                    await webviewReady;
                     if (!this.isLive(session, generation) || session.state.stale) return;
                     if (progress.size !== session.signature.size || progress.mtimeMs !== session.signature.mtimeMs ||
                         progress.scannerVersion !== SCANNER_VERSION) { this.markStale(session); return; }
                     session.index = progress;
                     session.state = { ...session.state, scannedBytes: progress.scannedBytes,
+                        confirmedLineCount: Math.max(session.state.confirmedLineCount || 0, progress.largeFileLineMap.lineCount || 0),
                         availableLineCount: Math.max(session.state.availableLineCount || 0, progress.largeFileLineMap.lineCount || 0) };
                     this.publish(session, false);
+                    if (session.deferredLine !== undefined &&
+                        progress.largeFileLineMap.lineCount > (session.state.navigationTarget?.line ?? session.deferredLine)) {
+                        const target = session.deferredLine;
+                        session.deferredLine = undefined;
+                        await this.loadWindow(session, target);
+                        return;
+                    }
                     // Closed blocks can supply help before the remaining file is scanned.
                     const confirmed = progress.confirmedThroughLine ?? progress.keywordBlocks?.at(-1)?.endLine ?? -1;
                     if (!session.windowLoading && !session.state.selectedField && confirmed > (session.helpThroughLine ?? -1) &&
@@ -477,6 +517,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                     }
                 },
             );
+            await webviewReady;
             if (!this.isLive(session, generation)) { this.actions.releaseFileIndex?.(index); return; }
             if (!index?.largeFileLineMap || index.scannerVersion !== SCANNER_VERSION ||
                 index.size !== session.signature.size || index.mtimeMs !== session.signature.mtimeMs) {
@@ -494,10 +535,20 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             const selected = session.state.selectedField;
             const selectedRow = session.state.lines?.find(row => row.fields.some(field => field.token === selected?.token));
             const selectedColumn = selectedRow?.fields.find(field => field.token === selected?.token)?.startColumn;
-            await this.loadWindow(session, (session.navigationEpoch || 0) === navigationEpoch ? initialLine : (session.pendingLine ?? session.state.anchorLine));
+            const target = session.deferredLine ?? session.pendingLine ?? ((session.navigationEpoch || 0) === navigationEpoch &&
+                !session.state.lines?.length ? initialLine : session.state.anchorLine);
+            session.deferredLine = undefined;
+            // Indexed commands are usable as soon as the worker confirms the file. Field annotation
+            // for the visible window may still be resolving cards when the webview is already open.
+            if (target === session.state.anchorLine && session.state.lines?.some(row => row.lineNumber === target)) {
+                this.publish(session);
+            }
+            const positionEpoch = session.navigationEpoch;
+            await this.loadWindow(session, target);
             const restored = session.state.lines?.find(row => row.lineNumber === selectedRow?.lineNumber)?.fields
                 .find(field => field.startColumn === selectedColumn);
-            if (restored && this.isLive(session, generation)) await this.selectField(session, restored.token);
+            if (restored && this.isLive(session, generation) && positionEpoch === session.navigationEpoch &&
+                !session.state.selectedField) await this.selectField(session, restored.token);
         } catch (error) {
             if (!this.isLive(session, generation)) return;
             this.actions.releaseFileIndex?.(session.index);
@@ -525,10 +576,15 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                 if (this.accepts(session, request.revision) && Number.isSafeInteger(request.line) &&
                     session.state.lines.some(line => line.lineNumber === request.line)) {
                     session.navigationEpoch = (session.navigationEpoch || 0) + 1;
+                    session.deferredLine = undefined;
                     session.state = { ...session.state, anchorLine: request.line };
                 }
             }, sender),
-            this.messenger.onRequest(LargeFileReadyRequest, () => session.state, sender),
+            this.messenger.onRequest(LargeFileReadyRequest, () => {
+                session.webviewReady?.();
+                session.webviewReady = undefined;
+                return session.state;
+            }, sender),
             this.messenger.onRequest(LargeFileNavigateRequestType, request =>
                 this.accepts(session, request.revision) && this.navigate(session, request.line), sender),
             this.messenger.onRequest(LargeFileKeywordNavigateRequestType, request =>
@@ -593,6 +649,8 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         session.searchGeneration++;
         session.indexCancellation?.cancel();
         session.signature = signatureFromStat(stat);
+        session.fileVersion = fileVersion(stat);
+        session.windowCursor = undefined;
         this.actions.releaseFileIndex?.(session.index);
         session.index = null;
         session.readCursors?.clear();
@@ -613,6 +671,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             currentKeyword: '',
             lineCount: undefined,
             availableLineCount: undefined,
+            confirmedLineCount: undefined,
             scannedBytes: undefined,
             selectedField: null,
             keywordSearch: undefined,
@@ -626,18 +685,28 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
     private async navigate(session: ViewerSession, line: number): Promise<boolean> {
         if (session.state.stale) return false;
         session.navigationEpoch = (session.navigationEpoch || 0) + 1;
+        session.deferredLine = undefined;
         session.pendingLine = line;
-        try { await this.loadWindow(session, line); return true; }
+        try { return await this.loadWindow(session, line) !== false; }
         finally { if (session.pendingLine === line) session.pendingLine = undefined; }
     }
 
-    private async loadWindow(session: ViewerSession, line: number): Promise<void> {
+    private async loadWindow(session: ViewerSession, line: number): Promise<void | false> {
         const request = ++session.requestGeneration;
         session.windowLoading = true;
         try {
             const generation = session.generation;
             const isCurrent = () => this.isLive(session, generation) && request === session.requestGeneration && !session.state.stale;
-            if (session.index?.remote) {
+            const indexedLines = session.index?.largeFileLineMap?.lineCount;
+            let checkpoint = session.windowCursor;
+            for (const [cursorLine, offset] of session.readCursors || []) {
+                if (cursorLine <= line && line - cursorLine <= 240 && (!checkpoint || checkpoint.line > line || cursorLine > checkpoint.line + 60)) {
+                    checkpoint = { line: cursorLine, offset };
+                }
+            }
+            const nearCheckpoint = checkpoint && checkpoint.line <= line && line - checkpoint.line < 300;
+            const outsideIndex = session.index?.largeFileLineMap?.complete === false && indexedLines <= line;
+            if (session.index?.remote && !outsideIndex) {
                 const metadata = await this.actions.readFileIndex(session.index, { mode: 'window', line });
                 if (!isCurrent()) return;
                 if (metadata.state !== 'complete' && metadata.state !== 'scanning') { this.markStale(session); return; }
@@ -651,16 +720,20 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                 session.index = { ...session.index, ...metadata };
                 session.fieldInputFormat = metadata.inputFormat;
             }
-            const map = session.index?.largeFileLineMap as LargeFileLineMap | undefined;
+            const map: LargeFileLineMap | undefined = !outsideIndex && session.index?.largeFileLineMap?.offsets ? session.index.largeFileLineMap : undefined;
+            // A reopened deep window proves only that local range. Do not seek through an unindexed gap from byte zero.
+            const prefix = session.state.confirmedLineCount || 0;
+            if (!map && !nearCheckpoint && session.windowCursor && session.windowCursor.line > prefix &&
+                line > prefix + 240) return false;
             const knownCount = map?.complete === false ? undefined : map?.lineCount;
             const requested = Math.max(0, Math.floor(Number(line) || 0));
-            const anchor = knownCount === undefined ? Math.min(requested, (session.state.availableLineCount || 0) + 240) : Math.min(
+            const anchor = knownCount === undefined ? (nearCheckpoint ? requested : Math.min(requested, prefix + 240)) : Math.min(
                 Math.max(0, Math.floor(Number(line) || 0)),
                 Math.max(0, knownCount - 1),
             );
             let raw: CachedWindow['value'];
-            const windowStart = Math.max(0, anchor - 60);
-            let cursor: { line: number; offset: number } | undefined;
+            const windowStart = Math.max(0, anchor - 60, nearCheckpoint ? checkpoint.line : 0);
+            let cursor = nearCheckpoint ? checkpoint : undefined;
             for (const [cursorLine, offset] of session.readCursors || []) {
                 if (cursorLine <= windowStart && (!cursor || cursorLine > cursor.line)) cursor = { line: cursorLine, offset };
             }
@@ -680,14 +753,15 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                     session.document.edits?.contentPath || session.document.uri.fsPath,
                     map || null,
                     windowStart,
-                    { expectedSignature: session.signature, maxLines: 300, cursor, isCurrent },
+                    { expectedSignature: session.signature, maxLines: 300, cursor, isCurrent,
+                        previewHead: windowStart === 0 && anchor === 0 && !session.index && !session.state.lines?.length },
                 );
                 if (!isCurrent()) return;
                 if (raw.stale) {
                     this.markStale(session);
                     return;
                 }
-                this.cacheWindow(session, windowStart, raw);
+                if (!raw.partialPreview) this.cacheWindow(session, windowStart, raw);
             }
             if (!isCurrent()) return;
             // A byte-bounded window can end before the requested line when context lines are very long.
@@ -711,16 +785,19 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             }
             const lines = await this.annotateLines(session, raw.lines, request);
             if (!isCurrent()) return;
-            const after = signatureFromStat(await fs.promises.stat(session.document.edits?.contentPath || session.document.uri.fsPath));
+            const after = await fs.promises.stat(session.document.edits?.contentPath || session.document.uri.fsPath);
             if (!isCurrent()) return;
-            if (!sameSignature(after, session.signature)) {
+            if (!sameSignature(after, session.signature) || (session.fileVersion && session.fileVersion !== fileVersion(after))) {
                 this.markStale(session);
                 return;
             }
+            session.windowCursor = raw.firstCursor;
             session.state = {
                 ...session.state,
                 anchorLine: Math.min(anchor, raw.lineCount === undefined ? anchor : Math.max(0, raw.lineCount - 1)),
                 availableLineCount: Math.max(session.state.availableLineCount || 0, (raw.lines.at(-1)?.lineNumber ?? -1) + 1),
+                confirmedLineCount: Math.max(session.state.confirmedLineCount || 0,
+                    !cursor || cursor.line <= prefix ? raw.cursor?.line ?? 0 : 0),
                 lineCount: raw.lineCount ?? session.state.lineCount,
                 lines,
                 currentKeyword: this.keywordAt(session.index?.keywordBlocks || [], raw.anchorLine),
@@ -1092,6 +1169,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const key = keyForUri(session.document.uri);
         if (this.sessions.get(key) !== session) return;
         this.rememberAnchor(session);
+        session.webviewReady?.();
         session.generation++;
         session.searchGeneration++;
         session.indexCancellation?.cancel();

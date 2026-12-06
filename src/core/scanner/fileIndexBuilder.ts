@@ -10,6 +10,8 @@ const { scanKeywordSkeletonFromFile } = require('./keywordSkeletonScanner');
 const { createKeywordIdentityAccumulatorFactory } = require('../keywordDisplayIdentity');
 const { globalInputFormatFromKeywordLine } = require('../parser/inputFormat');
 type FileIndexBuildOptions = {
+    includeGraphOnly?: boolean;
+    needsFullStructure?: () => boolean;
     liveSource?: { signature: any; keywordBlocks: any[]; readBlockText: (block: any, options?: any) => Promise<string> };
     readBlockText?: (block: any, options?: any) => Promise<string>;
     onProgress?: (progress: any) => void;
@@ -54,12 +56,46 @@ function markTruncatedDefinitionPreviews(referenceDefinitions, truncatedStartLin
     }
 }
 function fileStructureOptionsKey(options: FileIndexBuildOptions = {}) {
-    return JSON.stringify([options.largeFileThresholdBytes ?? LARGE_FILE_THRESHOLD_BYTES, options.deferDisplayIdentity === true]);
+    return JSON.stringify([options.largeFileThresholdBytes ?? LARGE_FILE_THRESHOLD_BYTES, options.deferDisplayIdentity === true,
+        ...(options.includeGraphOnly ? ['include-graph'] : [])]);
+}
+// Any possible Include directive needs the ordinary parser (including comments and mixed case).
+async function mayContainInclude(filePath: string, options: FileIndexBuildOptions) {
+    const stream = fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 });
+    let tail = '', leadingBytes = 0;
+    try {
+        for await (const chunk of stream) {
+            throwIfCancellationRequested(options.cancellationToken);
+            if (options.needsFullStructure?.()) return true;
+            // Numeric mesh data usually contains no asterisk. Decode only a token-sized window.
+            const boundary = tail + chunk.toString('latin1', 0, 7);
+            if (/\*include|\*[^\n]{0,6}[^\x00-\x7f]/i.test(boundary)) return true;
+            for (let star = chunk.indexOf(42); star >= 0; star = chunk.indexOf(42, star + 1)) {
+                const token = chunk.toString('latin1', star, star + 8);
+                if (token.toUpperCase() === '*INCLUDE' || /[^\x00-\x7f]/.test(token)) return true;
+            }
+            // With chunks of at most 1 MiB, an overlong physical line must either span a
+            // boundary or fill a chunk. Fall back when the boundary line could exceed the limit.
+            const first = chunk.indexOf(10);
+            if (first < 0 || leadingBytes + first > 1024 * 1024) return true;
+            leadingBytes = chunk.length - chunk.lastIndexOf(10) - 1;
+            tail = (tail + chunk.toString('latin1', Math.max(0, chunk.length - 7))).slice(-7);
+        }
+        return false;
+    } finally { stream.destroy(); }
 }
 async function buildFileStructure(filePath, options: FileIndexBuildOptions = {}) {
     throwIfCancellationRequested(options.cancellationToken);
     const startedAt = Date.now();
     const stat = options.liveSource?.signature || await fs.promises.stat(filePath);
+    if (options.includeGraphOnly && !options.liveSource && stat.size >= 1024 * 1024 &&
+        !await mayContainInclude(filePath, options)) {
+        return { filePath, size: stat.size, mtimeMs: stat.mtimeMs, scannerVersion: SCANNER_VERSION,
+            structureOptionsKey: fileStructureOptionsKey(options), keywordBlocks: [], includeEntries: [],
+            pathEntries: [], searchPaths: [require('node:path').dirname(filePath)], parameterEvents: [],
+            nativeReadEvents: [], structuralMetadataBytes: 0,
+            scanStats: { mode: 'include-graph', decodedLineCount: 0, keywordCount: 0, durationMs: Date.now() - startedAt } };
+    }
     const largeFileThresholdBytes = options.largeFileThresholdBytes ?? LARGE_FILE_THRESHOLD_BYTES;
     const collectLargeFileLineMap = !options.liveSource && stat.size >= largeFileThresholdBytes;
     const lineOffsets: number[] = [];

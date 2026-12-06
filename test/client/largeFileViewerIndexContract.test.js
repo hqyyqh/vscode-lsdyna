@@ -126,11 +126,127 @@ describe('large-file viewer scanner contract', () => {
         } finally { fs.rmSync(root, { recursive: true, force: true }); }
     });
 
+    it('opens the requested window as soon as scanning covers the destination and respects later manual navigation', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-deep-progress-'));
+        try {
+            const file = path.join(root, 'deck.k');
+            fs.writeFileSync(file, '*KEYWORD\n' + '$ line\n'.repeat(4500) + '*END');
+            const index = await buildFileIndex(file, { largeFileThresholdBytes: 0 });
+            let report, finish;
+            const provider = new LargeFileViewerProvider('', { get() {}, update() {} }, {
+                loadFileIndex: (_file, _token, onProgress) => {
+                    report = onProgress;
+                    return new Promise(resolve => { finish = resolve; });
+                },
+            });
+            const session = searchSession(provider, file);
+            Object.assign(session, { signature: index, windowCache: new Map(), windowCacheBytes: 0,
+                fields: new Map(), requestGeneration: 0 });
+            session.state = { ...session.state, indexing: 'loading', lines: [], anchorLine: 0 };
+            const open = provider.initialize(session, 3500);
+            while (!report) await new Promise(resolve => setImmediate(resolve));
+            const partial = count => ({ ...index, keywordBlocks: [], largeFileLineMap: {
+                ...index.largeFileLineMap, complete: false, lineCount: count } });
+            await report(partial(500));
+            assert.equal(session.state.anchorLine, 0);
+            await report(partial(3800));
+            assert.equal(session.state.indexing, 'loading');
+            assert.equal(session.state.anchorLine, 3500);
+            session.panel = { reveal() {} };
+            await provider.openAt(session.document.uri, 4400);
+            assert.equal(session.deferredLine, 4396);
+            await provider.navigate(session, 200);
+            await report(partial(4450));
+            assert.equal(session.state.anchorLine, 200);
+            finish(index);
+            await open;
+            assert.equal(session.state.anchorLine, 200);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+
     it('does not label unconfirmed rows as the previous completed keyword block', () => {
         const provider = new LargeFileViewerProvider('', { get() {}, update() {} }, {});
         const blocks=[{keyword:'*MAT_ELASTIC',startLine:1,endLine:2}];
         assert.equal(provider.keywordAt(blocks,2),'*MAT_ELASTIC');
         assert.equal(provider.keywordAt(blocks,500),'');
+    });
+
+    it('starts the index while the webview is mounting and keeps the raw window until it connects', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-first-window-'));
+        try {
+            const file = path.join(root, 'deck.k');
+            fs.writeFileSync(file, '*KEYWORD\n*END\n');
+            const index = await buildFileIndex(file, { largeFileThresholdBytes: 0 });
+            let started = false, connect;
+            const ready = new Promise(resolve => { connect = resolve; });
+            const provider = new LargeFileViewerProvider('', { get() {}, update() {} }, {
+                loadFileIndex: async () => { started = true; return index; },
+            });
+            const session = searchSession(provider, file);
+            Object.assign(session, { signature: index, windowCache: new Map(), windowCacheBytes: 0,
+                fields: new Map(), requestGeneration: 0 });
+            session.state = { ...session.state, indexing: 'loading', lines: [], anchorLine: 0 };
+            const published = [];
+            provider.publish = current => published.push(current.state.indexing);
+            let annotate, finishing = false;
+            const enrich = new Promise(resolve => { annotate = resolve; });
+            const annotateLines = provider.annotateLines.bind(provider);
+            provider.annotateLines = async (...args) => {
+                if (session.index) { finishing = true; await enrich; }
+                return annotateLines(...args);
+            };
+            const opening = provider.initialize(session, 0, ready);
+            while (!started) await new Promise(resolve => setImmediate(resolve));
+            assert.equal(session.state.lines[0].text, '*KEYWORD');
+            assert.equal(session.state.indexing, 'loading');
+            connect();
+            while (!finishing) await new Promise(resolve => setImmediate(resolve));
+            assert.equal(published.at(-1), 'ready');
+            annotate();
+            await opening;
+            assert.equal(session.state.indexing, 'ready');
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    });
+
+    it('restores a verified byte position and falls back to the saved line after file replacement', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-bookmark-'));
+        try {
+            const file = path.join(root, 'deck.k'), uri = vscode.Uri.file(file);
+            fs.writeFileSync(file, 'a\nb\nc\n');
+            fs.utimesSync(file, 1700000000, 1700000000);
+            let saved = {};
+            const provider = new LargeFileViewerProvider('', {
+                get: () => saved, update: (_key, anchors) => { saved = anchors; },
+            }, {});
+            provider.messenger.registerWebviewPanel = () => ({});
+            provider.registerHandlers = () => [];
+            provider.html = () => '';
+            let opened;
+            provider.initialize = (session, line) => { opened = { session, line }; };
+            const open = async () => provider.resolveCustomEditor(await provider.openCustomDocument(uri),
+                { webview: {}, onDidDispose() {} });
+            await open();
+            opened.session.state.anchorLine = 2;
+            opened.session.windowCursor = { line: 1, offset: 2 };
+            provider.rememberAnchor(opened.session);
+            await open();
+            assert.equal(opened.line, 2);
+            assert.deepEqual(opened.session.windowCursor, { line: 1, offset: 2 });
+            const originalTime = fs.statSync(file).mtime;
+            fs.renameSync(file, path.join(root, 'old.k'));
+            fs.writeFileSync(file, 'abc\nx\n');
+            fs.utimesSync(file, originalTime, originalTime);
+            assert.equal(fs.statSync(file).mtimeMs, originalTime.getTime());
+            await open();
+            assert.equal(opened.line, 2);
+            assert.equal(opened.session.windowCursor, undefined);
+            saved = Object.fromEntries(Object.keys(saved).map(key => [key, 1]));
+            await open();
+            assert.equal(opened.line, 1);
+            assert.equal(opened.session.windowCursor, undefined);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it('opens early field help without resolving an object name from a partial index', async () => {

@@ -155,6 +155,9 @@ module.exports = {
         dispose() { this.listeners.clear(); }
     },
     Position,
+    RelativePattern: class RelativePattern {
+        constructor(baseUri, pattern) { this.baseUri = baseUri; this.pattern = pattern; }
+    },
     Range,
     Selection,
     MarkdownString,
