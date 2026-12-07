@@ -12,6 +12,7 @@ const REQUIRED_FILES = [
     'package.json',
     'out/extension.js',
     'out/runtime/field_schema.runtime.json.gz',
+    'out/runtime/field-display-types.json.gz',
     'out/runtime/field_help/manifest.json',
     'out/runtime/field_help/text-index.json.gz',
     "keywords/runtime/references/field_reference_index.json",

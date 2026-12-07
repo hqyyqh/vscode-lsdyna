@@ -3734,7 +3734,7 @@ describe('LsdynaFieldHoverProvider expanded details', () => {
 
             assert.ok(hover);
             const value = hover.contents[0].value;
-            assert.ok(value.startsWith('### $(symbol-field) <span style="color:var(--vscode-textLink-foreground);">**ENDMAS**</span> *(real)*'));
+            assert.ok(value.startsWith('### $(symbol-field) <span style="color:var(--vscode-textLink-foreground);">**ENDMAS**</span> *(Real)*'));
             assert.match(value, /DT2MS\. {2,}\nLT\.0\.0:/);
             assert.ok(!value.includes('$(table) Card Columns'));
             assert.ok(value.includes('<span style="color:var(--vscode-textLink-foreground);">**ENDMAS**</span>'));

@@ -1040,7 +1040,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             cardIndex: binding.cardIndex,
             localizedHelp: keywordSchema.getLocalizedFieldHelp(field) || '',
             englishHelp: keywordSchema.getEnglishFieldHelp(field) || '',
-            type: String(field.t || ''),
+            type: field.displayType || '',
             defaultValue: field.d === undefined ? '' : String(field.d),
             choices,
             queryable: !!binding.target && session.state.indexing === 'ready' && !session.document.edits?.dirty,

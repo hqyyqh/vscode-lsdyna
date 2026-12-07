@@ -226,7 +226,7 @@ describe('keyword index layouts and cursor following', () => {
         assert.ok(!view.message.includes('main.k'));
     });
 
-    it('keeps project refresh anchored to its main file and exposes incomplete scans', async () => {
+    it('keeps project refresh anchored to its main file and identifies a stopped scan', async () => {
         const roots = [];
         let cancel = false;
         const provider = new LsdynaKeywordIndexProvider({
@@ -253,7 +253,7 @@ describe('keyword index layouts and cursor following', () => {
             assert.deepEqual(roots, [main, main]);
             cancel = true;
             assert.equal(await provider.refreshScope(), false);
-            assert.equal(provider.scanState, 'incomplete');
+            assert.equal(provider.scanState, 'stopped');
             assert.ok(view.message.includes('main.k'));
             await provider.setLocal();
             assert.equal(provider.mode, 'local');

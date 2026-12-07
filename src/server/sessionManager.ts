@@ -25,6 +25,7 @@ const {
 } = require('../core/cache/fileScanCacheStore');
 
 type ServerSessionOptions = {
+    scanAcceleration?: string;
     readDocumentSource?: (request: any) => Promise<any>;
     globalStoragePath?: string;
     entityMemoryBytes?: number;
@@ -57,6 +58,7 @@ class LsdynaServerSession {
         globalStoragePath,
         readDocumentSource,
         entityMemoryBytes,
+        scanAcceleration,
         entityDiskBytes,
         maxCacheBytes,
         maxMemoryCacheBytes = DEFAULT_MAX_SNAPSHOT_BYTES,
@@ -70,6 +72,7 @@ class LsdynaServerSession {
          * @type {import('../worker/projectIndexLoader').ProjectIndexLoader}
          */
         this.projectIndexLoader = createProjectIndexLoader({
+            scanAcceleration,
             readDocumentSource,
             entityStorageDirectory: globalStoragePath,
             entityMemoryBytes,

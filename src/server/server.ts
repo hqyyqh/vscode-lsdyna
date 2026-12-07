@@ -13,7 +13,7 @@
  */
 
 const { createConnection, ProposedFeatures, TextDocumentSyncKind } = require('vscode-languageserver/node');
-const { initializeSession, shutdownSession } = require('./sessionManager');
+const { getActiveSession, initializeSession, shutdownSession } = require('./sessionManager');
 const { handleRequest, handleNotification } = require('./requestRouter');
 const protocol = require('../shared/protocol');
 
@@ -27,6 +27,7 @@ const connection = createConnection(ProposedFeatures.all);
 connection.onInitialize((params) => {
     const initOptions = params.initializationOptions || {};
     initializeSession({
+        scanAcceleration: initOptions.scanAcceleration,
         readDocumentSource: request => connection.sendRequest(protocol.DOCUMENT_SOURCE_REQUEST, request),
         globalStoragePath: initOptions.globalStoragePath,
         entityMemoryBytes: initOptions.entityMemoryBytes,
@@ -47,6 +48,8 @@ connection.onInitialize((params) => {
     };
 });
 
+connection.onNotification(protocol.SCAN_ACCELERATION_NOTIFICATION, ({ mode }) =>
+    getActiveSession()?.projectIndexLoader.setScanAcceleration(mode));
 // Bind shutdown hook to dispose resources.
 connection.onShutdown(async () => {
     await shutdownSession();

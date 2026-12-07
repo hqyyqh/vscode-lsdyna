@@ -50,6 +50,7 @@ const SCAN_PROGRESS_NOTIFICATION = 'lsdyna/scanProgress';
 const SNAPSHOT_REFERENCES_NOTIFICATION = 'lsdyna/snapshotReferences';
 
 module.exports = {
+    SCAN_ACCELERATION_NOTIFICATION: 'lsdyna/scanAcceleration',
     LOAD_PROJECT_SNAPSHOT_REQUEST,
     QUERY_ENTITY_REQUEST,
     PROJECT_SESSION_REQUEST,

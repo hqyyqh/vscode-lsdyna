@@ -53,7 +53,7 @@ export function nativeFileReadContext(rule: any, keywordText: string, rows: stri
         const selected = select(partial, draft, targetTitle, draftRecord);
         if (!selected || !('target' in selected) || targetTitle === title ||
             selected.target.some(record => record.cardIndex === 0) === targetTitle) return selected;
-        const prefix = nativeFilePrefixBinding(title ? keyword : keyword + '_TITLE');
+        const prefix = nativeFilePrefixBinding(title ? keyword : keyword + '_TITLE', true);
         if (prefix?.prefixFormat !== 'raw' || prefix.prefixCard?.fields?.length !== 1 ||
             prefix.prefixCard.fields[0].name !== 'TITLE') return selected;
         const body = selected.target.filter(record => record.cardIndex !== 0);
@@ -76,7 +76,7 @@ export function nativeFileReadContext(rule: any, keywordText: string, rows: stri
             reading.controls.reasons.size || ('uncertainty' in selected && selected.uncertainty) ||
             ('reasons' in selected && Array.isArray(selected.reasons) && selected.reasons.length) || records.some((record, index) =>
                 record.cardIndex !== selected.current[index].cardIndex)) return false;
-        const spelling = nativeFilePrefixBinding(keyword);
+        const spelling = nativeFilePrefixBinding(keyword, true);
         return records.every((record, index) => {
             const card = reading.cards.get(record.cardIndex), fields = card?.fields || [];
             if (card?.nativeZeroFieldRecord) return !rows[index].trim();
@@ -99,8 +99,8 @@ function nativeFileReading(rule: any, keywordText: string, rows: string[],
     nativeReadLayout?: { state: string; cardIndexes?: number[]; reason?: string }): ReturnType<typeof baseNativeFileReadContext> {
     const keyword = stripKeywordInputFormatMarker(keywordText.trim().split(/[\s,]/)[0]).replace(/^\*/, '').toUpperCase();
     const titleBody = nativeTitleBodyKeyword(rule, keyword);
-    const spelling = nativeSpellingBinding(keyword) || (titleBody
-        ? { ...nativeFilePrefixBinding(keyword), baseKeyword: titleBody } : undefined);
+    const spelling = nativeSpellingBinding(keyword, true) || (titleBody
+        ? { ...nativeFilePrefixBinding(keyword, true), baseKeyword: titleBody } : undefined);
     if (spelling && !spelling.originalContactPrefix && !spelling.interfaceComponent) {
         const override = keywordInputFormatOverride(keywordText);
         const baseKeywordText = '*' + spelling.baseKeyword + (override ? { standard: ' -', long: ' +', i10: ' %' }[override] : '');
@@ -172,7 +172,7 @@ function baseNativeFileReadContext(rule: any, keywordText: string, rows: string[
     const kind = nativeFileLayoutKind(rule, keyword);
     const fields = nativeFileLayoutCards(rule, keyword);
     const cards = new Map<number, any>(fields.map(card => [Number(card.cardIndex), card]));
-    const prefix = nativeFilePrefixBinding(keyword)?.prefixCard;
+    const prefix = nativeFilePrefixBinding(keyword, true)?.prefixCard;
     if (prefix) cards.set(0, prefix);
     const input = keywordInputFormat(keywordText, globalFormat);
     const readInput = nativeReadInputFormat(rule, keywordText, globalFormat);

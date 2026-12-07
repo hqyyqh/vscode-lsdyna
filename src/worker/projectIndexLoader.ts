@@ -16,6 +16,7 @@ const { createFileScanCacheStore } = require('../core/cache/fileScanCacheStore')
 const { createWorkerPool } = require('./workerPool');
 
 type ProjectIndexLoader = {
+    setScanAcceleration?(mode: string): void;
     projectSession?(request: any, cancellationToken?: any): Promise<any>;
     buildProjectIndex(rootFile: string, options?: object, onProgress?: ((snapshot: object) => void) | null, cancellationToken?: any): Promise<object>;
     queryEntity?(request: any, onProgress?: ((event: any) => void) | null, cancellationToken?: any): Promise<any>;
@@ -26,9 +27,10 @@ type ProjectIndexLoader = {
 };
 
 type ProjectIndexLoaderOptions = {
+    scanAcceleration?: string;
     readDocumentSource?: (request: any) => Promise<any>;
     createPool?: (options: { workerPath: string; fileScanCacheDirectory?: string | null; fileScanCacheOptions?: object; fileScanMemoryCacheBytes?: number;
-        entityStorageDirectory?: string; entityMemoryBytes?: number; entityDiskBytes?: number;
+        entityStorageDirectory?: string; entityMemoryBytes?: number; entityDiskBytes?: number; scanAcceleration?: string;
         readDocumentSource?: (request: any) => Promise<any> }) => ProjectIndexLoader;
     createFileScanCache?: (options: object) => any;
     workerPath?: string;
@@ -62,6 +64,7 @@ function createProjectIndexLoader({
     fileScanMemoryCacheBytes = 16 * 1024 * 1024,
     entityStorageDirectory,
     entityMemoryBytes,
+    scanAcceleration,
     entityDiskBytes,
     readDocumentSource,
 }: ProjectIndexLoaderOptions = {}) {
@@ -104,6 +107,7 @@ function createProjectIndexLoader({
         }
         if (!workerPool) {
             workerPool = createPool({
+                ...(scanAcceleration === undefined ? {} : { scanAcceleration }),
                 readDocumentSource,
                 workerPath,
                 fileScanCacheDirectory,
@@ -118,6 +122,10 @@ function createProjectIndexLoader({
     }
 
     return {
+        setScanAcceleration(mode: string) {
+            scanAcceleration = mode;
+            workerPool?.setScanAcceleration?.(mode);
+        },
         async invalidateProject(rootFile) {
             if (!workerPool || isPoolDisposed(workerPool)) return;
             await workerPool.projectSession({ protocolVersion: require('../shared/indexPages').INDEX_PROTOCOL_VERSION,

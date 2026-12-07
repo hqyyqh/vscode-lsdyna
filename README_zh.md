@@ -167,6 +167,7 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 | `lsdyna.changeMarks.maxLineCount` | `100000` | 文档行数超过此值时不计算变更标记（保护超大网格文件）。 |
 | `lsdyna.largeFile.enableRendering` | `true` | 无论文件有多少行，都保持语法高亮、悬停说明和补全功能。处理超过 10 万行的文件时，可关闭此项以节省内存；显式格式化命令另有不可绕过的安全上限。 |
 | `lsdyna.hover.previewMaxLines` | `20` | `*INCLUDE` 文件悬停预览中显示的最大行数。 |
+| `lsdyna.scan.acceleration` | `"basic"` | 控制扫描项目（主文件及其引用文件）时的提速方式。默认最多同时扫描 4 个文件；选择 `adaptiveFiles` 可在本机 CPU 和内存充足时自动提高到最多 16 个文件，系统繁忙时回落；`adaptiveParsing` 仅在开发或测试环境中额外为关键字密集且解析较慢的引用文件启用后台解析线程，正常安装使用时与 `adaptiveFiles` 相同。 |
 | `lsdyna.cache.entityIndexMemoryMaxMiB` | `"auto"` | 模型索引的内存管理预算（MiB），由查询缓存、未保存文档索引、结果页、索引构建和恢复批次及 SQLite 共用。此值不是 VS Code 进程总内存上限。重启扩展后生效。 |
 | `lsdyna.cache.entityIndexDiskMaxMiB` | `4096` | 模型索引共用的磁盘预算（MiB），包括数据库、日志和临时构建文件。预算不足时，查询回退到扫描方式。重启扩展后生效。 |
 

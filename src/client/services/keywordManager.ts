@@ -1,3 +1,4 @@
+import { supplementalTypes } from '../../core/fieldDisplayCatalog';
 /** Keyword Manager model and preview service. VS Code lifecycle stays in the entry point. */
 const vscode = require('vscode');
 const { groupConditionalAdvice, nativeBranchSummary } = require('../../core/semantics/conditionalPresentation');
@@ -171,7 +172,7 @@ export function createKeywordManagerServices(host: {
 
     function optionSwitchCardFromRecord(record) {
         return (record.fields || []).map(field => ({
-            n: field.name, t: field.type, p: field.position, w: field.width,
+            n: field.name, t: field.type, displayType: field.displayType, p: field.position, w: field.width,
         }));
     }
 
@@ -630,16 +631,18 @@ export function createKeywordManagerServices(host: {
         return process.env.DYNASENSE_ALLOW_UNAUDITED_CATALOG === '1';
     }
 
-    function keywordManagerCatalogCatalogForm(keyword, fresh = false) {
+    function keywordManagerCatalogCatalogForm(keyword, fresh = false, displayKeyword = keyword) {
         const allowUnaudited = isKeywordManagerUnauditedCatalogAllowed();
         try {
             const catalog = getCatalogInputFormCatalogV4({ allowUnaudited });
             const forms = fresh ? undefined : keywordManagerModelForms?.get(catalog);
-            if (forms?.has(keyword)) return forms.get(keyword);
-            const form = catalog.resolveFormForKeyword(keyword);
+            const key = displayKeyword === keyword ? keyword : JSON.stringify([keyword, displayKeyword]);
+            if (forms?.has(key)) return forms.get(key);
+            const form = displayKeyword === keyword ? catalog.resolveFormForKeyword(keyword) :
+                catalog.formForKeyword(keyword, true, displayKeyword);
             if (form && !fresh && keywordManagerModelForms) {
                 const entries = forms || new Map();
-                entries.set(keyword, form);
+                entries.set(key, form);
                 keywordManagerModelForms.set(catalog, entries);
             }
             return form;
@@ -655,8 +658,9 @@ export function createKeywordManagerServices(host: {
             source.conservationSatisfied === true && !source.isUnauditedDiagnostic;
     }
 
-    function keywordManagerCatalogRules(keyword, referenceKey, exactFileForm = false) {
-        const form = exactFileForm ? getCatalogInputFormCatalogV4().formForKeyword(keyword, false) : keywordManagerCatalogCatalogForm(keyword);
+    function keywordManagerCatalogRules(keyword, referenceKey, exactFileForm = false, displayKeyword = keyword) {
+        const form = exactFileForm ? getCatalogInputFormCatalogV4().formForKeyword(keyword, false, displayKeyword) :
+            keywordManagerCatalogCatalogForm(keyword, false, displayKeyword);
         const ruleIds = Array.isArray(form?.reference?.[referenceKey]) ? form.reference[referenceKey] : [];
         return ruleIds.map(ruleId => ({
             ...form.rules[ruleId],
@@ -682,7 +686,7 @@ export function createKeywordManagerServices(host: {
 
     function keywordManagerCatalogNativeFormRules(keyword) {
         const batch = nativeBatchFixedBinding(keyword);
-        return keywordManagerCatalogRules(nativeFileCatalogKeyword(keyword), 'formRuleIds', isVerifiedNativeSpelling(keyword) && !contactThermalBinding(keyword)?.value).filter(rule => !batch || rule.cardSetId === batch.cardSetId).map(rule => {
+        return keywordManagerCatalogRules(nativeFileCatalogKeyword(keyword), 'formRuleIds', isVerifiedNativeSpelling(keyword) && !contactThermalBinding(keyword)?.value, keyword).filter(rule => !batch || rule.cardSetId === batch.cardSetId).map(rule => {
             const optional = !nativeFileLayoutKind(rule, keyword) ? nativeOptionalCardControl(keyword, rule) : null;
             const cards = optional ? rule.cards.slice(0, optional.cardCount) : nativeFileLayoutCards(rule, keyword);
             return cards === rule.cards ? rule : { ...rule, cards, nativeForm: rule };
@@ -893,6 +897,7 @@ export function createKeywordManagerServices(host: {
             return [{ cardIndex, line: lines[index], editable: false, fields: card.fields.map((field, fieldIndex) => ({
                 fieldId: `lspp-input:${keyword.replace(/^\*/, '')}:${binding ? '' : `record:${index}:`}card:${cardIndex}:field:${fieldIndex}`,
                 name: field.name, type: String(field.type), position: field.position, width: field.width,
+                displayType: field.displayType,
                 line: lines[index], value: readNativeFileField(resolved.reading.kind, cardIndex, card.fields,
                     records[index].text, fieldIndex, resolved.reading.readInput),
                 visible: true, enabled: true, editable: false,
@@ -982,7 +987,7 @@ export function createKeywordManagerServices(host: {
         const selectors = rule.selectors || [];
         const canonical = String(keyword).replace(/^\*/, '').toUpperCase();
         const recordForCard = (card, identity) => legacyOptionRecord((card.fields || []).map(field => ({
-            n: field.name === '-' ? 'UNUSED' : field.name, t: field.type, p: field.position, w: field.width,
+            n: field.name === '-' ? 'UNUSED' : field.name, t: field.type, displayType: field.displayType, p: field.position, w: field.width,
         })), identity, true);
         const selectedBaseCards = new Set<number>(selectors.flatMap(selector => (selector.baseCardIndexes || []).map(Number)));
         const base = evaluatedRecords?.filter(record => Number(record.lsppCardIndex) !== 0 &&
@@ -1352,17 +1357,17 @@ export function createKeywordManagerServices(host: {
                 const value = selector.values.find(value => value.value === selected[selector.controlId]);
                 for (const [index, card] of (value?.cards || []).entries()) {
                     records.push({ ...legacyOptionRecord(card.fields.map(field => ({
-                        n: field.name, t: field.type, p: field.position, w: field.width,
+                        n: field.name, t: field.type, displayType: field.displayType, p: field.position, w: field.width,
                     })), `lspp-input:${keyword.replace(/^\*/, '')}:selector:${selector.controlId}:card:${index + 1}`, true),
                     lsppCardIndex: 0 });
                 }
             }
-            const nativeSpelling = nativeFilePrefixBinding(spelling);
+            const nativeSpelling = nativeFilePrefixBinding(spelling, true);
             if (nativeSpelling) {
                 records.length = 0;
                 if (nativeSpelling.prefixCard) {
                     const record = { ...legacyOptionRecord(nativeSpelling.prefixCard.fields.map(field => ({
-                    n: field.name, t: field.type, p: field.position, w: field.width,
+                    n: field.name, t: field.type, displayType: field.displayType, p: field.position, w: field.width,
                     })), `lspp-input:${keyword}:prefix:0`, true), lsppCardIndex: 0 };
                     record.fields.forEach((field, index) => {
                         field.nativeLongWidth = nativeSpelling.prefixCard.fields[index].nativeLongWidth;
@@ -1392,7 +1397,7 @@ export function createKeywordManagerServices(host: {
                 !(['ordinal-fixed', 'batch-fixed'].includes(fileKind) && card.nativeZeroFieldRecord))) return [index, null];
             return [index, card.fields.map(field => ({
                 n: /^(?:-|\s*)$/.test(String(field.name || '')) ? 'UNUSED' : field.name,
-                t: field.type,
+                t: field.type, displayType: field.displayType,
                 p: field.position,
                 w: field.width,
             }))];
@@ -1914,6 +1919,8 @@ export function createKeywordManagerServices(host: {
         const cards = [];
         for (let recordIndex = 0; recordIndex < records.length; recordIndex++) {
             const record = records[recordIndex];
+            const grammarTypes = record.recordMigrationId?.startsWith('option-record:')
+                ? supplementalTypes(result.plan?.targetKeyword, 'grammar/' + record.recordMigrationId) : undefined;
             const thermalDefinition = contactThermalRecordDefinition(result.plan?.targetKeyword, record);
             const officialCardIndex = Number.isInteger(record?.lsppCardIndex)
                 ? Number(record.lsppCardIndex)
@@ -1997,7 +2004,10 @@ export function createKeywordManagerServices(host: {
                         cardIndex: officialCardIndex,
                         line: physicalLine,
                         name: String(controlState?.label || field.name || ''),
-                        type: String(field.type || ''),
+                        type: String(field.type ?? ''),
+                        displayType: controlState?.label && controlState.label !== field.name
+                            ? nativeField?.inputDisplayType ?? field.inputDisplayType
+                            : nativeField?.displayType ?? field.displayType ?? grammarTypes?.[fieldIndex] ?? thermalDefinition?.[fieldIndex]?.displayType,
                         position: Number(readGeometry.position),
                         width: Number(readGeometry.width),
                         value,
@@ -2047,7 +2057,7 @@ export function createKeywordManagerServices(host: {
             context?.nativeForm?.nativeDescriptorExtent?.consumption === 'static-descriptor-records') {
             const nativeCards = nativeFileLayoutCards(context.nativeForm, model.currentKeyword || model.targetKeyword);
             const nativeCard = record?.lsppCardIndex === 0
-                ? nativeSpellingBinding(model.currentKeyword || model.targetKeyword)?.prefixCard || nativeCards.find(card => card.cardIndex === 0)
+                ? nativeSpellingBinding(model.currentKeyword || model.targetKeyword, true)?.prefixCard || nativeCards.find(card => card.cardIndex === 0)
                 : nativeCards.find(card => card.cardIndex === record?.lsppCardIndex);
             const index = record?.fields?.findIndex(field => field.fieldMigrationId === selected.fieldId);
             const nativeField = nativeCard?.fields?.find(field => field.fieldIndex === index &&
@@ -2417,7 +2427,7 @@ export function createKeywordManagerServices(host: {
             if (!sourceField || /[\r\n\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value) ||
                 value.length > Number(validationField.width)) return null;
             const targetCard = targetRecords[location.recordIndex].fields.map(field => ({
-                n: field.name, p: field.position, w: field.width, t: field.type,
+                n: field.name, p: field.position, w: field.width, t: field.type, displayType: field.displayType,
             }));
             const forwardGeometry = cardCellModel.isSafeCardGeometry(targetCard);
             if (!forwardGeometry && !(isVerifiedNativeSpelling(result.currentKeyword || plan.currentKeyword) &&
@@ -2483,7 +2493,7 @@ export function createKeywordManagerServices(host: {
                 ? keywordManagerCatalogNativeFormRule(currentKeyword) : null;
             const nativeCards = (nativeForm?.cards || []).map(card => (card.fields || []).map(field => ({
                 n: /^(?:-|\s*)$/.test(String(field.name || '')) ? 'UNUSED' : field.name,
-                t: field.type,
+                t: field.type, displayType: field.displayType,
                 p: field.position,
                 w: field.width,
             })));
@@ -2706,7 +2716,7 @@ export function createKeywordManagerServices(host: {
         const records = (nativeForm?.cards || []).map(card => {
             const record: any = legacyOptionRecord((card.fields || []).map(field => ({
                 n: /^(?:-|\s*)$/.test(String(field.name || '')) ? 'UNUSED' : field.name,
-                t: field.type,
+                t: field.type, displayType: field.displayType,
                 p: field.position,
                 w: field.width,
             })), `lspp-input:${canonical}:card:${card.cardIndex}`, true);

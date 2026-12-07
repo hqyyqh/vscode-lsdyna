@@ -63,7 +63,7 @@ describe('native PART_COMPOSITE instance readers', () => {
                     assert.ok(source, `Manager card at line ${card.line} for ${task.keyword}`);
                     // Manager string cells expose trimmed source text; the raw reader above retains TITLE padding.
                     assert.deepEqual(card.fields.map(f => [f.name, f.type, f.value, f.line]), source.fields.map(f => [
-                        /^[-_]*$/.test(f.name) ? 'UNUSED' : f.name, f.type === 0 ? '' : String(f.type),
+                        /^[-_]*$/.test(f.name) ? 'UNUSED' : f.name, String(f.type),
                         f.type === 0 ? f.rawValue.trim() : f.rawValue, source.lineOffset,
                     ]));
                 }

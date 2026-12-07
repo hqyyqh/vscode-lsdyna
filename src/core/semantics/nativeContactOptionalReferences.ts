@@ -1,3 +1,4 @@
+import { typeReaderCard } from '../fieldDisplayCatalog';
 import * as crypto from 'crypto';
 import { keywordDataPath } from '../keywordDataPath';
 import type { NativeFileRecord } from "./catalogNativeFileLayout";
@@ -89,8 +90,12 @@ export function nativeContactOptionalBinding(rule: any, name: string, source?: a
 }
 
 export function nativeContactOptionalCards(rule: any, binding: any): any[] {
-    return [...rule.cards.slice(0, binding.bodyCardCount ?? rule.cards.length).map((card: any) => binding.cardOverrides?.find((item: any) => item.cardIndex === card.cardIndex) || card),
-        ...binding.optionalCards].map(card => ({ ...card, fields: card.fields.map((field: any) => ({
+    const project = (card: any) => typeReaderCard(binding.keyword, 'contact', card);
+    const body = rule.cards.slice(0, binding.bodyCardCount ?? rule.cards.length).map(card => {
+        const override = binding.cardOverrides?.find(item => item.cardIndex === card.cardIndex);
+        return override ? project(override) : card;
+    });
+    return [...body, ...binding.optionalCards.map(project)].map(card => ({ ...card, fields: card.fields.map((field: any) => ({
         ...field, nativeLongWidth: 20, nativeReadGeometry: {
             long: { position: field.fieldIndex * 20, width: 20 },
             // The native CONTACT file dispatcher filters the local I10 flag.

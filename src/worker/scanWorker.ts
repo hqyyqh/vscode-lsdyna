@@ -24,6 +24,12 @@ const { ProjectSessions } = require('./projectSessions');
 const { LiveFileSource } = require('./liveFileSource');
 const { assertIndexPayload, INDEX_PROTOCOL_VERSION } = require('../shared/indexPages');
 const sourceReads = new Map();
+const { ProjectScanScheduler } = require('./projectScanScheduler');
+const { FileParsePool } = require('./fileParsePool');
+const scheduler = new ProjectScanScheduler(() => parsers.trim());
+const parsers = new FileParsePool(scheduler);
+const configure = mode => scheduler.configure(workerData?.entityMemoryBytes === 0 ? 'basic' : mode);
+configure(workerData?.scanAcceleration ?? 'basic');
 let sourceSequence = 0;
 const liveSource = new LiveFileSource(request => new Promise((resolve, reject) => {
     const sourceRequestId = ++sourceSequence;
@@ -32,7 +38,7 @@ const liveSource = new LiveFileSource(request => new Promise((resolve, reject) =
     }, 120000);
     sourceReads.set(sourceRequestId, { resolve, reject, timer });
     parentPort.postMessage({ type: 'documentSource', sourceRequestId, request: assertIndexPayload(request) });
-}));
+}), undefined, (file, options) => parsers.structure(file, options));
 
 /**
  * Converts a standard Error object into a plain serializable JSON object.
@@ -55,6 +61,7 @@ const persistentFileScanCache = new SqliteFileScanCache(() => entityQueries.inde
 // Create indexer with persistent cache support
 const indexer = createProjectIndexer({
     concurrency: 4,
+    scanScheduler: scheduler,
     persistentFileScanCache,
     maxFileScanCacheBytes: workerData?.fileScanMemoryCacheBytes,
     getFileSignature: liveSource.signature,
@@ -73,6 +80,7 @@ const projectSessions = new ProjectSessions(buildProjectIndex,
 // Bind message listener on parent port to process requests.
 parentPort.on('message', async (message) => {
     if (!message) return;
+    if (message.type === 'scanAcceleration') { configure(message.mode); return; }
     if (message.type === 'documentSourceResult') {
         const pending = sourceReads.get(message.sourceRequestId);
         if (!pending) return;
@@ -87,6 +95,7 @@ parentPort.on('message', async (message) => {
     if (message.type === 'cancelRequest') {
         const token = requestCancellationTokens.get(message.requestId);
         if (token) token.isCancellationRequested = true;
+        scheduler.cancelQueued();
         return;
     }
     if (!['buildProjectIndex', 'queryEntity', 'controlEntityIndex', 'projectSession'].includes(message.type)) return;
@@ -102,7 +111,7 @@ parentPort.on('message', async (message) => {
                 throw new Error('Project protocol mismatch; reload window');
             if (message.options.action === 'shutdown') {
                 for (const token of requestCancellationTokens.values()) token.isCancellationRequested = true;
-                await projectSessions.clear(); await indexer.drainFileScans(); await entityQueries.dispose();
+                await projectSessions.clear(); await indexer.drainFileScans(); await parsers.close(); await entityQueries.dispose();
                 parentPort.postMessage({ requestId: message.requestId, type: 'result', result: { closed: true } });
                 return;
             }
@@ -112,6 +121,8 @@ parentPort.on('message', async (message) => {
                 : String(message.options.action).startsWith('query-')
                 ? entityQueries.projectQuery(message.options, cancellationToken)
                 : projectSessions.request(message.options, cancellationToken)));
+            if (message.options.action === 'metrics') result.scanAcceleration = { ...scheduler.metrics(), ...parsers.metrics() };
+            if (message.options.action === 'release' || message.options.action === 'invalidate') scheduler.cancelQueued();
             parentPort.postMessage({ requestId: message.requestId, type: 'result', result });
             return;
         }

@@ -4,8 +4,8 @@ const { runTests } = require('./vsix-host.cjs');
 const { resolveVSCodeExecutable } = require('./run-editor-safety-extension-host.cjs');
 async function main() {
     const phase = process.argv[2] || 'smoke';
-    if (!['smoke', 'activation', 'hover', 'manager', 'experience', 'choices', 'catalog', 'completion', 'reference-hover', 'entity-pages', 'sqlite', 'cache-settings', 'column-guides', 'header-actions', 'parameters', 'field-navigation', 'parameter-symbols', 'parameter-navigation'].includes(phase)) throw Error('Unknown release host phase');
-    if (['experience', 'reference-hover', 'cache-settings', 'column-guides', 'header-actions', 'parameters', 'field-navigation', 'parameter-symbols', 'parameter-navigation'].includes(phase)) {
+    if (!['smoke', 'activation', 'hover', 'manager', 'experience', 'choices', 'catalog', 'completion', 'reference-hover', 'entity-pages', 'sqlite', 'cache-settings', 'column-guides', 'project-sidebars', 'scan-acceleration', 'header-actions', 'parameters', 'field-navigation', 'parameter-symbols', 'parameter-navigation'].includes(phase)) throw Error('Unknown release host phase');
+    if (['experience', 'reference-hover', 'cache-settings', 'column-guides', 'project-sidebars', 'scan-acceleration', 'header-actions', 'parameters', 'field-navigation', 'parameter-symbols', 'parameter-navigation'].includes(phase)) {
         if (phase === 'experience') process.env.LSDYNA_RELEASE_MANUAL_FIXTURE = '1';
         process.env.LSDYNA_RELEASE_CDP_PORT = String(await new Promise(resolve => {
             const server = require('node:net').createServer();
@@ -28,6 +28,17 @@ async function main() {
     if (phase === 'choices') fs.writeFileSync(path.join(workspace, 'core.k'), '*KEYWORD\n*MAT_DAMAGE_1\n' +
         ' '.repeat(80) + '\n' + ' '.repeat(70) + '0'.padStart(10) + '\n*END\n');
     fs.writeFileSync(path.join(workspace, 'main.k'), '*KEYWORD\n*INCLUDE\ncore.k\n*END\n');
+    if (phase === 'scan-acceleration') {
+        const fixture = path.resolve(__dirname, '../../test/fixtures/public-behavior/native-inputs/section-solid-saved.k');
+        const background = process.env.LSDYNA_SCAN_BACKGROUND === '1';
+        for (const mode of background ? ['adaptiveParsing'] : ['basic', 'adaptiveFiles', 'adaptiveParsing']) {
+            const dir = path.join(workspace, mode);
+            fs.mkdirSync(dir);
+            const parts = Array.from({ length: background ? 96 : 48 }, (_, i) => 'part' + i + '.k');
+            for (const part of parts) fs.copyFileSync(fixture, path.join(dir, part));
+            fs.writeFileSync(path.join(dir, 'main.k'), '*KEYWORD\n' + parts.map(part => '*INCLUDE\n' + part + '\n').join('') + '*END\n');
+        }
+    }
     if (process.env.LSDYNA_RELEASE_INTERACTION_MODEL) {
         fs.copyFileSync(process.env.LSDYNA_RELEASE_INTERACTION_MODEL, path.join(workspace, 'interaction.k'));
     }

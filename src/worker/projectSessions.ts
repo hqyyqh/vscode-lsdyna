@@ -381,7 +381,10 @@ export class ProjectSessions {
         if (entry.build) {
             let stored;
             try { stored = await entry.store.projectRows(entry.build, request, undefined, entry.published); }
-            catch { this.retire(entry); return { state: 'stale' }; }
+            catch {
+                if (this.entries.get(entry.key) === entry && entry.generation === request.generation) this.retire(entry);
+                return { state: 'stale', generation: entry.generation };
+            }
             if (this.entries.get(entry.key) !== entry || entry.generation !== request.generation)
                 return { state: 'stale', generation: entry.generation };
             const header = { state: entry.state, generation: entry.generation, after, pending: false,
@@ -408,13 +411,18 @@ export class ProjectSessions {
         const offset = request.offset ?? 0;
         if (!Number.isSafeInteger(offset) || offset < 0) throw new TypeError('Invalid keyword page cursor');
         const revision = entry.build ? entry.committed : entry.sequence;
-        if (offset && request.revision !== revision) return { state: 'stale' };
+        if (offset && request.revision !== revision) return { state: 'stale', reason: 'revision' };
         if (entry.build) {
             let stored;
             try { stored = await entry.store.projectRows(entry.build, request, undefined, entry.published); }
-            catch { this.retire(entry); return { state: 'stale' }; }
-            if (this.entries.get(entry.key) !== entry || entry.generation !== request.generation || entry.committed !== revision)
+            catch {
+                if (this.entries.get(entry.key) !== entry || entry.generation !== request.generation) return { state: 'stale' };
+                entry.error = 'keyword-storage-read'; this.retire(entry);
+                return { state: 'stale', reason: 'storage' };
+            }
+            if (this.entries.get(entry.key) !== entry || entry.generation !== request.generation)
                 return { state: 'stale' };
+            if (entry.committed !== revision) return { state: 'stale', reason: 'revision' };
             const header = { state: entry.state, revision, generation: entry.generation, total: stored.total,
                 complete: entry.state === 'complete', next: 0 };
             const rows = boundedIndexPage(stored.values, header);

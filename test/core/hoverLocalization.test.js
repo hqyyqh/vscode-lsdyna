@@ -61,7 +61,7 @@ describe('hover language presentation', () => {
     });
     it('keeps English mode and localizes generated fallback in Chinese mode', () => {
         language('en');
-        const field = { n: 'TEST', nativeIdentity: true, t: 'integer', p: 0, w: 10 };
+        const field = { n: 'TEST', nativeIdentity: true, t: 'string', displayType: 'integer', p: 0, w: 10 };
         assert.match(buildFieldHelpMarkdown(field), /Provisional.*field name/s);
         assert.match(buildFieldHelpMarkdown(field), /columns 1-10/);
         language('zh-cn');

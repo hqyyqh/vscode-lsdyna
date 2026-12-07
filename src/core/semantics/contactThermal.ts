@@ -1,3 +1,4 @@
+import { supplementalTypes } from '../fieldDisplayCatalog';
 import { keywordDataPath } from '../keywordDataPath';
 import { nativeControlResolver, type NativeParameterContext } from './nativeParameterContext';
 import { readRecordField, detectRecordFormat } from '../edit/keywordRecordSerializer';
@@ -19,8 +20,12 @@ export function equivalentContactThermalSpelling(left: string, right: string): b
 export function contactThermalRecordDefinition(keyword: string, record: any): any[] | undefined {
     if (!contactThermalBinding(keyword)) return undefined;
     const source = contactThermalSource();
-    return [...source.cards, source.parameterCard].find(card => card.length === record.fields.length &&
+    const cards = [...source.cards, source.parameterCard];
+    const index = cards.findIndex(card => card.length === record.fields.length &&
         card.every((f, i) => f.n === String(record.fields[i].name).toUpperCase() && f.p === record.fields[i].position && f.w === record.fields[i].width));
+    if (index < 0) return undefined;
+    const types = supplementalTypes(keyword, 'thermal/' + index);
+    return types ? cards[index].map((field, i) => ({ ...field, displayType: types[i] })) : cards[index];
 }
 /** Preserve native descriptor provenance; the separate manual import supplies composition. */
 export function withContactThermalForm(form: any, keyword: string): any {

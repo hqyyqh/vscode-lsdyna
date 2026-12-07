@@ -59,8 +59,8 @@ describe('generate-field-schema-runtime', () => {
             'Load curve ID defined in *DEFINE_CURVE.',
         ]);
         assert.deepEqual(first.schemaRuntime.schema.SAMPLE.c[0], [
-            { n: 'SID', p: 0, w: 10, t: 'integer', d: 7, hi: 0, di: 'self' },
-            { n: 'LCID', p: 10, w: 10, t: 'integer', ref: { targetKinds: ['curve'] }, hi: 1, di: 'reference' },
+            { n: 'SID', p: 0, w: 10, t: 'integer', displayType: 'integer', d: 7, hi: 0, di: 'self' },
+            { n: 'LCID', p: 10, w: 10, t: 'integer', displayType: 'integer', ref: { targetKinds: ['curve'] }, hi: 1, di: 'reference' },
         ]);
         assert.deepEqual(encodeRuntime(first.schemaRuntime), encodeRuntime(second.schemaRuntime));
         assert.deepEqual(encodeRuntime(first.helpRuntime), encodeRuntime(second.helpRuntime));

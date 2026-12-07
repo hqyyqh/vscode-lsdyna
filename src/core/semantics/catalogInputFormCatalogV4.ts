@@ -1,4 +1,5 @@
-import { keywordDataPath } from "../keywordDataPath";
+import { keywordDataPath, buildingKeywordData } from "../keywordDataPath";
+import { ruleTypePlan, typeNativeRule } from '../fieldDisplayCatalog';
 import { isDescriptorIdentity, descriptorIdentityAt } from './descriptorIdentity';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -377,7 +378,7 @@ export class CatalogInputFormCatalogV4 {
         return Boolean(this.loadManifest().keywords[normalizeKeyword(keyword)]);
     }
 
-    formForKeyword(keyword: string, composeContactThermal = true): CatalogInputForm | null {
+    formForKeyword(keyword: string, composeContactThermal = true, displayKeyword = keyword): CatalogInputForm | null {
         let normalized = normalizeKeyword(keyword);
         if (!normalized) return null;
         const manifest = this.loadManifest();
@@ -418,18 +419,29 @@ export class CatalogInputFormCatalogV4 {
         // A shard contains many unrelated forms. Validate/project only the requested
         // rules here; eagerly joining native help for every form blocks first Hover.
         const rules: Record<string, any> = {};
+        const typePlans = new Map<string, number>();
+        if (!buildingKeywordData() && !manifest.isUnauditedDiagnostic && this.rootDir === path.resolve(defaultRuntimeRoot())) {
+            for (const [family, ids] of Object.entries(reference)) if (Array.isArray(ids)) {
+                ids.forEach((id, i) => {
+                    const plan = ruleTypePlan(normalizeKeyword(displayKeyword), normalized, family + '/' + i);
+                    if (plan !== undefined) typePlans.set(id, plan);
+                });
+            }
+        }
         for (const ruleId of ruleIds) {
             const owner = shard.ruleOwners?.get(ruleId) || shard;
-            let encoded = owner.projectedRules.get(ruleId);
+            const plan = typePlans.get(ruleId);
+            const cacheKey = plan === undefined ? ruleId : ruleId + '/' + plan;
+            let encoded = owner.projectedRules.get(cacheKey);
             if (!encoded) {
                 const nativeHelp = !manifest.isUnauditedDiagnostic && this.rootDir === path.resolve(defaultRuntimeRoot())
                     ? require('./nativeDescriptorHelp').withNativeDescriptorHelp : (rule: any) => rule;
-                let projected = nativeHelp(projectNativeDescriptorExtent(shard.rules[ruleId], manifest.dataset.sha256));
+                let projected = nativeHelp(projectNativeDescriptorExtent(typeNativeRule(shard.rules[ruleId], plan), manifest.dataset.sha256));
                 if (projected.selectors) projected = { ...projected, selectors: nativeFormSelectors(projected) };
                 encoded = serialize(projected);
                 // Projection storage shares the existing shard budget and eviction lifetime.
                 if (owner.cacheBytes + encoded.length <= this.maximumCacheBytes) {
-                    owner.projectedRules.set(ruleId, encoded);
+                    owner.projectedRules.set(cacheKey, encoded);
                     owner.cacheBytes += encoded.length;
                     this.cache.set(owner.cacheKey, owner, owner.cacheBytes);
                 }

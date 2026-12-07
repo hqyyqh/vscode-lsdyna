@@ -38,7 +38,7 @@ export async function activate(context) {
             "./core/semantics/nativeConditionalLayout", "./core/semantics/catalogNativeFileLayout",
             "./core/semantics/semanticRuntimeV2",
             "./core/references/onDemandDefinitionScanner", "./core/references/indexedEntityQuery",
-            "./core/keywordSchema",
+            "./core/keywordSchema", "./shared/fieldDisplayType", "./core/fieldDisplayCatalog",
             "./client/EntityReferencesWebviewProvider", "./client/providers/keywordIndexProvider",
             "./manual/ManualReaderPanel", "./client/services/keywordManager",
             "./core/references/registryReferenceScanner", "./core/structure",

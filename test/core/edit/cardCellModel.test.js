@@ -20,7 +20,7 @@ const {
     planMergeCellLeft,
     applyInCellDelete,
     applyInCellInsert,
-    navSelectionRange,
+    navSelectionStart,
 } = require('../../../src/core/edit/cardCellModel');
 
 const CARD3 = [
@@ -409,13 +409,15 @@ describe('cardCellModel', () => {
         });
     });
 
-    describe('navSelectionRange', () => {
-        it('uses full width for first field and keep-separator for later', () => {
-            assert.deepStrictEqual(navSelectionRange(CARD3, 0), { start: 0, end: 10 });
-            assert.deepStrictEqual(navSelectionRange(CARD3, 1, { previousFieldHasValue: true }), {
-                start: 11,
-                end: 20,
-            });
+    describe('navSelectionStart', () => {
+        it('skips only a leading blank of a multi-column non-first field', () => {
+            const line = ' '.repeat(8) + '     345' + '-1.234567890E-10';
+            assert.equal(navSelectionStart(line, 0, 8, false), 0);
+            assert.equal(navSelectionStart(line, 8, 16, true), 9);
+            assert.equal(navSelectionStart(line, 16, 32, true), 16);
+            assert.equal(navSelectionStart(' ', 0, 1, true), 0);
+            assert.deepEqual(classifySelection(line, [{ p: 0, w: 16 }, { p: 16, w: 16 }],
+                { startChar: 17, endChar: 32, isEmpty: false }), { kind: 'B', fieldIndex: 1 });
         });
     });
 

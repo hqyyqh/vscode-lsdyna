@@ -64,6 +64,28 @@ exports.check = async (root, checks) => {
                 Buffer.from((await cdp.call('Page.captureScreenshot')).data, 'base64'));
         }
         checks.push('moved-caret-selects-new-current-field-light-and-dark');
+
+        const file = path.join(root, 'workspace', 'field-widths.k');
+        const mass = '    1211     345             0.1       2';
+        const fullMass = '    1211' + '12345678' + mass.slice(16);
+        const source = ['*KEYWORD', '*ELEMENT_MASS', '$#   eid     nid            mass     pid', mass, fullMass,
+            '*CONTROL_OUTPUT', ['1', '3', '', '1', '', '', '', ''].map(value => value.padStart(10)).join(''), '*END'].join('\n');
+        fs.writeFileSync(file, source);
+        const deck = await vscode.workspace.openTextDocument(file);
+        const active = await vscode.window.showTextDocument(deck);
+        for (const [line, col, reverse, start, end] of [
+            [3, 3, false, 9, 16], [3, null, false, 17, 32], [3, null, false, 33, 40],
+            [3, null, false, 0, 8], [3, null, true, 33, 40], [4, 3, false, 8, 16],
+            [6, 12, false, 11, 20], [6, null, false, 21, 30], [6, null, false, 31, 40],
+            [6, null, false, 41, 50], [6, null, false, 51, 60], [6, null, false, 61, 70], [6, null, false, 71, 80],
+        ]) {
+            if (col !== null) active.selection = new vscode.Selection(line, col, line, col);
+            await tab(reverse);
+            assert.deepEqual([active.selection.start.line, active.selection.start.character, active.selection.end.character],
+                [line, start, end]);
+        }
+        assert.equal(deck.getText(), source);
+        checks.push('mixed-width-tab-and-shift-tab-preserve-leading-blanks-and-full-width-values');
     } finally {
         cdp.close();
         fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({ vscode: vscode.version,

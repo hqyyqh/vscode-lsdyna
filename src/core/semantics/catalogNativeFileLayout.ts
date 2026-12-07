@@ -1,4 +1,5 @@
 import { keywordDataPath } from "../keywordDataPath";
+import { typeReaderCard } from '../fieldDisplayCatalog';
 import { descriptorIdentityAt } from './descriptorIdentity';
 /** File reader contracts are distinct from GUI descriptor pools.
  * Keep the verified dataset and record identity bindings together;
@@ -46,13 +47,21 @@ function nativeSpellingName(keyword: string): string {
     return name === 'CONTACT_SURFACE_TO_SURFACE_MPP_THERMAL_FRICTION_ID'
         ? 'CONTACT_SURFACE_TO_SURFACE_THERMAL_FRICTION_MPP_ID' : name;
 }
-export function nativeSpellingBinding(keyword: string): any {
+export function nativeSpellingBinding(keyword: string, displayFields = false): any {
     const name = nativeSpellingName(keyword);
     const component = nativeInterfaceComponentBinding(name);
     if (component) return component;
     const binding = spellingReaders.bindings[name] || contactIdMppFixed.bindings[name] || contactMppTail.bindings[name];
-    return binding && originalContactPrefixes.has(binding.baseKeyword) && contactMppTail.bindings[name]
-        ? { ...binding, originalContactPrefix: true, referenceKeyword: name } : binding;
+    if (!binding) return undefined;
+    const original = originalContactPrefixes.has(binding.baseKeyword) && contactMppTail.bindings[name];
+    if (!displayFields) return original ? { ...binding, originalContactPrefix: true, referenceKeyword: name } : binding;
+    if (!original && !binding.prefixCard && !binding.fileCards && !binding.extraCards) return binding;
+    return { ...binding,
+        ...(binding.prefixCard && {prefixCard: typeReaderCard(name, 'prefixCard', binding.prefixCard)}),
+        ...(binding.extraCards && {extraCards: binding.extraCards.map(card => typeReaderCard(name, 'extraCards', card))}),
+        ...(binding.fileCards && {fileCards: binding.fileCards.map(card => typeReaderCard(name, 'fileCards', card))}),
+        ...(original && {originalContactPrefix: true, referenceKeyword: name}),
+    };
 }
 export function nativeSpellingFieldHelp(address: string): string | undefined {
     return contactIdMppFixed.fieldHelpByAddress[address] ?? contactMppTail.fieldHelpByAddress[address];
@@ -62,8 +71,8 @@ export function nativeSpellingGap(keyword: string): any {
 }
 
 /** Prefix identity comes from the exact file binding, including the older suffix catalog. */
-export function nativeFilePrefixBinding(keyword: string): any {
-    const spelling = nativeSpellingBinding(keyword);
+export function nativeFilePrefixBinding(keyword: string, displayFields = false): any {
+    const spelling = nativeSpellingBinding(keyword, displayFields);
     if (spelling) return spelling;
     const name = keyword.replace(/^\*/, '');
     if (!name.endsWith('_TITLE') || nativeSpellingGap(name)) return undefined;
@@ -152,7 +161,7 @@ export function nativeOrdinalBinding(keyword: string): any {
 export function nativeFileLayoutCards(rule: any, keyword: string): any[] {
     const titleBody = nativeTitleBodyKeyword(rule, keyword);
     if (titleBody) return nativeFileLayoutCards(rule, titleBody);
-    const original = nativeSpellingBinding(keyword);
+    const original = nativeSpellingBinding(keyword, true);
     if (original?.interfaceComponent) return nativeFileLayoutKind(rule, keyword) === 'unsupported-source' ? [] :
         (original.header ? rule.cards : rule.cards.slice(1)).map((card, index) => ({ ...card, cardIndex: index + 1,
             fields: card.fields.map(field => ({ ...field, nativeLongWidth: Math.max(20, field.width) })) }));
@@ -165,7 +174,7 @@ export function nativeFileLayoutCards(rule: any, keyword: string): any[] {
             ...nativeContactOptionalCards({ cards: [] }, optional).map((card, index) => ({ ...card, cardIndex: body.length + index + 1 }))];
     }
     if (rule.contactComposition) return rule.cards;
-    const spelling = nativeSpellingBinding(keyword);
+    const spelling = original;
     if (spelling) {
         const cards = new Map(nativeFileLayoutCards(rule, spelling.baseKeyword).map(card => [card.cardIndex, card]));
         for (const card of spelling.extraCards || []) cards.set(card.cardIndex, card);
@@ -237,7 +246,7 @@ export function nativeFileLayoutCards(rule: any, keyword: string): any[] {
     if (nativeFileLayoutKind(rule, keyword)?.startsWith('set-general-')) return rule.cards.map(card => ({
         ...card, fields: card.fields.map(field => ({ ...field, nativeLongWidth: Math.max(20, field.width) })),
     }));
-    if (spellingFileCards.has(keyword)) return spellingFileCards.get(keyword);
+    if (spellingFileCards.has(keyword)) return spellingFileCards.get(keyword).map(card => typeReaderCard(keyword, 'fileCards', card));
     if (nativeConditionalBinding(keyword) && ['conditional-sequence', 'generic-fixed'].includes(nativeFileLayoutKind(rule, keyword))) return rule.cards.map(card => ({
         ...card, fields: card.fields.map(field => ({ ...field, nativeLongWidth: Math.max(20, field.width) })),
     }));
@@ -624,7 +633,7 @@ const controlledReferenceReaders: Record<string, [string, number]> = {
  */
 export function nativeControlledReferenceRecordReader(keyword: string, cards: Map<number, any>,
     input: 'standard' | 'long' | 'i10', resolve = (raw: string, _line: number) => raw) {
-    const original = nativeSpellingBinding(keyword);
+    const original = nativeSpellingBinding(keyword, true);
     if (original?.originalContactPrefix) {
         // 40 original four-format reads: ID, MPP, exact body, then seven optional rows.
         // DRAWBEAD reuses its point descriptor NBEAD times before the optional table.
@@ -1017,7 +1026,7 @@ function baseNativeFileLayoutKind(rule: any, keyword: string): string | null {
         rule.cards[1].fields.every((field, index) => field.fieldRecordId === component.payloadAddresses[index] &&
             field.name === [component.payloadName, 'CID', 'NID'][index] && field.type === 1 && field.position === index * 10 && field.width === 10)
         ? component.kind : 'unsupported-source';
-    const original = nativeSpellingBinding(keyword);
+    const original = nativeSpellingBinding(keyword, true);
     if (original?.originalContactPrefix) return contactMppTail.sourceSha256 === NATIVE_FILE_SOURCE &&
         rule?.catalogSource?.datasetSha256 === NATIVE_FILE_SOURCE && rule.cardSetId === original.cardSetId &&
         ['controlled-reference-records', 'reference-single'].includes(nativeFileLayoutKind(rule, original.baseKeyword))

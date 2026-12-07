@@ -12,6 +12,8 @@ const {
 } = require('../parser/opaqueCommentRange');
 
 type KeywordSkeletonScanOptions = {
+    prefix?: Buffer;
+    onFirstChunk?: (chunk: Buffer) => void;
     highWaterMark?: number;
     maxStructureBytes?: number;
     yieldInterval?: number;
@@ -93,6 +95,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
     const stat = await fs.promises.stat(filePath);
     const stream = fs.createReadStream(filePath, {
         highWaterMark: options.highWaterMark || 1024 * 1024,
+        ...(options.prefix?.length ? { start: options.prefix.length } : {}),
     });
     const blocks = [];
     let structureBytes = 0;
@@ -201,8 +204,10 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
     }
 
     try {
-        for await (const chunk of stream) {
+        async function* prefixed() { yield options.prefix; yield* stream; }
+        for await (const chunk of options.prefix?.length ? prefixed() : stream) {
             throwIfCancellationRequested(options.cancellationToken);
+            if (!absoluteOffset) options.onFirstChunk?.(chunk.subarray(0,65536));
             const combined = remainder.length > 0 ? Buffer.concat([remainder, chunk]) : chunk;
             chunkHasParameters = combined.includes(0x26) || combined.includes(0x3c);
             const combinedStartOffset = absoluteOffset - remainder.length;

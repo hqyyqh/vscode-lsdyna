@@ -1,5 +1,6 @@
+import { nativeInputType } from "../shared/catalogFieldTypeContract";
 import { contactKeywordParts, contactKeywordKey } from './contactKeywordName';
-import { keywordDataPath } from "./keywordDataPath";
+import { buildingKeywordData, keywordDataPath } from "./keywordDataPath";
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -20,6 +21,7 @@ const keywordLayoutCorrections = require(keywordDataPath("engineering/keywordLay
 import { resolveNativeFieldCard, nativeFieldsNeedOnlyOrdinal, hasNativeFileReader, nativeFieldDisplayOnly, type NativeFieldIdentity } from './semantics/nativeFieldResolution';
 import type { RecordFormat } from './edit/keywordRecordSerializer';
 import { nativeFieldDefinitions } from './semantics/nativeFieldDefinitions';
+import { schemaVariant } from './fieldDisplayCatalog';
 
 export type KeywordField = {
     definitionSource?: { datasetSha256: string; fieldRecordId: string; alignmentMayOmit: boolean };
@@ -29,7 +31,11 @@ export type KeywordField = {
     p?: number;
     w?: number;
     h?: string;
+    /** Source declaration or legacy native input type, used by persisted binding identities. */
     t?: string;
+    nativeTypeCode?: number;
+    /** Final engineering type for presentation and fixed-width output. */
+    displayType?: string | null;
     d?: unknown;
     e?: unknown[];
     active?: string;
@@ -945,7 +951,7 @@ function makeLookup(inputName: string, matchedName: string, schema: KeywordSchem
     return {
         inputName,
         canonicalName,
-        entry: correctedEntry,
+        entry: schema === schemaCache && !buildingKeywordData() ? schemaVariant(inputName, correctedEntry) : correctedEntry,
         activeOptions: [...active],
     };
 }
@@ -1021,7 +1027,7 @@ function lookupParameterFamily(inputName: string, schema: KeywordSchema): Keywor
         canonicalName,
         entry: manualAuthoritativeParameterEntry(
             canonicalName,
-            source,
+            schema === schemaCache && !buildingKeywordData() ? schemaVariant(inputName, source) : source,
             classification.kind === 'definition',
         ),
         activeOptions,
@@ -1164,8 +1170,8 @@ function nativePrefixSteps(canonicalName: string, options: string[]): Array<Pref
     return value.cards.map((card, index) => ({ template: `${selector.controlId}:${index}`, whenOption: options[0],
         policyId: `lspp:${native.NATIVE_FILE_SOURCE}:${selector.controlId}`, evidenceIds: [],
         card: card.fields.map(field => ({ n: field.name, p: field.position, w: field.width,
-            h: require('./semantics/nativeDescriptorHelp').nativeDescriptorHelp(field),
-            t: [0, -2].includes(field.type) ? 'string' : field.type === 1 ? 'integer' : 'real' })) }));
+            h: require('./semantics/nativeDescriptorHelp').nativeDescriptorHelp(field), displayType: field.displayType,
+            nativeTypeCode: field.type, t: nativeInputType(field.type) })) }));
 }
 
 function activePreOptionNames(lookup: KeywordLookup): string[] {
@@ -1678,11 +1684,7 @@ export function getRenderedCardsForLookup(
     return rendered;
 }
 
-/**
- * All finite cards reachable from the current keyword spelling, including
- * post-option cards but excluding repeat expansion. Used only by bounded,
- * explicit comment maintenance.
- */
+/** All finite cards reachable from this spelling, including post-option cards without repeat expansion. */
 export function getFiniteRenderedCardsForLookup(
     lookup: KeywordLookup,
     observedDataLines: string[] = [],

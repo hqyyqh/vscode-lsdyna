@@ -9,6 +9,7 @@ let runtimeRoot: string | undefined;
 export function setKeywordDataRootForBuild(directory?: string): void {
     buildRoot = directory;
 }
+export function buildingKeywordData(): boolean { return !!buildRoot; }
 
 /** Development builds consume their generated stage; installed packages consume packaged data. */
 export function keywordDataPath(relative: string): string {

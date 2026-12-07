@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-08
+
+### Changed / 改进
+
+- The large file viewer can show a target line and its field help as soon as indexing reaches it. You can scroll through indexed lines while scanning continues. Full-text search becomes available when indexing finishes.
+- 大文件视图在索引到达目标行时即可显示该行及其字段说明。扫描期间可以滚动浏览已索引的行，索引完成后即可使用全文搜索。
+- K-file scanning and project indexing reuse more of the work from earlier scans. Entity References now shows when cursor following is on, off, or paused because a result is pinned.
+- 扫描关键字文件和建立项目索引时会复用更多已有的扫描结果。对象引用视图现在会显示跟随光标的状态，包括开启、关闭，以及固定结果后暂停跟随。
+
+### Fixed / 修复
+
+- Entity lookup now finds IDs on more contact option cards, keyword headers and repeated records, including supported airbag, constraint, sensor and element layouts. The editor also recognizes additional input keyword spellings while keeping field editing limited to verified layouts.
+- 对象查询现在能在更多接触选项卡片、关键字头部和重复数据记录中找到 ID，涵盖已支持的气囊、约束、传感器和单元布局。编辑器也能识别更多输入关键字写法，字段编辑仍限于已验证的布局。
+- Updated dependencies used to build the extension and its SQLite driver to address reported vulnerabilities.
+- 更新了构建扩展及其 SQLite 驱动所用的依赖，以修复已报告的漏洞。
+
+- Project scans update the Include and Keyword views as files are indexed. The basic mode scans up to four files at once. Adaptive scanning can use up to 16 when local CPU and memory allow.
+- 项目扫描期间，包含文件视图和关键字视图会随索引进度更新。基础模式最多同时扫描 4 个文件；自适应模式可在本机 CPU 和内存充足时提高到 16 个。
+
+### Fixed / 修复
+
+- Hover, completion, Keyword Manager and Large File Viewer show the engineering type for the active field. Tab and selection formatting align text fields to the left and numeric fields to the right, preserving empty columns and leading zeros in text.
+- 悬浮提示、补全、关键字管理器和大文件查看器现在显示当前字段的工程类型。Tab 和选区格式化均将文本居左、数值居右，并保留空列和文本中的前导零。
+
 ## [3.2.4] - 2026-11-09
 
 ### Fixed / 修复

@@ -11,7 +11,7 @@
         "url": "https://github.com/hqyyqh/vscode-lsdyna"
     },
     "icon": "images/extension-icon.png",
-    "version": "3.2.4",
+    "version": "3.3.0",
     "engines": {
         "vscode": "^1.100.0"
     },
@@ -19,6 +19,7 @@
         "onCommand:extension.entityReferences.cancel",
         "onCommand:extension.cancelIncludeScan",
         "onCommand:extension.cancelKeywordScan",
+        "onCommand:extension.cancelDocumentKeywordScan",
         "onCommand:extension.entityDiagnostics.start",
         "onCommand:extension.entityDiagnostics.stop",
         "onCommand:extension.entityDiagnostics.openReport",
@@ -378,11 +379,16 @@
             },
             {
                 "command": "extension.cancelIncludeScan",
-                "title": "%commands.cancelModuleScan.title%",
+                "title": "%commands.stopProjectScan.title%",
                 "icon": "$(debug-stop)"
             },
             {
                 "command": "extension.cancelKeywordScan",
+                "title": "%commands.stopProjectScan.title%",
+                "icon": "$(debug-stop)"
+            },
+            {
+                "command": "extension.cancelDocumentKeywordScan",
                 "title": "%commands.cancelModuleScan.title%",
                 "icon": "$(debug-stop)"
             },
@@ -1229,6 +1235,27 @@
                         "description": "%config.hover.previewMaxLines.description%",
                         "order": 6
                     },
+                    "lsdyna.scan.acceleration": {
+                        "type": "string",
+                        "scope": "machine",
+                        "default": "basic",
+                        "enum": [
+                            "basic",
+                            "adaptiveFiles",
+                            "adaptiveParsing"
+                        ],
+                        "enumItemLabels": [
+                            "%config.scan.basic%",
+                            "%config.scan.adaptiveFiles%",
+                            "%config.scan.adaptiveParsing%"
+                        ],
+                        "enumDescriptions": [
+                            "%config.scan.basic.description%",
+                            "%config.scan.adaptiveFiles.description%",
+                            "%config.scan.adaptiveParsing.description%"
+                        ],
+                        "description": "%config.scan.acceleration.description%"
+                    },
                     "lsdyna.cache.entityIndexMemoryMaxMiB": {
                         "type": [
                             "number",
@@ -1380,7 +1407,12 @@
                 },
                 {
                     "command": "extension.cancelKeywordScan",
-                    "when": "view == lsdynaKeywordIndex && lsdynaKeywordIndex.scanRunning",
+                    "when": "view == lsdynaKeywordIndex && lsdynaKeywordIndex.scanRunning && lsdynaKeywordIndex.projectScan",
+                    "group": "navigation@0"
+                },
+                {
+                    "command": "extension.cancelDocumentKeywordScan",
+                    "when": "view == lsdynaKeywordIndex && lsdynaKeywordIndex.scanRunning && !lsdynaKeywordIndex.projectScan",
                     "group": "navigation@0"
                 },
                 {

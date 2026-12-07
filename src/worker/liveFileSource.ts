@@ -6,7 +6,8 @@ const { throwIfCancellationRequested } = require('../core/scanner/scannerContrac
 
 /** Versioned editor reads share parsing with disk sources, without a second document mirror. */
 export class LiveFileSource {
-    constructor(private request: (request: any) => Promise<any>, private maxBytes = 16 * 1024 * 1024) {}
+    constructor(private request: (request: any) => Promise<any>, private maxBytes = 16 * 1024 * 1024,
+        private diskStructure = buildFileStructure) {}
     private async read(request: any, token?: any) {
         throwIfCancellationRequested(token);
         const result = assertIndexPayload(await this.request({ ...request, protocolVersion: INDEX_PROTOCOL_VERSION }));
@@ -32,7 +33,7 @@ export class LiveFileSource {
     private changed() { const error = new Error('Document source changed'); error.name = 'ScanChangedError'; return error; }
     structure = async (filePath: string, options: any) => {
         const signature = await this.signature(filePath);
-        if (!Number.isInteger(signature.documentVersion)) return buildFileStructure(filePath, options);
+        if (!Number.isInteger(signature.documentVersion)) return this.diskStructure(filePath, options);
         const keywordBlocks = [];
         let offset = 0, bytes = 0;
         while (true) {

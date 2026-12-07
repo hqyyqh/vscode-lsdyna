@@ -91,14 +91,8 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         if (!document || document.isClosed) return;
         const originalLine = String(document.lineAt(line).text || '');
         const card = deps.getCardFieldsForLine(document, line) || [];
-        const previousFieldHasValue =
-            fieldIndex > 0 && fieldIndex < card.length
-                ? cellModel.readCellValue(originalLine, card, fieldIndex - 1).length > 0
-                : false;
-        const range = cellModel.navSelectionRange(card, fieldIndex, {
-            keepSeparator: !!keepSeparator,
-            previousFieldHasValue,
-        });
+        const field = card[fieldIndex];
+        const end = field ? field.p + field.w : -1;
         nav = {
             uri: uriKey(document),
             line,
@@ -107,8 +101,8 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
             mode: 'A',
             keepSeparator: !!keepSeparator,
             originalLine,
-            expectedStart: range?.start ?? -1,
-            expectedEnd: range?.end ?? -1,
+            expectedStart: field ? cellModel.navSelectionStart(originalLine, field.p, end, keepSeparator && fieldIndex > 0) : -1,
+            expectedEnd: end,
         };
         navDocument = document;
     }
@@ -506,21 +500,14 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         selEnd: number;
         markA: { fieldIndex: number; keepSeparator: boolean };
     } {
-        const keepSeparator = fieldIndex > 0;
-        const previousFieldHasValue =
-            fieldIndex > 0
-                ? cellModel.readCellValue(lineText, card, fieldIndex - 1).length > 0
-                : false;
-        const range = cellModel.navSelectionRange(card, fieldIndex, {
-            keepSeparator,
-            previousFieldHasValue,
-        });
+        const field = card[fieldIndex];
+        const selEnd = field.p + field.w;
+        const selStart = cellModel.navSelectionStart(lineText, field.p, selEnd, fieldIndex > 0);
         return {
             lineNum,
             newText: lineText,
-            selStart: range?.start ?? card[fieldIndex].p,
-            selEnd: range?.end ?? card[fieldIndex].p + card[fieldIndex].w,
-            markA: { fieldIndex, keepSeparator },
+            selStart, selEnd,
+            markA: { fieldIndex, keepSeparator: selStart > field.p },
         };
     }
 

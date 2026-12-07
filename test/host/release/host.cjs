@@ -63,6 +63,14 @@ exports.run = async () => {
         try { await measure('activation', () => extension.activate()); }
         finally { Module._load = originalLoad; }
         assert.ok(extension.isActive);
+        if (phase === 'scan-acceleration') {
+            await require('./scan-acceleration.cjs').check(root, extension);
+            result.status = 'passed'; return;
+        }
+        if (phase === 'project-sidebars') {
+            await require('./project-sidebars.cjs').check(root, extension);
+            result.status = 'passed'; return;
+        }
         if (phase === 'parameter-navigation') {
             await require('./parameter-navigation.cjs').check(root, checks);
             result.status = 'passed'; return;

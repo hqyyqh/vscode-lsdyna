@@ -22,6 +22,7 @@ const readline = require('readline');
 const manualIndexer = require('./core/manualIndexer');
 const { resolveManualsRoot } = require('./manual/manualsDirResolve');
 const keywordSchema = require('./core/keywordSchema');
+const { fieldTypeLabel } = require('./shared/fieldDisplayType');
 const HOVER_TRUST = { enabledCommands: [
     'extension.pickOfficialFieldValue',
     'extension.addVerifiedConditionalCards',
@@ -183,6 +184,13 @@ async function startLanguageClient(client, context) {
  * @returns {Promise<import('vscode-languageclient/node').LanguageClient>} Active LanguageClient instance.
  */
 async function startLanguageServer(context) {
+    const scanAcceleration = () => {
+        const mode = getLsdynaConfigurationValue('scan.acceleration', 'basic');
+        // Auxiliary parsers are available for internal acceptance until the low-memory host gate passes.
+        const internal = context.extensionMode != null && (context.extensionMode === vscode.ExtensionMode?.Development ||
+            context.extensionMode === vscode.ExtensionMode?.Test);
+        return mode === 'adaptiveParsing' && !internal ? 'adaptiveFiles' : mode;
+    };
     const serverModule = path.join(__dirname, 'server', 'server.js');
     const debugOptions = { execArgv: ['--nolazy', '--inspect=0'] };
 
@@ -194,6 +202,7 @@ async function startLanguageServer(context) {
     const clientOptions = {
         documentSelector: [{ scheme: 'file', language: 'lsdyna' }],
         initializationOptions: {
+            scanAcceleration: scanAcceleration(),
             entityMemoryBytes: entityBudget.workerBytes,
             entityDiskBytes: entityBudget.diskBytes,
             globalStoragePath: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'project-snapshots') : null,
@@ -219,6 +228,12 @@ async function startLanguageServer(context) {
         await client.stop();
         throw new Error(i18n.get('projectProtocolMismatch'));
     }
+    const updateScanMode = () => client.sendNotification(require('./shared/protocol').SCAN_ACCELERATION_NOTIFICATION,
+        { mode: scanAcceleration() }).catch(error => console.error('[lsdyna] Scan configuration update failed', error));
+    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+        if (event.affectsConfiguration('lsdyna.scan.acceleration')) void updateScanMode();
+    }));
+    if (scanAcceleration() !== clientOptions.initializationOptions.scanAcceleration) void updateScanMode();
     return client;
 }
 
@@ -3246,6 +3261,11 @@ function compactFieldGrid(cards, activeName = '') {
         ...rows.map(row => `| ${row.join(' | ')} |`)].join('\n');
 }
 
+function hoverTypeSuffix(field) {
+    const label = fieldTypeLabel(field.displayType, i18n.getLanguage() === 'zh-cn');
+    return label ? ` *(${label})*` : '';
+}
+
 function compactHoverCard(title, body, keyword, request, actions = '') {
     const md = new vscode.MarkdownString(`${title}${actions ? ` &nbsp; ${actions}` : ''}`);
     md.isTrusted = HOVER_TRUST;
@@ -3409,7 +3429,7 @@ class LsdynaFieldHoverProvider {
             if (!detailed) {
                 const value = effectiveAnalysis?.resolved ? ` = ${inlineSemanticLabel(String(effectiveAnalysis.value))}`
                     : ` · ${i18n.get('hoverUnresolved')}`;
-                const fieldName = nativeField ? `**${new vscode.MarkdownString().appendText(nativeField.n).value}** · ` : '';
+                const fieldName = nativeField ? `**${new vscode.MarkdownString().appendText(nativeField.n).value}**${hoverTypeSuffix(nativeField)} · ` : '';
                 const md = compactHoverCard(`${fieldName}$(symbol-variable) ${inlineSemanticLabel('&' + parameterName)}${value}`,
                     '', '', request);
                 return new vscode.Hover(md, nativeField ? new vscode.Range(position.line, nativeField.nativeRange.start, position.line, nativeField.nativeRange.end) : parameterAtCursor.fullRange);
@@ -3662,7 +3682,8 @@ class LsdynaFieldHoverProvider {
         const nativeStart = field.nativeRange ? Math.max(field.nativeRange.start, ...boundaries.filter(value => value <= col)) : Math.min(text.length, field.p);
         const nativeEnd = field.nativeRange ? Math.min(field.nativeRange.end, ...boundaries.filter(value => value > col)) : Math.min(text.length, field.p + field.w);
         if (sharedNativeFields) {
-            if (!detailed) return new vscode.Hover(compactHoverCard(matchingFields.map(f => `**${new vscode.MarkdownString().appendText(f.n).value}**`).join(' · '), '', kwName, request), new vscode.Range(position.line, nativeStart, position.line, nativeEnd));
+            if (!detailed) return new vscode.Hover(compactHoverCard(matchingFields.map(f =>
+                `**${new vscode.MarkdownString().appendText(f.n).value}**${hoverTypeSuffix(f)}`).join(' · '), '', kwName, request), new vscode.Range(position.line, nativeStart, position.line, nativeEnd));
             const md = new vscode.MarkdownString(i18n.getLanguage() === 'zh-cn'
                 ? '这些原生字段读取共享字节，各自保留字段身份和类型。'
                 : 'These native fields read shared bytes and retain distinct identities and types.');
@@ -3670,7 +3691,7 @@ class LsdynaFieldHoverProvider {
             md.supportHtml = true;
             md.supportThemeIcons = true;
             for (const candidate of matchingFields) {
-                md.appendMarkdown(`\n\n### **${candidate.n}** *(${candidate.t})*\n\n`);
+                md.appendMarkdown(`\n\n### **${candidate.n}**${hoverTypeSuffix(candidate)}\n\n`);
                 md.appendCodeblock(candidate.rawValue ?? text.slice(candidate.p, candidate.p + candidate.w));
                 const help = buildFieldHelpMarkdown(candidate, {
                     keyword: cardInfo.keywordName || kwName, cardIndex: cardInfo.cardIndex, fieldIndex: card.indexOf(candidate),
@@ -3687,7 +3708,7 @@ class LsdynaFieldHoverProvider {
         }
 
         const fieldCardCommentNoticeMarkdown = cardCommentNoticeMarkdown;
-        const typeLabel = field.t ? ` *(${field.t})*` : '';
+        const typeLabel = hoverTypeSuffix(field);
         const helpKeywordName = cardInfo.keywordName || resolvedCard.suggestedName || kwName;
         const formattedHelp = buildFieldHelpMarkdown(field, {
             compact: !detailed,
@@ -3781,7 +3802,7 @@ class LsdynaFieldHoverProvider {
                 const id = analysis.transformResolution?.resolved ? analysis.transformResolution.effectiveId
                     : analysis.parameterResolution?.resolved ? analysis.parameterResolution.value
                     : ['parameter', 'expression'].includes(referenceValue.kind) ? referenceValue.raw : referenceValue.id;
-                const title = `**${inlineSemanticLabel(field.n)}** ${inlineSemanticLabel(String(id ?? rawFieldValue))}` +
+                const title = `**${inlineSemanticLabel(field.n)}** ${inlineSemanticLabel(String(id ?? rawFieldValue))}${typeLabel}` +
                     (preview.status ? ` · ${preview.status}` : '');
                 const body = preview.body || `${formattedHelp}${formattedHelp ? '\n\n' : ''}${gridTable}`;
                 const range = new vscode.Range(position.line, nativeStart, position.line, nativeEnd);
@@ -3903,7 +3924,7 @@ class LsdynaParameterCompletionProvider {
             if (!ampersand || text.includes(',')) return null;
             const fields = getCardFieldsForLine(document, position.line);
             const field = fields?.find(field => start > field.p && end <= field.p + field.w);
-            if (!field || !['integer', 'real'].includes(field.t) || fields.length === 1 && field.w >= 40) return null;
+            if (!field || !['integer', 'real', 'float', 'double'].includes(field.displayType ?? field.t) || fields.length === 1 && field.w >= 40) return null;
             fieldStart = field.p;
             fieldEnd = field.p + field.w;
         }
@@ -4885,7 +4906,13 @@ function getReadOnlyNavigationFields(document, lineNum) {
     if (!card?.length || !card.every(field => field.nativeIdentity && field.nativeRange &&
         Number.isSafeInteger(field.nativeRange.start) && Number.isSafeInteger(field.nativeRange.end))) return null;
     // Read-only navigation cannot create absent trailing cells by padding source text.
-    const visible = card.filter(field => field.nativeRange.start < document.lineAt(lineNum).text.length);
+    const text = context.context.currentText;
+    const fixed = ['standard', 'long', 'i10'].includes(read.cardInfo.inputFormat);
+    const visible = card.flatMap((field, index) => {
+        const { start, end } = field.nativeRange;
+        if (start >= text.length) return [];
+        return [{ ...field, selectionStart: cardCellModel.navSelectionStart(text, start, end, fixed && index > 0) }];
+    });
     return visible.length ? visible : null;
 }
 
@@ -5049,7 +5076,7 @@ class LsdynaFieldCompletionProvider {
             templateItem.documentation = new vscode.MarkdownString(i18n.get('rowTemplateDocumentation'));
 
             const template = require('./core/completion/recordTemplate').recordTemplate(card.map(field => ({
-                name: field.n, position: field.p, width: field.w, type: field.t, defaultValue: field.d,
+                name: field.n, position: field.p, width: field.w, type: field.t, displayType: field.displayType, defaultValue: field.d,
             })));
             if (!template) return items;
             templateItem.insertText = new vscode.SnippetString(template.snippet);
@@ -5066,7 +5093,8 @@ class LsdynaFieldCompletionProvider {
                 const padding = f.p - col;
                 const label = i18n.get('fieldCompletionLabel', f.n, f.p + 1, f.p + f.w);
                 const item = new vscode.CompletionItem(label, vscode.CompletionItemKind.Field);
-                item.detail = i18n.get('fieldDetail', f.t || 'I', f.n);
+                const type = fieldTypeLabel(f.displayType, i18n.getLanguage() === 'zh-cn');
+                item.detail = type ? i18n.get('fieldDetail', type, f.n) : f.n;
                 const completionKeyword = keywordLine !== null
                     ? keywordLineNameFromText(document.lineAt(keywordLine).text)
                     : '';
@@ -5084,7 +5112,7 @@ class LsdynaFieldCompletionProvider {
                 }
 
                 const template = require('./core/completion/recordTemplate').recordTemplate([{
-                    name: f.n, position: 0, width: f.w, type: f.t, defaultValue: f.d,
+                    name: f.n, position: 0, width: f.w, type: f.t, displayType: f.displayType, defaultValue: f.d,
                 }]);
                 if (!template) continue;
                 const insertText = ' '.repeat(padding) + template.snippet;
@@ -5397,11 +5425,12 @@ function planAlignedLine(
         }
 
         if (displayVal.length > f.w) return unsafe('field-overflow');
-        paddedValues.push(
-            (f.n && f.n.startsWith('PRMR')) || f.w >= 40
-                ? displayVal.padEnd(f.w, ' ')
-                : displayVal.padStart(f.w, ' ')
-        );
+        if (isFieldHeaderLine) {
+            const left = f.n?.startsWith('PRMR') || f.w >= 40;
+            paddedValues.push(left ? displayVal.padEnd(f.w) : displayVal.padStart(f.w));
+        } else {
+            paddedValues.push(cardCellModel.formatFieldCell(displayVal, f));
+        }
     }
 
     let alignedText = '';
@@ -5911,11 +5940,10 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
             const found = readable.findIndex(field => col < field.nativeRange.end);
             const current = found < 0 ? readable.length - 1 : found;
             const index = (current + direction + readable.length) % readable.length;
-            const range = readable[index].nativeRange;
-            const end = Math.min(range.end, text.length);
+            const { selectionStart, nativeRange } = readable[index];
             ensureCardCellEditGuard().clearNav();
-            editor.selection = new vscode.Selection(lineNum, range.start, lineNum, end);
-            editor.revealRange?.(new vscode.Range(lineNum, range.start, lineNum, end));
+            editor.selection = new vscode.Selection(lineNum, selectionStart, lineNum, nativeRange.end);
+            editor.revealRange?.(editor.selection);
             return;
         }
     }
@@ -6009,16 +6037,9 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
         ? chosenCandidate.text
         : cardCellModel.alignLineInPlace(text, card);
 
-    // Ensure padded to target field end
-    let targetF_pad;
-    if (targetIndex >= card.length) {
-        targetF_pad = card[0];
-    } else if (targetIndex < 0) {
-        targetF_pad = card[card.length - 1];
-    } else {
-        targetF_pad = card[targetIndex];
-    }
-    const targetEnd = targetF_pad.p + targetF_pad.w;
+    const resolvedTargetIndex = (targetIndex + card.length) % card.length;
+    const target = card[resolvedTargetIndex];
+    const targetEnd = target.p + target.w;
     if (alignedText.length < targetEnd) {
         alignedText = alignedText.padEnd(targetEnd, ' ');
     }
@@ -6040,47 +6061,13 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
     }
 
     // 4. Handle cursor movement
-    let targetF;
-    let isFirstField = false;
-    let resolvedTargetIndex;
-    if (targetIndex >= card.length) {
-        targetF = card[0];
-        isFirstField = true;
-        resolvedTargetIndex = 0;
-    } else if (targetIndex < 0) {
-        targetF = card[card.length - 1];
-        isFirstField = false;
-        resolvedTargetIndex = card.length - 1;
-    } else {
-        targetF = card[targetIndex];
-        isFirstField = targetIndex === 0;
-        resolvedTargetIndex = targetIndex;
-    }
-
-    const targetCol = targetF.p;
-    const targetW = targetF.w;
-    const previousF = resolvedTargetIndex > 0 ? card[resolvedTargetIndex - 1] : null;
-    const previousValue = previousF
-        ? alignedText.slice(previousF.p, previousF.p + previousF.w).trim()
-        : '';
-    const shouldPreserveSeparator = !isFirstField && previousValue.length > 0;
-
-    let selStart, selEnd;
-    if (isFirstField) {
-        selStart = new vscode.Position(lineNum, targetCol);
-        selEnd = new vscode.Position(lineNum, targetCol + targetW);
-    } else {
-        // Preserve the first character as a space for field separation (visual keep-separator)
-        selStart = new vscode.Position(lineNum, targetCol + (shouldPreserveSeparator ? 1 : 0));
-        selEnd = new vscode.Position(lineNum, targetCol + targetW);
-    }
-
-    editor.selection = new vscode.Selection(selEnd, selStart);
+    const start = cardCellModel.navSelectionStart(alignedText, target.p, targetEnd, resolvedTargetIndex > 0);
+    editor.selection = new vscode.Selection(new vscode.Position(lineNum, targetEnd), new vscode.Position(lineNum, start));
 
     // Mark nav A for cell clear/type protect (design §5.7 / §7)
     try {
         const guard = ensureCardCellEditGuard();
-        markCardCellA(guard, document, lineNum, resolvedTargetIndex, shouldPreserveSeparator);
+        markCardCellA(guard, document, lineNum, resolvedTargetIndex, start > target.p);
         vscode.commands.executeCommand(
             'setContext',
             'lsdyna.cellEditActive',
@@ -15705,8 +15692,7 @@ function isTabSelectionEligible(editor, selection) {
     const nav = ensureCardCellEditGuard().getNav(editor.document);
     if (!nav || nav.mode !== 'A') {
         const readable = getReadOnlyNavigationFields(editor.document, anchor.line);
-        return !!readable?.some(field => start === field.nativeRange.start &&
-            end === Math.min(field.nativeRange.end, editor.document.lineAt(anchor.line).text.length));
+        return !!readable?.some(field => start === field.selectionStart && end === field.nativeRange.end);
     }
     const documentKey = editor.document?.uri?.toString?.();
     if (nav.uri && documentKey && nav.uri !== documentKey) return false;
@@ -15971,6 +15957,7 @@ function legacyOptionRecord(card, recordMigrationId, generatedComment = false) {
         fields: (card || []).map((field, fieldIndex) => ({
             fieldMigrationId: `${recordMigrationId}:field:${fieldIndex}`,
             name: field.n,
+            displayType: field.displayType,
             type: field.t,
             position: field.p,
             width: field.w,

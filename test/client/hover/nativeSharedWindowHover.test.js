@@ -98,8 +98,8 @@ describe('native shared file windows', () => {
         const provider = new LsdynaFieldHoverProvider();
         const check = async () => {
             const hover = await provider.provideHover(doc, { line: 1, character: 35 });
-            assert.ok(hover.contents[0].value.includes('**ICURV**'));
-            assert.ok(hover.contents[0].value.includes('**BESIMF**'));
+            assert.match(hover.contents[0].value, /\*\*ICURV\*\* \*\([^)]+\)\*/);
+            assert.match(hover.contents[0].value, /\*\*BESIMF\*\* \*\([^)]+\)\*/);
             const card = resolve(doc, 1).cardInfo.card;
             const comment = generateCommentLine(card);
             assert.ok(comment.toUpperCase().includes('ICURV [31-40]'));

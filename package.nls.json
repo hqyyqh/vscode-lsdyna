@@ -1,5 +1,13 @@
 {
+    "config.scan.basic": "Standard (up to 4 files)",
+    "config.scan.adaptiveFiles": "Auto speedup (up to 16 files)",
+    "config.scan.adaptiveParsing": "Auto speedup + parallel parsing (dev/test only)",
+    "config.scan.basic.description": "Default: scan up to 4 files at once for conservative resource usage.",
+    "config.scan.adaptiveFiles.description": "Scale up to 16 files at once when CPU and memory are available to speed up large project scans. Automatically drops back to 4 files when the system is busy or low on memory.",
+    "config.scan.adaptiveParsing.description": "Uses Auto speedup and also runs extra background parser threads for slow, keyword-heavy include files. Parallel parsing is enabled only in development and test sessions; in normal installed use, this behaves the same as Auto speedup (up to 16 files).",
+    "config.scan.acceleration.description": "Control how fast DynaSense scans a project (the main deck and its include files). By default, it scans up to 4 files at once; Auto speedup scales up to 16 files when CPU and memory are available, and drops back when the system is busy.",
     "commands.cancelModuleScan.title": "Cancel Scan",
+    "commands.stopProjectScan.title": "Stop Project Scan (Include Tree and Keyword Index)",
     "commands.compareFiles.title": "Compare with Another File…",
     "menus.keywordFolding": "Keyword Folding",
     "menus.compare": "Compare",

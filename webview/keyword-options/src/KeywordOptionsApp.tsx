@@ -12,6 +12,7 @@ import { ManagerIcon } from './ManagerIcon';
 import './styles.css';
 import { useFieldHelp } from './useFieldHelp';
 import { FieldHelpContent } from '../../shared/FieldHelpContent';
+import { fieldTypeLabel } from '../../../src/shared/fieldDisplayType';
 
 function KeywordFieldEditor({ field, busy, resetVersion, cancelBlurVersion, retainedValue, onSelect, onCommit, onLocalChange, isZh }: {
     isZh: boolean;
@@ -165,10 +166,7 @@ function FieldHelp({ help, field, locale, collapsed, showEnglish }: {
     const status = matches ? help.status : 'loading';
     const defaultValue = status === 'ready' ? help.defaultValue ?? field.defaultValue : field.defaultValue;
     const isZh = locale === 'zh';
-    const typeLabel = ({ integer: ['整数', 'Integer'], float: ['实数', 'Real'], real: ['实数', 'Real'],
-        double: ['实数', 'Real'], string: ['文本', 'Text'], bool: ['布尔值', 'Boolean'],
-        '1': ['整数', 'Integer'], '-1': ['整数', 'Integer'], '2': ['实数', 'Real'], '0': ['文本', 'Text'], '-2': ['文本', 'Text'],
-    } as Record<string, string[]>)[field.type.toLowerCase()]?.[isZh ? 0 : 1];
+    const typeLabel = fieldTypeLabel(field.displayType, isZh);
     const messages: Record<string, string> = {
         'form-unresolved': isZh ? '当前卡片内容无法唯一确定字段布局。' : 'Current card lines do not determine a unique field layout.',
         'branch-unverified': isZh ? '当前关键字选项或卡片条件尚未确定。' : 'The current keyword option or card condition is not determined.',

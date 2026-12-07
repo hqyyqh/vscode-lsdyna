@@ -6,6 +6,8 @@
  * available.  Every non-strict result is marked provisional by the caller.
  */
 
+import { fieldTypeLabel } from '../../shared/fieldDisplayType';
+
 export type ProvisionalFieldHelpSource =
     | 'strict'
     | 'relaxed-model'
@@ -49,10 +51,6 @@ function normalizedFieldName(input: ProvisionalFieldHelpInput): string {
     ).trim().toUpperCase() || 'FIELD';
 }
 
-function fieldType(input: ProvisionalFieldHelpInput): string {
-    return String(input.field?.t || input.field?.type || '').trim();
-}
-
 function fieldGeometry(input: ProvisionalFieldHelpInput): string {
     const position = Number(input.field?.p ?? input.field?.position);
     const width = Number(input.field?.w ?? input.field?.width);
@@ -93,12 +91,11 @@ function generatedManualContext(input: ProvisionalFieldHelpInput): string {
     const keyword = normalizedKeyword(input.keyword) || '*KEYWORD';
     const card = Number.isInteger(input.cardIndex) ? `Card ${Number(input.cardIndex)}` : 'card';
     const name = normalizedFieldName(input);
-    const type = fieldType(input);
+    const type = fieldTypeLabel(input.field?.displayType, input.language === 'zh-cn');
     const geometry = fieldGeometry(input);
     if (input.language === 'zh-cn') {
         const cardLabel = Number.isInteger(input.cardIndex) ? `第 ${Number(input.cardIndex)} 张卡片` : '卡片';
-        const types = { integer: '整数', real: '实数', float: '浮点数', string: '字符串' };
-        const details = [type ? `类型：${types[type] || type}` : '', geometry].filter(Boolean).join('，');
+        const details = [type ? `类型：${type}` : '', geometry].filter(Boolean).join('，');
         return `${keyword} ${cardLabel}的字段 ${name}${details ? `（${details}）` : ''}。完整定义请查阅已配置的手册。`;
     }
     const details = [name, type ? `type ${type}` : '', geometry].filter(Boolean).join(', ');

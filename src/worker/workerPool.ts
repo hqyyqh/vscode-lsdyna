@@ -25,11 +25,13 @@ type WorkerLike = {
     terminate(): Promise<any>;
 };
 type IndexWorkerData = {
+    scanAcceleration?: string;
     fileScanCacheDirectory?: string | null; fileScanCacheOptions?: object; fileScanMemoryCacheBytes?: number;
     entityStorageDirectory?: string; entityMemoryBytes?: number; entityDiskBytes?: number;
 };
 
 type WorkerPoolOptions = {
+    scanAcceleration?: string;
     readDocumentSource?: (request: any) => Promise<any>;
     workerPath?: string;
     workerFactory?: (nextWorkerPath: string, workerOpts: { workerData?: IndexWorkerData }) => WorkerLike;
@@ -62,6 +64,7 @@ type WorkerPoolOptions = {
  */
 function createWorkerPool({
     workerPath,
+    scanAcceleration,
     workerFactory = (nextWorkerPath, workerOpts) => new Worker(nextWorkerPath, workerOpts),
     fileScanCacheDirectory = null,
     fileScanCacheOptions = {},
@@ -85,6 +88,7 @@ function createWorkerPool({
     /** @type {Worker} */
     const workerOpts: { workerData?: IndexWorkerData } = {
         workerData: {
+            ...(scanAcceleration === undefined ? {} : { scanAcceleration }),
             fileScanCacheDirectory,
             fileScanCacheOptions,
             fileScanMemoryCacheBytes,
@@ -301,6 +305,7 @@ function createWorkerPool({
     }
 
     return {
+        setScanAcceleration(mode: string) { if (!disposed) worker.postMessage({ type: 'scanAcceleration', mode }); },
         projectSession: (request, cancellationToken = null) =>
             requestWorker('projectSession', request.rootFile, request, null, cancellationToken),
         buildProjectIndex: (rootFile, options = {}, onProgress = null, cancellationToken = null) =>

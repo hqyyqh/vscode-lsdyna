@@ -27,8 +27,9 @@ describe('built data consumed by the development extension', function () {
                 fs.mkdirSync(path.dirname(path.join(temporary, relative)), { recursive: true });
                 fs.copyFileSync(path.join(root, relative), path.join(temporary, relative));
             }
-            fs.cpSync(path.join(root, 'out/core'), path.join(temporary, 'out/core'), { recursive: true });
-            fs.cpSync(path.join(root, 'src/core'), path.join(temporary, 'src/core'), { recursive: true });
+            for (const directory of ['out/core', 'out/shared', 'src/core', 'src/shared']) {
+                fs.cpSync(path.join(root, directory), path.join(temporary, directory), { recursive: true });
+            }
             for (const name of ['keywordSpellingAliases', 'keywordLayoutCorrections', 'nativeFileNames',
                 'runtimeSemanticRelationCorrections', 'runtimeTableLayoutCorrections', 'fileWriteLayouts']) {
                 const relative = 'keywords/authoring/engineering/' + name + '.json';

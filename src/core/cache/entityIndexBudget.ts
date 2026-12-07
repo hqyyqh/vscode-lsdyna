@@ -13,6 +13,21 @@ function darwinAvailableMemory(): number | undefined {
     return Number.isSafeInteger(bytes) ? bytes : undefined;
 }
 
+// Periodic worker sampling must not spawn vm_stat. Free pages are a conservative
+// estimate on older Darwin runtimes; the one-time cache budget retains its original probe.
+export function availableScanMemory() {
+    const os = require('node:os');
+    const available = !legacyDarwin && typeof process.availableMemory === 'function'
+        ? process.availableMemory() : os.freemem();
+    const constrained = process.constrainedMemory?.();
+    const total = Math.min(os.totalmem(), constrained || Infinity);
+    // A runtime that only reports host-wide free pages cannot promise container headroom.
+    const remaining = constrained > 0
+        ? (typeof process.availableMemory === 'function' ? Math.max(0, constrained - process.memoryUsage.rss()) : 0)
+        : total;
+    return { available: Math.min(available, os.freemem(), remaining), total };
+}
+
 /** One managed budget shared by host caches, result pages and the query worker. */
 export function entityIndexBudget(memoryMiB: unknown = 'auto', diskMiB: unknown = 4096,
     memory: { available: () => unknown; free: () => unknown; total: () => unknown; availableSource?: string } = {

@@ -113,6 +113,7 @@ export type KeywordManagerFieldState = {
     line: number;
     name: string;
     type: string;
+    displayType?: string;
     position: number;
     width: number;
     value: string;

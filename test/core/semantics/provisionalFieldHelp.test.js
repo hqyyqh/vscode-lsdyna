@@ -6,7 +6,7 @@ const {
 } = require('../../../out/core/semantics/provisionalFieldHelp');
 
 describe('provisional field help fallback', () => {
-    const field = { n: 'PID', t: 'integer', p: 10, w: 10 };
+    const field = { n: 'PID', t: 'integer', displayType: 'integer', p: 10, w: 10 };
 
     it('keeps strict help authoritative and unmarked', () => {
         const result = resolveProvisionalFieldHelp({ field, strictText: 'Part identifier' });

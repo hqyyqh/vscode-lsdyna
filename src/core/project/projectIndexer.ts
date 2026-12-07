@@ -307,6 +307,7 @@ function createProjectIndexer({
     loadFileStructure = buildFileStructure,
     getFileSignature = readFileSignature,
     concurrency = DEFAULT_CONCURRENCY,
+    scanScheduler = null,
     persistentFileScanCache = null,
     maxFileScanCacheBytes = DEFAULT_FILE_SCAN_MEMORY_CACHE_BYTES,
     estimateFileScanSize = estimateFileScanResultSize,
@@ -428,6 +429,7 @@ function createProjectIndexer({
                 flushStructure: async () => {
                     await Promise.all([...subscribers].map(async subscriber => {
                         if (subscriber.error || subscriber.options.cancellationToken?.isCancellationRequested) return;
+                        if (subscriber.options.scanJob) subscriber.options.scanJob.progress = performance.now();
                         try { await subscriber.options.flushStructure?.(); } catch (error) { subscriber.error = error; }
                     }));
                     throwIfCancellationRequested(token);
@@ -585,8 +587,11 @@ function createProjectIndexer({
         const startScan = (filePath) => {
             if (!scans.has(filePath)) {
                 options.onStructureQueued?.(filePath, scans.size);
-                const pending = limit(() => loadFileScan(filePath, { ...options, structureOnly: staged,
-                    onStructureBlock: options.onStructureBlock }, stats));
+                const run = () => loadFileScan(filePath, { ...options, structureOnly: staged,
+                    onStructureBlock: options.onStructureBlock }, stats);
+                const pending = options.scanJob
+                    ? scanScheduler.limit(options.scanJob, filePath, options.cancellationToken, run)
+                    : limit(run);
                 options.onScanPromise?.(pending);
                 activeFileScans.add(pending);
                 pending.finally(() => activeFileScans.delete(pending)).catch(() => {});
@@ -812,6 +817,12 @@ function createProjectIndexer({
     }
 
     async function buildProjectIndex(rootFile, options: any = {}, onProgress = null) {
+        const owner = scanScheduler?.acquire(resolveProjectFile(rootFile));
+        try { return await buildWithRetries(rootFile, { ...options, scanJob: owner?.job }, onProgress); }
+        finally { owner?.release(); }
+    }
+
+    async function buildWithRetries(rootFile, options: any, onProgress) {
         if (options.includeGraphOnly && options.structureOnly !== true) options = { ...options, includeGraphOnly: false };
         for (let attempt = 0; ; attempt++) {
             let stopped = false;

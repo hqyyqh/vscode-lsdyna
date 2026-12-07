@@ -256,8 +256,10 @@ function rebuild(root = ROOT, destination) {
     outputs.set(optionalControlPath, json(optionalControls));
     write(destination, optionalControlPath, json(optionalControls));
     const coreRoot = path.resolve(root,'out/core');
+    const compiledRoots = [coreRoot, path.resolve(root, 'out/shared')];
+    const isCompilerModule = file => compiledRoots.some(dir => file.startsWith(dir + path.sep));
     const buildGenerators = ['generate-field-reference-index.cjs','generate-manual-semantic-runtime.cjs'];
-    for (const file of Object.keys(require.cache)) if (file.startsWith(coreRoot+path.sep) ||
+    for (const file of Object.keys(require.cache)) if (isCompilerModule(file) ||
         buildGenerators.some(name=>file===require.resolve(`../${name}`))) delete require.cache[file];
     const paths = require(path.join(coreRoot,'keywordDataPath'));
     paths.setKeywordDataRootForBuild(path.join(destination,'keywords/runtime'));
@@ -410,6 +412,7 @@ function rebuild(root = ROOT, destination) {
     outputs.set(nameFile, Buffer.from(JSON.stringify(delta) + '\n'));
     write(destination, nameFile, outputs.get(nameFile));
     const schemaFile = 'keywords/runtime/schema/field_data.json';
+    write(destination,'out/runtime/field-display-types.json.gz',require('../compile-field-display-types.cjs').compile(destination));
     const schemaGenerator = require('../generate-field-schema-runtime.cjs');
     schemaGenerator.generateFieldSchemaRuntime({ inputPath: path.join(destination, schemaFile),
         schemaOutputPath: path.join(destination, 'out/runtime/field_schema.runtime.json.gz') });
@@ -431,13 +434,16 @@ function rebuild(root = ROOT, destination) {
         }
     }
     collect(path.join(destination,'out/runtime'));
-    const compilerTools = Object.fromEntries(['keywords/data.cjs','publish-files.cjs','deterministic-gzip.cjs','generate-field-schema-runtime.cjs','generate-field-help-runtime.cjs',
+    const compilerTools = Object.fromEntries(['keywords/data.cjs','publish-files.cjs','deterministic-gzip.cjs','compile-field-display-types.cjs','generate-field-schema-runtime.cjs','generate-field-help-runtime.cjs',
         'generate-field-help-zh-delta.cjs','generate-semantic-runtime-v2.cjs','generate-manual-semantic-runtime.cjs',
         'generate-keyword-structure-runtime-v2.cjs','generate-definition-registry.cjs','generate-family-definition-scanner-runtime.cjs',
         'generate-field-reference-index.cjs','generate-lspp-input-form-runtime.cjs','compile-contact-thermal.cjs','compile-reference-roles.cjs']
         .map(file=>[`scripts/build/${file}`,sha(fs.readFileSync(path.join(__dirname,'..',file)))]));
-    for (const file of Object.keys(require.cache)) if (file.startsWith(coreRoot+path.sep) && file.endsWith('.js')) {
-        const relative = `src/core/${path.relative(coreRoot,file).slice(0,-3).split(path.sep).join('/')}.ts`;
+    const contract = "src/shared/catalogFieldTypeContract.js";
+    compilerTools[contract] = sha(fs.readFileSync(within(root, contract)));
+    for (const file of Object.keys(require.cache)) if (isCompilerModule(file) && file.endsWith('.js')) {
+        const compiled = `src/${path.relative(path.dirname(coreRoot),file).split(path.sep).join('/')}`;
+        const relative = compiled === contract ? contract : compiled.slice(0,-3) + '.ts';
         assert.ok(fs.existsSync(within(root,relative)),`Compiler source missing: ${relative}`);
         compilerTools[relative] = sha(fs.readFileSync(within(root,relative)));
     }

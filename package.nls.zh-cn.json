@@ -1,5 +1,13 @@
 {
+    "config.scan.basic": "标准（最多 4 个文件）",
+    "config.scan.adaptiveFiles": "自动提速（最多 16 个文件）",
+    "config.scan.adaptiveParsing": "自动提速 + 并行解析（仅开发/测试）",
+    "config.scan.basic.description": "默认模式：最多同时扫描 4 个文件，资源占用较保守。",
+    "config.scan.adaptiveFiles.description": "本机 CPU 和内存充足时，自动提高到最多同时扫描 16 个文件，加快大型项目扫描；系统繁忙或内存紧张时自动回落到 4 个文件。",
+    "config.scan.adaptiveParsing.description": "在自动提速的基础上，为关键字密集且解析较慢的引用文件额外启用后台解析线程。并行解析目前仅在开发或测试环境中启用；正常安装使用时，效果与“自动提速（最多 16 个文件）”相同。",
+    "config.scan.acceleration.description": "控制扫描项目（主文件及其引用文件）时的提速方式。默认最多同时扫描 4 个文件；选择自动提速后，本机 CPU 和内存充足时会自动提高到最多 16 个文件，系统繁忙时自动回落。",
     "commands.cancelModuleScan.title": "取消扫描",
+    "commands.stopProjectScan.title": "停止项目扫描（引用文件树和关键字索引）",
     "commands.compareFiles.title": "与另一个文件对比…",
     "menus.keywordFolding": "关键字折叠",
     "menus.compare": "对比",

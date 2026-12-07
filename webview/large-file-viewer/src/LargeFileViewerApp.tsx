@@ -18,6 +18,7 @@ import type {
 } from '../../../src/client/largeFileViewerProtocol';
 import type { LargeFileViewerTransport } from './transport';
 import { FieldHelpContent } from '../../shared/FieldHelpContent';
+import { fieldTypeLabel } from '../../../src/shared/fieldDisplayType';
 
 type ViewerAction = (current: LargeFileViewerState) => Promise<boolean>;
 // ponytail: cap native scroll coordinates; windowed reads and exact line jumps cover files beyond browser pixel limits.
@@ -507,9 +508,7 @@ function FieldHelp({ state, query }: { state: LargeFileViewerState; query: () =>
     const hasEnglish = zh && !!field.localizedHelp && !!field.englishHelp && field.localizedHelp !== field.englishHelp;
     const help = zh && !(showEnglish && hasEnglish) ? field.localizedHelp || field.englishHelp : field.englishHelp;
     const toggleLabel = zh ? (collapsed ? '展开字段说明' : '收起字段说明') : (collapsed ? 'Expand field help' : 'Collapse field help');
-    const type = ({ integer: ['\u6574\u6570', 'Integer'], float: ['\u5B9E\u6570', 'Real'], real: ['\u5B9E\u6570', 'Real'], double: ['\u5B9E\u6570', 'Real'],
-        string: ['\u6587\u672C', 'Text'], bool: ['\u5E03\u5C14\u503C', 'Boolean'], '1': ['\u6574\u6570', 'Integer'], '-1': ['\u6574\u6570', 'Integer'],
-        '2': ['\u5B9E\u6570', 'Real'], '0': ['\u6587\u672C', 'Text'], '-2': ['\u6587\u672C', 'Text'] } as Record<string, string[]>)[field.type.toLowerCase()]?.[zh ? 0 : 1] || field.type;
+    const type = fieldTypeLabel(field.type, zh);
     return <footer className="field-help detailsDock" aria-label={state.labels.fieldHelp}>
         <div className="detailsToolbar">
             <div className="detailTopics">

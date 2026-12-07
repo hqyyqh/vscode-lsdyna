@@ -36,6 +36,9 @@ function buildFieldSchemaRuntime(fieldDataText) {
         }
         if (helpIndex !== null) result.hi = helpIndex;
         const fieldName = String(value.n || '').trim();
+        if (typeof value.t === 'string' && Number.isInteger(value.p) && Number.isInteger(value.w)) {
+            result.displayType = require("../../src/shared/catalogFieldTypeContract").fieldDefinition(value, value).engineeringType;
+        }
         if (fieldName === 'ID' || /(?:id|identifier|identification)$/i.test(fieldName)) {
             if (/defined in|reference(?:s| to)?|see \*|load curve|table id|part id,? see/i.test(helpText)) {
                 result.di = 'reference';

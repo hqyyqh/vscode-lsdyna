@@ -42,6 +42,7 @@ out/**
 !out/extension.js
 !out/{client,core,manual,platform,server,shared,worker}/**/*.{js,json}
 !out/runtime/field_schema.runtime.json.gz
+!out/runtime/field-display-types.json.gz
 !out/runtime/field_help/**
 !out/webview/**
 !keywords/runtime/references/lspp_reference_blockers.runtime.json.gz

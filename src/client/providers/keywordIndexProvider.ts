@@ -24,7 +24,8 @@ const {
     resolveKeywordCategory,
 } = require('../../core/keywordCategory');
 const i18n = require('../../core/i18n');
-const { ProjectKeywordPages } = require('./projectKeywordPages');
+import { ProjectKeywordPages } from './projectKeywordPages';
+import { waitForProjectProgress } from '../services/projectSessionClient';
 
 type KeywordIndexLayout = 'order' | 'alphabetical' | 'category';
 
@@ -697,6 +698,7 @@ class LsdynaKeywordIndexProvider {
     private scopeFile = '';
     private projectRoot = '';
     private scanState = 'idle';
+    private projectScanMessage = '';
     private scanGeneration = 0;
 
     async chooseScope() {
@@ -839,8 +841,9 @@ class LsdynaKeywordIndexProvider {
 
         this._treeView.description = scopeLabel(this._mode);
         const file = this._mode === 'recursive' ? this.projectRoot : this.scopeFile;
-        const status = ['scanning', 'indexing'].includes(this.scanState) ? i18n.get('sidebarScanning')
-            : this.scanState === 'incomplete' ? i18n.get('sidebarIncomplete')
+        const status = ['scanning', 'indexing'].includes(this.scanState) ? this.projectScanMessage || i18n.get('sidebarScanning')
+            : this.scanState === 'stopped' ? i18n.get('projectScanStopped')
+            : this.scanState === 'incomplete' ? this.projectScanMessage || i18n.get('sidebarIncomplete')
             : !file ? i18n.get('sidebarOpenFile')
             : !this.projectPages && !this._occurrences.length ? i18n.get('sidebarNoKeywords') : '';
         const source = file ? `${i18n.get(this._mode === 'recursive' ? 'sidebarMainFile' : 'keywordIndexScopeCurrentFile')}: ${path.basename(file)}` : '';
@@ -1500,10 +1503,15 @@ class LsdynaKeywordIndexProvider {
         const rootDir = path.dirname(rootFile);
         let activeCancellationToken: any = null;
         let completed = false;
+        let ownedPages: ProjectKeywordPages;
+        let lastProgress = Date.now(), waitTimer: ReturnType<typeof setInterval>;
         const scanGeneration = ++this.scanGeneration;
         this.scanState = 'scanning';
-        this._updateContexts();
-        this._updateTreeDescription();
+        this.projectScanMessage = '';
+        this.projectPages?.dispose(); this.projectPages = undefined;
+        if (this.projectSession && this._mode === 'recursive') this.projectRoot = rootFile;
+        if (this._mode === 'recursive') { this.roots = []; this._onDidChangeTreeData.fire(undefined); }
+        this._updateContexts(); this._updateTreeDescription();
         try {
             await require('../services/viewScanProgress').withViewScanProgress(
                 'lsdynaKeywordIndex', i18n.get('indexingKeywords'),
@@ -1511,32 +1519,45 @@ class LsdynaKeywordIndexProvider {
                     activeCancellationToken = cancellationToken;
                     let nextRoots;
                     if (this.projectSession) {
-                        const handle = await this.projectSession({ action: 'open', rootFile, options: { keywordView: true } }, cancellationToken);
+                        waitTimer = setInterval(() => {
+                            if (scanGeneration !== this.scanGeneration || cancellationToken?.isCancellationRequested) return;
+                            const seconds = Math.floor((Date.now() - lastProgress) / 1000);
+                            if (seconds >= 10) {
+                                this.projectScanMessage = i18n.get('projectScanWait', seconds);
+                                this._updateTreeDescription();
+                            }
+                        }, 1000);
+                        // Always receive an acquired lease, even when cancellation races the reply.
+                        const handle = await this.projectSession({ action: 'open', rootFile, options: { keywordView: true } });
                         if (cancellationToken?.isCancellationRequested || scanGeneration !== this.scanGeneration) {
                             await this.projectSession({ action: 'release', lease: handle.lease }); return;
                         }
                         this.projectPages?.dispose();
                         const pages = new ProjectKeywordPages(this.projectSession, handle, rootFile, (row, parent, layout) =>
-                            new KeywordUsageItem(makeOccurrence(row, row.filePath, row.fileOrder || 0, row.startLine), rootDir, layout, parent));
-                        this.projectPages = pages;
+                            new KeywordUsageItem(makeOccurrence(row, row.filePath, row.fileOrder || 0, row.startLine), rootDir, layout, parent),
+                            group => this._onDidChangeTreeData.fire(group));
+                        this.projectPages = ownedPages = pages;
                         this.projectRoot = rootFile; this._setMode('recursive');
                         let lastSequence = -1;
                         while (!cancellationToken?.isCancellationRequested && scanGeneration === this.scanGeneration) {
                             const status = await pages.status(cancellationToken);
                             if (cancellationToken?.isCancellationRequested || scanGeneration !== this.scanGeneration) {
-                                pages.dispose(); return;
+                                return;
                             }
-                            if (status.sequence !== lastSequence) {
+                            if (status.sequence !== lastSequence || status.state === 'complete') {
+                                lastProgress = Date.now();
                                 lastSequence = status.sequence;
+                                if (this.projectScanMessage) { this.projectScanMessage = ''; this._updateTreeDescription(); }
                                 this._onDidChangeTreeData.fire(undefined);
                             }
                             if (status.state !== 'scanning') {
-                                if (status.state !== 'complete') throw new Error(i18n.get('scanStructureIncomplete'));
+                                if (status.state !== 'complete') throw new Error(i18n.get(status.error === 'keyword-storage-read'
+                                    ? 'projectKeywordReadFailed' : 'scanStructureIncomplete'));
                                 completed = true; return;
                             }
-                            await new Promise(resolve => setTimeout(resolve, 200));
+                            await waitForProjectProgress(cancellationToken);
                         }
-                        pages.dispose(); return;
+                        return;
                     } else if (this.loadProjectSnapshot) {
                         const snapshot = await this.loadProjectSnapshot(rootFile, {}, partialSnapshot => {
                             const filesScanned = partialSnapshot?.files?.length || 0;
@@ -1562,14 +1583,17 @@ class LsdynaKeywordIndexProvider {
                     this.roots = nextRoots;
                     this._onDidChangeTreeData.fire(undefined);
                     completed = true;
-                },
+                }, rootFile,
             );
         } catch (error) {
             if (scanGeneration !== this.scanGeneration || activeCancellationToken?.isCancellationRequested || error?.name === 'CancellationError') return false;
+            this.projectScanMessage = error?.message || i18n.get('sidebarIncomplete');
             throw error;
         } finally {
+            clearInterval(waitTimer);
+            if (!completed) await ownedPages?.stop();
             if (scanGeneration === this.scanGeneration) {
-                this.scanState = completed ? 'complete' : 'incomplete';
+                this.scanState = completed ? 'complete' : activeCancellationToken?.isCancellationRequested ? 'stopped' : 'incomplete';
                 this._updateContexts();
                 this._updateTreeDescription();
             }
@@ -1578,7 +1602,7 @@ class LsdynaKeywordIndexProvider {
     }
 
     async updateProjectStructure(snapshot) {
-        if (this.scanState === 'scanning' || !this.projectPages || this._mode !== 'recursive' || normalizeFileKey(this.projectRoot) !== normalizeFileKey(snapshot.rootFile)) return;
+        if (['scanning', 'stopped'].includes(this.scanState) || !this.projectPages || this._mode !== 'recursive' || normalizeFileKey(this.projectRoot) !== normalizeFileKey(snapshot.rootFile)) return;
         await this.scan({ rootFile: snapshot.rootFile, replace: true });
     }
 
@@ -1586,6 +1610,7 @@ class LsdynaKeywordIndexProvider {
         this.projectPages?.dispose(); this.projectPages = undefined;
         this.scanGeneration++;
         this.scanState = 'idle';
+        this.projectScanMessage = '';
         this.scopeFile = '';
         this._setMode('local');
         this._baseProjectOccurrences = [];
@@ -1700,7 +1725,7 @@ class LsdynaKeywordIndexProvider {
         return true;
     }
 
-    dispose() { this.stopAutomaticWork(); this.projectPages?.dispose(); this._onDidChangeTreeData.dispose(); }
+    dispose() { this.scanGeneration++; this.stopAutomaticWork(); this.projectPages?.dispose(); this._onDidChangeTreeData.dispose(); }
 
     listSearchEntries() {
         if (this._occurrences.length === 0) {

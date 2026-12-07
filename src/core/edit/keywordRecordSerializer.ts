@@ -1,6 +1,7 @@
 'use strict';
+import { leftAlignFieldValue } from '../../shared/fieldDisplayType';
 
-export type RecordField = { name?: string; type?: string | number; position: number; width: number; nativeReadWidth?: number; nativeLongWidth?: number;
+export type RecordField = { name?: string; type?: string | number; displayType?: string | null; position: number; width: number; nativeReadWidth?: number; nativeLongWidth?: number;
     nativeRecordFormat?: 'standard' | 'raw' | 'input';
     nativeInputFormat?: 'standard' | 'long' | 'i10';
     nativeWriteGeometry?: { long: { position: number; width: number }; i10: { position: number; width: number } };
@@ -259,8 +260,8 @@ export function writeRecordField(
     const readWidth = fields[fieldIndex].nativeReadWidth;
     if (readWidth !== undefined && (!Number.isInteger(readWidth) || readWidth <= 0 ||
         readWidth > field.width || next.length > readWidth)) return text;
-    const rendered = readWidth !== undefined ? next.padStart(readWidth).padEnd(field.width) :
-        isStringField(field) ? next.padEnd(field.width) : next.padStart(field.width);
+    const left = readWidth === undefined && (field.name?.startsWith('PRMR') || leftAlignFieldValue(field.displayType, next, isStringField(field)));
+    const rendered = (left ? next.padEnd(readWidth ?? field.width) : next.padStart(readWidth ?? field.width)).padEnd(field.width);
     const padded = text.padEnd(field.position + field.width, ' ');
     return padded.slice(0, field.position) + rendered + padded.slice(field.position + field.width);
 }

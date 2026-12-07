@@ -1,4 +1,6 @@
 'use strict';
+import { nativeInputType } from "../../shared/catalogFieldTypeContract";
+import { leftAlignFieldValue } from '../../shared/fieldDisplayType';
 
 /**
  * @fileoverview Fixed-width card field "cell" editing math (pure, no VS Code).
@@ -11,7 +13,8 @@ export type CardField = {
     n?: string;
     p: number;
     w: number;
-    t?: string;
+    t?: string | number;
+    displayType?: string | null;
 };
 
 export type GridMode = 'off' | 'intact' | 'messy';
@@ -89,11 +92,12 @@ export function formatCellL1(value: string, width: number): string {
     return v.padEnd(w, ' ');
 }
 
-function formatFieldCell(value: string, f: CardField): string {
+export function formatFieldCell(value: string, f: CardField): string {
     if (f.n && String(f.n).startsWith('PRMR')) {
         return formatCellL1(value, f.w);
     }
-    if (isStringyField(f)) {
+    const type = f.displayType ?? nativeInputType(f.t) ?? (typeof f.t === 'string' ? f.t : undefined);
+    if (leftAlignFieldValue(type, value, isStringyField(f))) {
         return formatCellL1(value, f.w);
     }
     return formatCellR1(value, f.w);
@@ -320,7 +324,8 @@ export function classifySelection(
         return { kind: 'A', fieldIndex };
     }
     // Keep-separator nav selection (non-first field)
-    if (fieldIndex > 0 && a === p + 1 && b === p + w && opts.navKeepSeparator !== false) {
+    if (fieldIndex > 0 && b === p + w && opts.navKeepSeparator !== false &&
+        a === navSelectionStart(line, p, b, true)) {
         // Treat as A when geometry matches keep-separator (default allow)
         return { kind: 'A', fieldIndex };
     }
@@ -618,19 +623,8 @@ export function applyInCellInsert(
 /**
  * Visual selection range for nav A state (keep-separator for non-first fields).
  */
-export function navSelectionRange(
-    card: CardField[],
-    fieldIndex: number,
-    opts?: { keepSeparator?: boolean; previousFieldHasValue?: boolean },
-): { start: number; end: number } | null {
-    if (!card || fieldIndex < 0 || fieldIndex >= card.length) return null;
-    const f = card[fieldIndex];
-    const keep =
-        opts?.keepSeparator !== false &&
-        fieldIndex > 0 &&
-        opts?.previousFieldHasValue !== false;
-    const start = keep ? f.p + 1 : f.p;
-    return { start, end: f.p + f.w };
+export function navSelectionStart(line: string, start: number, end: number, keepSeparator: boolean): number {
+    return keepSeparator && end - start > 1 && (line[start] ?? ' ') === ' ' ? start + 1 : start;
 }
 
 module.exports = {
@@ -639,6 +633,7 @@ module.exports = {
     padLineToCard,
     formatCellR1,
     formatCellL1,
+    formatFieldCell,
     replaceCellSlice,
     readCellValue,
     clearCell,
@@ -658,7 +653,7 @@ module.exports = {
     planMergeCellLeft,
     applyInCellDelete,
     applyInCellInsert,
-    navSelectionRange,
+    navSelectionStart,
 };
 
 export {};

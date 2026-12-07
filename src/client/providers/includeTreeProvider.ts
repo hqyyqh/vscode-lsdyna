@@ -129,7 +129,7 @@ function applyVividDescription(item, relDir, showSize = true) {
         statusText = i18n.get('scanFailed');
     } else if (item.fileSizeVal !== undefined && showSize) {
         statusText = '• ' + formatVividBytes(item.fileSizeVal);
-    } else if (showSize) {
+    } else if (showSize && !item.hasProjectMetadata) {
         statusText = i18n.get('includeSizeUnknown');
     }
 
@@ -164,7 +164,7 @@ class IncludeItem extends vscode.TreeItem {
      * @param {string} filePath - Absolute path to the file.
      * @param {boolean} exists - True if the file exists on disk.
      */
-    constructor(filePath, exists) {
+    constructor(filePath, exists, metadata?: { size?: number }) {
         super(path.basename(filePath), vscode.TreeItemCollapsibleState.Collapsed);
         /**
          * Absolute path to the file.
@@ -192,8 +192,12 @@ class IncludeItem extends vscode.TreeItem {
          * @type {number|undefined}
          */
         this.fileSizeVal = undefined;
+        this.hasProjectMetadata = !!metadata;
 
-        if (exists) {
+        if (metadata && Number.isFinite(metadata.size)) {
+            this.fileSizeVal = metadata.size;
+            this.fileSizeStr = formatBytes(metadata.size);
+        } else if (!metadata && exists) {
             try {
                 const stats = fs.statSync(filePath);
                 this.fileSizeStr = formatBytes(stats.size);
@@ -364,7 +368,8 @@ class LsdynaIncludeTreeProvider {
     private updateTreeDescription() {
         if (!this.treeView) return;
         const status = this.scanPhase === 'structure' || this.scanPhase === 'references'
-            ? i18n.get('sidebarScanning')
+            ? this.progressMessage || i18n.get('sidebarScanning')
+            : this.scanPhase === 'stopped' ? i18n.get('projectScanStopped')
             : this.scanPhase === 'incomplete' ? i18n.get('sidebarIncomplete')
             : !this.root ? ''
             : !this.root.children?.length ? i18n.get('sidebarNoIncludes') : '';
@@ -421,12 +426,27 @@ class LsdynaIncludeTreeProvider {
     scanPhase = 'idle';
     structureRoot: any = null;
     structureDescription: any = '';
+    private progressMessage = '';
 
-    markReferencesIncomplete() {
-        this.scanPhase = 'incomplete';
+    markReferencesIncomplete(stopped = false) {
+        this.scanPhase = stopped ? 'stopped' : 'incomplete';
         this.updateTreeDescription();
         if (this.root && this.root === this.structureRoot) {
-            this.root.description = `${this.structureDescription} · ${i18n.get(this.loadProjectStructure ? 'scanStructureIncomplete' : 'scanReferencesIncomplete')}`;
+            if (stopped) {
+                const freeze = item => {
+                    if (item.pending || ['waiting', 'scanning'].includes(item.scanState)) {
+                        item.description = i18n.get('projectScanStopped');
+                        item.iconPath = new vscode.ThemeIcon('debug-stop');
+                        item.tooltip = item.filePath;
+                    }
+                    item.children.forEach(freeze);
+                };
+                freeze(this.root);
+                applyVividDescription(this.root, '', this.showSize);
+                this.refresh(); return;
+            }
+            this.root.description = [this.structureDescription, i18n.get(this.loadProjectStructure ?
+                'scanStructureIncomplete' : 'scanReferencesIncomplete')].filter(Boolean).join(' · ');
             this.refresh();
         }
     }
@@ -440,7 +460,7 @@ class LsdynaIncludeTreeProvider {
             if (item.scanFailed) incomplete = true;
             const key = normalizePathKey(item.filePath);
             if (isMissingIncludeItem(item)) missing.add(key);
-            else resolved.set(key, formatShortBytes(item.fileSizeVal || 0));
+            else resolved.set(key, item.fileSizeVal === undefined ? '' : formatShortBytes(item.fileSizeVal));
             for (const child of item.children || []) visit(child);
         };
         visit(root);
@@ -478,8 +498,49 @@ class LsdynaIncludeTreeProvider {
     }
 
     updateProjectStructure(snapshot) {
-        if (!this.loadProjectStructure || !this.root || normalizePathKey(this.root.filePath) !== normalizePathKey(snapshot.rootFile)) return;
+        if (['structure', 'references', 'stopped'].includes(this.scanPhase) || !this.loadProjectStructure ||
+            !this.root || normalizePathKey(this.root.filePath) !== normalizePathKey(snapshot.rootFile)) return;
         this.scanPhase = 'complete'; this.acceptStructure(snapshot, snapshot.rootFile, true);
+    }
+
+    private applyStructurePage(event, rootFile) {
+        const { snapshot, changedPaths, reset } = event;
+        if (reset) { this.root = null; this.resolvedPaths.clear(); this.missingPaths.clear(); }
+        const refreshed = new Set();
+        const visit = (node, parentId, previous, ancestry) => {
+            if (previous && !changedPaths.has(node.filePath) && previous.rowSequence === node.sequence) return previous;
+            const cycle = node.cycle || ancestry.has(node.filePath);
+            const leaf = node.pending || node.missing || cycle;
+            const children = [];
+            if (!leaf) {
+                const id = previous?.id || (parentId ? parentId + '/' + node.occurrenceId : 'include:' + rootFile);
+                const existing = new Map(previous?.children.map(item => [item.occurrenceId, item]));
+                ancestry.add(node.filePath);
+                for (const child of snapshot.childrenOf(node.filePath)) {
+                    children.push(visit(child, id, existing.get(child.occurrenceId), ancestry));
+                }
+                ancestry.delete(node.filePath);
+            }
+            const item = this._buildItemFromTreeNode({ ...node, cycle }, rootFile, parentId, children);
+            const target = previous ? Object.assign(previous, item) : item;
+            target.occurrenceId = node.occurrenceId; target.rowSequence = node.sequence;
+            target.pending = !!node.pending; target.scanFailed = node.scanState === 'failed';
+            for (const child of children) child.parent = target;
+            if (!node.pending) {
+                const key = normalizePathKey(node.filePath);
+                if (node.missing) this.missingPaths.add(key);
+                else this.resolvedPaths.set(key, item.fileSizeVal === undefined ? '' : formatShortBytes(item.fileSizeVal));
+            }
+            refreshed.add(target);
+            return target;
+        };
+        const previous = this.root;
+        this.root = visit(snapshot.describe(rootFile), null, previous, new Set());
+        this.structureRoot = this.root;
+        this.structureDescription = this.root.description;
+        this.root.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
+        if (!previous || this.sortMode !== 'tree') this._onDidChangeTreeData.fire(undefined);
+        else for (const item of refreshed) this._onDidChangeTreeData.fire(item);
     }
 
     async scan(rootFile?: string) {
@@ -491,6 +552,10 @@ class LsdynaIncludeTreeProvider {
         }
         this.onSelectProject?.(uri.fsPath);
         const generation = ++this.scanGeneration;
+        if (this.loadProjectStructure && this.root && normalizePathKey(this.root.filePath) !== normalizePathKey(uri.fsPath)) {
+            this.root = this.structureRoot = null;
+            this.resolvedPaths.clear(); this.missingPaths.clear(); this.refresh();
+        }
         const document = [vscode.window.activeTextEditor?.document, ...(vscode.workspace.textDocuments || [])]
             .find(candidate => candidate && !candidate.isClosed && normalizePathKey(candidate.uri.fsPath) === normalizePathKey(uri.fsPath));
         const version = document?.version;
@@ -498,9 +563,12 @@ class LsdynaIncludeTreeProvider {
         const isCurrent = () => generation === this.scanGeneration &&
             (!document || (document.version === version && (!wasDirty || !document.isClosed)));
         this.scanPhase = 'structure';
+        this.progressMessage = '';
         this.updateTreeDescription();
         let activeCancellationToken: any = null;
         let completedSnapshot = null;
+        let lastProgress = Date.now(), waitingFile = uri.fsPath, countsMessage = '', tooltipFile;
+        let waitTimer;
         try {
             await require('../services/viewScanProgress').withViewScanProgress(
                 'lsdynaIncludeTree', i18n.get('scanningIncludes'),
@@ -516,14 +584,36 @@ class LsdynaIncludeTreeProvider {
                         },
                     };
                     activeCancellationToken = scanToken;
+                    waitTimer = setInterval(() => {
+                        if (!isCurrent() || scanToken.isCancellationRequested) return;
+                        const seconds = Math.floor((Date.now() - lastProgress) / 1000);
+                        if (seconds < 10) return;
+                        const wait = waitingFile ? i18n.get('projectScanWaitFile', seconds, path.basename(waitingFile))
+                            : i18n.get('projectScanWait', seconds);
+                        this.progressMessage = [countsMessage, wait].filter(Boolean).join(' · ');
+                        progress.report({ message: this.progressMessage }); this.updateTreeDescription();
+                        if (waitingFile && tooltipFile !== waitingFile && this.root?.tooltip?.appendText) {
+                            tooltipFile = waitingFile;
+                            this.root.tooltip.appendText('\n' + waitingFile);
+                            this._onDidChangeTreeData.fire(this.root);
+                        }
+                    }, 1000);
 
                     let nextRoot = null;
                     if (this.loadProjectStructure || this.loadProjectSnapshot) {
                         const snapshot = await (this.loadProjectStructure || this.loadProjectSnapshot)(uri.fsPath, this.loadProjectStructure ? { includeGraphOnly: true } : {}, (event) => {
                             if (!isCurrent() || cancellationToken?.isCancellationRequested) return;
                             if (event?.type === 'structureProgress') {
-                                this.acceptStructure(event.snapshot, uri.fsPath);
-                                progress.report({ message: i18n.get('scannedFilesProgress', event.snapshot.files.length) });
+                                if (event.counts) {
+                                    lastProgress = Date.now(); waitingFile = event.waitingFile; tooltipFile = undefined;
+                                    const counts = event.counts;
+                                    countsMessage = i18n.get('projectScanCounts', counts.discovered, counts.completed);
+                                    if (counts.failed || counts.missing) countsMessage += ' · ' + i18n.get('projectScanIssues', counts.failed, counts.missing);
+                                    this.progressMessage = countsMessage;
+                                    this.applyStructurePage(event, uri.fsPath);
+                                    this.updateTreeDescription();
+                                } else this.acceptStructure(event.snapshot, uri.fsPath);
+                                progress.report({ message: countsMessage || i18n.get('scannedFilesProgress', event.snapshot.files.length) });
                             } else if (event?.type === 'structureReady') {
                                 this.acceptStructure(event.snapshot, uri.fsPath);
                                 this.scanPhase = 'references';
@@ -544,7 +634,7 @@ class LsdynaIncludeTreeProvider {
                         if (!isCurrent()) return;
                         if (cancellationToken?.isCancellationRequested) return;
                         completedSnapshot = snapshot;
-                        nextRoot = this._buildRootFromSnapshot(snapshot, uri.fsPath);
+                        nextRoot = snapshot.childrenOf && this.root ? this.root : this._buildRootFromSnapshot(snapshot, uri.fsPath);
                     } else {
                         nextRoot = await this._buildItem(uri.fsPath, new Set(), progress, uri.fsPath);
                         if (cancellationToken?.isCancellationRequested) return;
@@ -558,11 +648,11 @@ class LsdynaIncludeTreeProvider {
                     this.resolvedPaths = resolved;
                     this.missingPaths = missing;
                     this.refresh();
-                },
+                }, uri.fsPath,
             );
         } catch (error) {
             if (generation === this.scanGeneration) {
-                this.markReferencesIncomplete();
+                this.markReferencesIncomplete(activeCancellationToken?.isCancellationRequested && isCurrent());
                 if (!isCurrent() || error?.name === 'ScanChangedError') {
                     this.root = null; this.resolvedPaths.clear(); this.missingPaths.clear();
                     this.refresh();
@@ -570,12 +660,12 @@ class LsdynaIncludeTreeProvider {
             }
             if (activeCancellationToken?.isCancellationRequested || error?.name === 'CancellationError') return;
             throw error;
-        }
+        } finally { clearInterval(waitTimer); }
         if (generation === this.scanGeneration && !isCurrent()) {
             this.clearProjectSnapshot();
             return null;
         }
-        if (isCurrent() && activeCancellationToken?.isCancellationRequested) this.markReferencesIncomplete();
+        if (isCurrent() && activeCancellationToken?.isCancellationRequested) this.markReferencesIncomplete(true);
         if (!isCurrent() || this.scanPhase !== 'complete' || !this.root || (this.loadProjectSnapshot && !completedSnapshot)) return null;
         return {
             rootFile: this.root.filePath,
@@ -591,8 +681,9 @@ class LsdynaIncludeTreeProvider {
      * @param {string} rootPath - Ancestor file path.
      * @returns {IncludeItem} Assembled tree item.
      */
-    _buildItemFromTreeNode(node, rootPath, parentId = '') {
-        const item = new IncludeItem(node.filePath, !node.missing && !node.pending);
+    _buildItemFromTreeNode(node, rootPath, parentId = '', preparedChildren?) {
+        const item = new IncludeItem(node.filePath, !node.missing && !node.pending, preparedChildren || node.scanState ? { size: node.size } : undefined);
+        item.scanState = node.scanState;
         item.id = parentId ? `${parentId}/${node.occurrenceId || `${node.fromFile}:${node.lineIndex}`}` : `include:${node.filePath}`;
         if (node.pending) {
             item.pending = true;
@@ -613,7 +704,7 @@ class LsdynaIncludeTreeProvider {
             item.iconPath = new vscode.ThemeIcon('warning');
             item.collapsibleState = vscode.TreeItemCollapsibleState.None;
         } else {
-            item.children = (node.children || []).map(childNode => this._buildItemFromTreeNode(childNode, rootPath || node.filePath, item.id));
+            item.children = preparedChildren || (node.children || []).map(childNode => this._buildItemFromTreeNode(childNode, rootPath || node.filePath, item.id));
             item.collapsibleState = item.children.length > 0
                 ? vscode.TreeItemCollapsibleState.Collapsed
                 : vscode.TreeItemCollapsibleState.None;
@@ -628,10 +719,11 @@ class LsdynaIncludeTreeProvider {
         }
         applyVividDescription(item, dirStr, this.showSize ?? true);
         if (!node.cycle && !node.missing && ['waiting', 'scanning'].includes(node.scanState)) {
-            item.description = `${item.description || ''} · ${i18n.get(node.scanState === 'waiting' ? 'projectFileWaiting' : 'projectFileScanning')}`;
+            item.description = [item.description, i18n.get(node.scanState === 'waiting' ? 'projectFileWaiting' : 'projectFileScanning')].filter(Boolean).join(' · ');
             item.iconPath = new vscode.ThemeIcon(node.scanState === 'waiting' ? 'clock' : 'loading~spin');
         }
         if (node.scanState === 'failed') {
+            item.scanFailed = true;
             item.description = `${item.description || ''} · ${i18n.get('scanStructureIncomplete')}`;
             item.iconPath = new vscode.ThemeIcon('warning');
         }
@@ -874,7 +966,7 @@ class LsdynaIncludeTreeProvider {
         const walk = (node) => {
             if (!flatMap.has(node.filePath)) {
                 // clone node to avoid mutating tree state
-                const clone = new IncludeItem(node.filePath, true);
+                const clone = new IncludeItem(node.filePath, !isMissingIncludeItem(node), { size: node.fileSizeVal });
                 clone.contextValue = node.contextValue;
                 clone.iconPath = node.iconPath;
                 clone.description = node.description;

@@ -1,3 +1,4 @@
+import { nativeInputType } from "../../shared/catalogFieldTypeContract";
 import type { FieldContext } from '../parser/fieldContext';
 import { nativeSpellingGap, nativeReferenceFileBinding, type NativeFileRecord } from "./catalogNativeFileLayout";
 import { isKeywordCommentLine } from '../parser/keywordLine';
@@ -109,7 +110,7 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
     let form;
     try {
         const formKeyword = nativeSpellingBinding(keyword)?.baseKeyword || nativeFileCatalogKeyword(keyword);
-        form = getCatalogInputFormCatalogV4().formForKeyword(formKeyword, false);
+        form = getCatalogInputFormCatalogV4().formForKeyword(formKeyword, false, keyword);
     }
     catch { return fail('native-file-catalog-unavailable', 'implementation-gap'); }
     const rules = (form?.reference?.formRuleIds || []).map(id => form.rules[id]);
@@ -147,7 +148,7 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
     // Prefix spelling was independently checked in the native read/save fixtures.
     const nativeCard = cards.get(record.cardIndex) || (record.cardIndex === 0 ? { cardIndex: 0, fields: [
         // Shared native TITLE descriptor observed in the spelling trace archive.
-        { name: 'TITLE', type: 0, position: 0, width: 80, fieldRecordId: "record:3c11134d2da44eeb1b070a21:85e7c1a0cbf91f41661b0e14",
+        { name: 'TITLE', type: 0, displayType: 'string', position: 0, width: 80, fieldRecordId: "record:3c11134d2da44eeb1b070a21:85e7c1a0cbf91f41661b0e14",
             help: require('./nativeDescriptorHelp').nativeDescriptorHelp({ fieldRecordId: "record:3c11134d2da44eeb1b070a21:85e7c1a0cbf91f41661b0e14", name: 'TITLE', type: 0 }) },
     ] } : undefined);
     if (!nativeCard) return fail('native-field-descriptor-unavailable', 'implementation-gap');
@@ -170,7 +171,7 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
     const staticBinding = approvedStaticRecord &&
         staticCard?.length === nativeCard.fields.length && nativeCard.fields.every((field, index) => {
             const prior = staticCard[index];
-            const type = [0, -2].includes(Number(field.type)) ? 'string' : Math.abs(Number(field.type)) === 1 ? 'integer' : 'real';
+            const type = nativeInputType(field.type);
             return prior.n === field.name && prior.t === type && prior.p === field.position && prior.w === field.width;
         });
     const card = nativeCard.fields.map((field, index) => {
@@ -183,14 +184,15 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
         // The branch reader's prefix window is separate from the field span:
         // a LONG descriptor still occupies its full physical twenty columns.
         const width = span.width;
-        const type = [0, -2].includes(Number(field.type)) ? 'string' : Math.abs(Number(field.type)) === 1 ? 'integer' : 'real';
+        const type = nativeInputType(field.type);
         const nativeHelp = String(field.help || '').trim();
         const sameHelp = !binding?.strictNativeHelp && !nativeHelp ||
             nativeHelp === String(getEnglishFieldHelp(helpField) || '').trim();
         const rawValue = readRecordField(context.currentText, nativeCard.fields, index, format);
         return {
             ...(sameHelp ? helpField || {} : {}), n: /^\s*[-_]*\s*$/.test(field.name) ? 'UNUSED' : field.name,
-            p: span.position, w: width, t: type,
+            p: span.position, w: width, t: type, nativeTypeCode: field.type,
+            displayType: field.displayType,
             // Help association cannot replace the native field's default or choices.
             d: field.defaultValue ?? undefined, e: Array.isArray(field.choices) ? [...field.choices] : undefined,
             ...(!helpField || !sameHelp ? { h: nativeHelp } : {}),

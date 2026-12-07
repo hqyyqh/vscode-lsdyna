@@ -1218,7 +1218,7 @@ describe('Phase 7 Features', () => {
             }
         });
 
-        it('moves the cursor to the exact field start if the previous field is empty', async () => {
+        it('leaves the leading blank outside the selection after an empty field', async () => {
             const document = fakeDoc('*NODE\n        \n', '/project/main.k');
             document.languageId = 'lsdyna';
             let editCalled = false;
@@ -1248,8 +1248,7 @@ describe('Phase 7 Features', () => {
                 assert.equal(selectionVal.active.character, 0);
                 assert.equal(selectionVal.anchor.character, 8);
                 await handleTabAlignment(editor);
-                // Empty previous field needs no separator offset.
-                assert.equal(selectionVal.active.character, 8);
+                assert.equal(selectionVal.active.character, 9);
                 assert.equal(selectionVal.active.line, 1);
             } finally {
                 vscodeMock.window.activeTextEditor = originalActiveTextEditor;
@@ -1473,7 +1472,6 @@ describe('Phase 7 Features', () => {
 
         it('Tab from empty previous field start still advances (no loop)', async () => {
             // Empty NID; first Tab selects X, second Tab advances to Y.
-            // *NODE X ends at 24; Y starts at 24; prev X may be empty → sel at 24.
             const document = fakeDoc('*NODE\n                                 0\n', '/project/main.k');
             document.languageId = 'lsdyna';
             let selectionVal = new vscodeMock.Selection(
@@ -1495,11 +1493,10 @@ describe('Phase 7 Features', () => {
             try {
                 await handleTabAlignment(editor, 1);
                 assert.equal(selectionVal.active.line, 1);
-                assert.equal(selectionVal.active.character, 8);
+                assert.equal(selectionVal.active.character, 9);
                 assert.equal(selectionVal.anchor.character, 24);
                 await handleTabAlignment(editor, 1);
-                // Y is field 2 at p=24; empty X needs no separator.
-                assert.equal(selectionVal.active.character, 24);
+                assert.equal(selectionVal.active.character, 25);
             } finally {
                 vscodeMock.window.activeTextEditor = originalActiveTextEditor;
             }

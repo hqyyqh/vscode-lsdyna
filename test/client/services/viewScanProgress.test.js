@@ -46,7 +46,8 @@ describe('module-local scan progress', () => {
         vscode.commands.registerCommand = (name, action) => { commands.push(name); return { dispose() {} }; };
         try {
             registerViewScanCancellation(context);
-            assert.deepEqual(commands, ['extension.entityReferences.cancel', 'extension.cancelIncludeScan', 'extension.cancelKeywordScan']);
+            assert.deepEqual(commands, ['extension.entityReferences.cancel', 'extension.cancelIncludeScan',
+                'extension.cancelKeywordScan', 'extension.cancelDocumentKeywordScan']);
             const task = withViewScanProgress('testView', 'scan', async (_, token) =>
                 new Promise(resolve => token.onCancellationRequested(() => resolve('cancelled'))));
             context.subscriptions.forEach(subscription => subscription.dispose());

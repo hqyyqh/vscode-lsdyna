@@ -126,7 +126,8 @@ describe('keywordSchema resolver', () => {
             const lookup = lookupKeywordSchema(keyword, schema);
             assert.ok(lookup, keyword);
             assert.equal(lookup.entry.x, undefined, keyword);
-            assert.strictEqual(lookup.entry, schema[lookup.canonicalName], keyword);
+            const expected = require('../../src/core/fieldDisplayCatalog').schemaVariant(keyword, schema[lookup.canonicalName]);
+            assert.strictEqual(lookup.entry, expected, keyword);
             const rendered = getRenderedCards(lookup.entry, lookup.activeOptions);
             assert.equal(rendered[0][0].n, 'TITLE', keyword);
             assert.strictEqual(rendered[1][0], lookup.entry.c[0][0], keyword);

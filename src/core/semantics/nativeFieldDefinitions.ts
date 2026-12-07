@@ -1,3 +1,4 @@
+import { nativeInputType } from "../../shared/catalogFieldTypeContract";
 import type { KeywordCard, KeywordSchema } from '../keywordSchema';
 import { getCatalogInputFormCatalogV4 } from "./catalogInputFormCatalogV4";
 import { NATIVE_FILE_SOURCE } from "./catalogNativeFileLayout";
@@ -32,12 +33,13 @@ export function nativeFieldDefinitions(keyword: string, schema: KeywordSchema, c
             if (nativeCard && nativeCard.cardIndex === ordinal) {
                 const result: KeywordCard = nativeCard.fields.map((field: any) => {
                     const width = field.serializationWidth || field.width;
-                    const type = [0, -2].includes(field.type) ? 'string' : field.type === 1 ? 'integer' : 'real';
+                    const type = nativeInputType(field.type);
                     return {
                         n: field.name,
                         p: field.position,
                         w: width,
-                        t: type,
+                        t: type, nativeTypeCode: field.type,
+                        displayType: field.displayType,
                         d: field.defaultValue ?? undefined,
                         e: Array.isArray(field.choices) ? [...field.choices] : undefined,
                         ...(field.help ? { h: field.help } : {}),
@@ -125,7 +127,8 @@ export function nativeFieldDefinitions(keyword: string, schema: KeywordSchema, c
             n: name,
             p: field.p,
             w: width,
-            t: [0, -2].includes(native.type) ? 'string' : native.type === 1 ? 'integer' : 'real',
+            t: nativeInputType(native.type), nativeTypeCode: native.type,
+            displayType: nativeIsPlaceholder ? '' : native.displayType ?? field.displayType,
             d: native.defaultValue ?? undefined,
             e: Array.isArray(native.choices) ? [...native.choices] : undefined,
             ...(help ? { h: help, hi: nativeIsPlaceholder ? undefined : field.hi } : {}),

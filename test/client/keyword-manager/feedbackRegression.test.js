@@ -19,8 +19,9 @@ describe('reported keyword manager layouts', () => {
                 [['EID',0,8],['NID',8,8],['MASS',16,16]]);
             for (const field of fields) {
                 const end = Math.min(field.nativeRange.end, doc.lineAt(line).text.length);
-                assert.equal(api.isTabSelectionEligible({document:doc}, new vscode.Selection(new vscode.Position(line,field.p),new vscode.Position(line,end))),true);
-                assert.equal(api.isTabSelectionEligible({document:doc}, new vscode.Selection(new vscode.Position(line,field.p+1),new vscode.Position(line,end))),false);
+                const eligible = start => api.isTabSelectionEligible({document:doc}, new vscode.Selection(new vscode.Position(line,start),new vscode.Position(line,end)));
+                assert.equal(eligible(field.p), field.p === 0);
+                assert.equal(eligible(field.p + 1), field.p !== 0);
             }
         }
         assert.equal(doc.getText(), lines.join('\n'));
