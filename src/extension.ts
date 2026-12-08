@@ -3922,7 +3922,7 @@ class LsdynaParameterCompletionProvider {
         } else {
             // Conversion templates are not source ranges for comma-delimited records.
             if (!ampersand || text.includes(',')) return null;
-            const fields = getCardFieldsForLine(document, position.line);
+            const fields = getCardFieldsForLine(document, position.line, 'completion');
             const field = fields?.find(field => start > field.p && end <= field.p + field.w);
             if (!field || !['integer', 'real', 'float', 'double'].includes(field.displayType ?? field.t) || fields.length === 1 && field.w >= 40) return null;
             fieldStart = field.p;
@@ -4804,6 +4804,7 @@ function activeDocumentHasMultipleSelections(document) {
  * @implements {vscode.CompletionItemProvider}
  */
 class LsdynaIncludeCompletionProvider {
+    directoryOffer = null;
     async provideCompletionItems(document, position, token, context) {
         if (!document || !document.uri || !document.uri.fsPath) return [];
         if (activeDocumentHasMultipleSelections(document)) return [];
@@ -4834,6 +4835,9 @@ class LsdynaIncludeCompletionProvider {
         );
 
         const items = [];
+        const directoryEnd = position.character + (/^[\\/]/.test(lineText.slice(position.character)) ? 1 : 0);
+        const prefixes = new Set<string>();
+        this.directoryOffer = { uri: document.uri.toString(), line: position.line, suffix: lineText.slice(directoryEnd), prefixes };
         for (let index = 0; index < entries.length; index++) {
             const entry = entries[index];
             const kind = entry.kind === 'directory'
@@ -4854,7 +4858,13 @@ class LsdynaIncludeCompletionProvider {
                 : i18n.get('includeFile');
             item.range = range;
             if (entry.kind === 'directory') {
+                // Replace an existing separator at the caret as part of the directory.
+                if (directoryEnd !== position.character) item.range = new vscode.Range(position.line, trimmedStart, position.line, directoryEnd);
                 item.commitCharacters = ['/'];
+                item.insertText = entry.relPath.slice(0, -1);
+                prefixes.add(lineText.slice(0, trimmedStart) + item.insertText);
+                // Argument-bearing item commands expire with the previous suggest list.
+                item.command = { command: 'lsdyna.enterIncludeDirectory', title: '' };
             }
             if (mode === 'search' && typeof entry.score === 'number') {
                 // Higher score → lower sortText for VS Code ordering
@@ -4871,7 +4881,7 @@ class LsdynaIncludeCompletionProvider {
     }
 }
 
-function getCardFieldsForLine(document, lineNum) {
+function getCardFieldsForLine(document, lineNum, purpose: 'cell-edit' | 'completion' = 'cell-edit') {
     const text = document?.lineAt(lineNum)?.text || '';
     if (!isActiveLsdynaSemanticLocation(document, { line: lineNum, character: text.length })) return null;
     const schema = getFieldData();
@@ -4889,7 +4899,8 @@ function getCardFieldsForLine(document, lineNum) {
 
     // The conversion picker needs template geometry for comma-delimited input;
     // semantic consumers use the strict resolver and never interpret these bytes as fixed cells.
-    const info = keywordSchema.resolveCardFromContext(context.context, schema, null, true).cardInfo;
+    const info = keywordSchema.resolveCardFromContext(context.context, schema, null,
+        purpose === 'cell-edit' ? 'cell-edit' : true).cardInfo;
     return info ? info.card : null;
 }
 
@@ -4898,8 +4909,8 @@ function getReadOnlyNavigationFields(document, lineNum) {
     const schema = getFieldData();
     const context = fieldContextForLine(document, lineNum, schema);
     if (context.status !== 'resolved') return null;
-    const write = keywordSchema.resolveCardFromContext(context.context, schema, null, true);
-    if (write.reason !== 'native-edit-binding-unverified') return null;
+    const write = keywordSchema.resolveCardFromContext(context.context, schema, null, 'cell-edit');
+    if (write.reason !== 'native-format-edit-binding-unverified') return null;
     const read = keywordSchema.resolveCardFromContext(context.context, schema);
     if (read.status !== 'resolved' || read.cardInfo?.isTextCard) return null;
     const card = read.cardInfo?.card;
@@ -4949,20 +4960,7 @@ function documentUsesGlobalLongFormat(document) {
     return value;
 }
 
-const longFormatNoticeShown = new Set();
 const unsafeFormatNoticeShown = new Set();
-
-function notifyLongFormatOnce(document, kwText) {
-    try {
-        const key = document?.uri?.toString?.() || '';
-        if (longFormatNoticeShown.has(key)) return;
-        longFormatNoticeShown.add(key);
-        const shortKw = String(kwText || '').split(/\s+/)[0];
-        vscode.window.setStatusBarMessage(i18n.get('longFormatCellEditPaused', shortKw), 6000);
-    } catch (_) {
-        // status message is best-effort; never block card resolution
-    }
-}
 
 function notifyUnsafeFormatOnce(document) {
     try {
@@ -5048,7 +5046,7 @@ class LsdynaFieldCompletionProvider {
             return [item];
         }
 
-        const card = getCardFieldsForLine(document, position.line);
+        const card = getCardFieldsForLine(document, position.line, 'completion');
         if (!card || card.length === 0) return [];
 
         // Skip completions for title/filename fields (single wide field)
@@ -5439,7 +5437,7 @@ function planAlignedLine(
     for (let i = 0; i < card.length; i++) {
         const f = card[i];
         const gap = f.p - prevEnd;
-        if (gap > 0) alignedText += ' '.repeat(gap);
+        if (gap > 0) alignedText += useTokens ? ' '.repeat(gap) : originalText.slice(prevEnd, f.p).padEnd(gap);
         alignedText += paddedValues[i];
         prevEnd = f.p + f.w;
     }
@@ -5449,6 +5447,15 @@ function planAlignedLine(
 
 function alignLineText(text, card, isFieldHeaderLine = false) {
     return planAlignedLine(text, card, isFieldHeaderLine).text;
+}
+
+function planAutomaticAlignment(text, card, isFieldHeaderLine) {
+    if (!isFieldHeaderLine && text.trim()) {
+        const result = analyzeTabLineInterpretation(text, card);
+        if (result.status === 'repairable') return { status: 'aligned', text: result.candidate.text };
+        if (result.status !== 'intact') return { status: 'unsafe', text, reason: result.reason };
+    }
+    return planAlignedLine(text, card, isFieldHeaderLine);
 }
 
 function getPathEntryRange(document, lineNum, kwLine) {
@@ -5649,7 +5656,7 @@ async function formatLineIfNeeded(document, lineNum) {
     const cardFields = getCardFieldsForLine(document, targetLineNum);
     if (!cardFields || cardFields.length === 0) return;
 
-    const alignment = planAlignedLine(text, cardFields, isFieldHeaderLine);
+    const alignment = planAutomaticAlignment(text, cardFields, isFieldHeaderLine);
     if (alignment.status === 'unsafe') {
         notifyUnsafeFormatOnce(document);
         return;
@@ -7424,12 +7431,7 @@ function getStatusDashboardCursorContext(editor) {
     }
 
     const character = editor.selection.active.character;
-    let fieldIndex = cardFields.findIndex(field => (
-        character >= field.p && character < field.p + field.w
-    ));
-    if (fieldIndex < 0) {
-        fieldIndex = Math.max(0, Math.min(cardFields.length - 1, Math.floor(character / 10)));
-    }
+    const fieldIndex = cardCellModel.fieldIndexAt(text, cardFields, character);
 
     return {
         keyword,
@@ -8116,10 +8118,11 @@ let largeFileViewerProvider = null;
     context.subscriptions.push(
         vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaKeywordOptionsCodeLensProvider(keywordLensChanges.event))
     );
+    const includeProvider = new LsdynaIncludeCompletionProvider();
     context.subscriptions.push(
         vscode.languages.registerCompletionItemProvider(
             { language: 'lsdyna' },
-            new LsdynaIncludeCompletionProvider(),
+            includeProvider,
             '/', '\\'
         )
     );
@@ -8131,6 +8134,25 @@ let largeFileViewerProvider = null;
         executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
     });
     context.subscriptions.push(
+        vscode.commands.registerCommand('lsdyna.enterIncludeDirectory', async () => {
+            includePathSuggestTrigger.dispose();
+            const editor = vscode.window.activeTextEditor;
+            const offer = includeProvider.directoryOffer;
+            if (!editor || editor.document.uri.toString() !== offer?.uri || editor.selections.length !== 1 || !editor.selection.isEmpty) return;
+            const position = editor.selection.active;
+            const text = editor.document.lineAt(position.line).text;
+            const prefix = text.slice(0, position.character);
+            if (position.line !== offer.line || !offer.prefixes.has(prefix) ||
+                text.slice(position.character) !== offer.suffix || !isIncludeFilenameCompletionContext(editor.document, position)) return;
+            // A typed slash can already be in flight in the workbench. Its edit wins if
+            // it arrived first: TextEditor.edit applies only to its starting version.
+            const added = await editor.edit(edit => edit.insert(position, '/'), { undoStopBefore: false, undoStopAfter: false });
+            if (!added || vscode.window.activeTextEditor !== editor ||
+                !editor.selection.active.isEqual(position.translate(0, 1))) return;
+            const dirs = includePathCompletion.resolveValidSearchDirs(getSearchPath(editor.document), path.dirname(editor.document.uri.fsPath));
+            if (includePathCompletion.collectIncludePathEntries(dirs, prefix.trimStart() + '/').entries.length)
+                await vscode.commands.executeCommand('editor.action.triggerSuggest');
+        }),
         { dispose: () => includePathSuggestTrigger.dispose() },
         vscode.workspace.onDidChangeTextDocument(e => {
             if (!isLsdynaFile(e.document) || shouldSkipAutomaticDocumentScan(e.document)) return;
@@ -10487,23 +10509,9 @@ context.subscriptions.push(
                 [],
                 document.uri,
             ) || [];
-            const shouldSkipKeyword = (keywordText, globalLongFormat) => {
+            const shouldSkipKeyword = keywordText => {
                 const upper = String(keywordText || '').trim().toUpperCase();
-                if (ignoredKeywords.some(prefix => upper.startsWith(String(prefix).toUpperCase()))) {
-                    return true;
-                }
-                const inputFormat = keywordInputFormat(
-                    keywordText,
-                    globalLongFormat ? 'long' : 'standard',
-                );
-                if (inputFormat !== 'standard') {
-                    notifyLongFormatOnce(
-                        document,
-                        keywordText,
-                    );
-                    return true;
-                }
-                return false;
+                return ignoredKeywords.some(prefix => upper.startsWith(String(prefix).toUpperCase()));
             };
 
             const plan = await planLsdynaFormatting({
@@ -10530,12 +10538,12 @@ context.subscriptions.push(
                         observedDataLines,
                         globalInputFormat,
                         readLine,
+                        cellEdit: true,
                     },
                 ),
-                alignLine: planAlignedLine,
+                alignLine: planAutomaticAlignment,
                 splitIncludePathEntry,
                 shouldSkipKeyword,
-                isLongFormatKeyword: keywordSchema.isLongFormatKeyword,
                 isStillValid: stillValid,
                 resolveOpaqueState: position => getOpaqueCommentLocation(
                     document,
@@ -15396,6 +15404,9 @@ function analyzeTabLineInterpretation(text, card) {
     // a repairable value-order line.
     if (!cardCellModel.isSafeCardGeometry(card)) {
         return { status: 'unsafe', reason: 'unsafe-card-geometry', candidates: [] };
+    }
+    if (/<[^<>]*>/.test(originalText)) {
+        return { status: 'unsafe', reason: 'inline-expression-format', candidates: [] };
     }
 
     if (cardCellModel.classifyGrid(originalText, card) === 'intact') {

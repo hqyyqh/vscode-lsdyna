@@ -105,6 +105,7 @@ const GENERATION_TOOL_PATHS = [
 ];
 
 const INTERNAL_COMMANDS = new Set([
+    'lsdyna.enterIncludeDirectory',
     'extension.openLsdynaLocation',
     // Existing include-tree display controls have no Command Palette contributions.
     'extension.includeTree.sortByName',

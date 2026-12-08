@@ -76,7 +76,6 @@ export type FormattingPlannerDependencies = {
         lines?: string[];
     };
     shouldSkipKeyword?: (keywordText: string, globalLongFormat: boolean) => boolean;
-    isLongFormatKeyword?: (keywordText: string) => boolean;
     isStillValid?: () => boolean;
     resolveOpaqueState?: (position: PositionLike) => 'active' | 'opaque' | 'unknown';
     yieldControl?: () => Promise<void>;
@@ -342,15 +341,12 @@ export async function planLsdynaFormatting(
             }
         }
 
-        let globalLongFormat = false;
         let globalInputFormat: KeywordInputFormatMode = 'standard';
         const firstKeywordScanEnd = Math.min(document.lineCount, 200);
         for (let line = 0; line < firstKeywordScanEnd; line++) {
             const classification = classifyLine(line);
             if (classification.isKeyword) {
                 globalInputFormat = globalInputFormatFromKeywordLine(readLine(line));
-                globalLongFormat = classification.normalizedKeyword === '*KEYWORD' &&
-                    !!deps.isLongFormatKeyword?.(readLine(line));
                 break;
             }
             await tick();
@@ -503,7 +499,7 @@ export async function planLsdynaFormatting(
                 dataLineOrdinal++;
                 if (observedDataLines.length < 32) observedDataLines.push(text);
                 const skipKeyword = keyword.startsWith('*PARAMETER') ||
-                    !!deps.shouldSkipKeyword?.(keywordText, globalLongFormat);
+                    !!deps.shouldSkipKeyword?.(keywordText, globalInputFormat === 'long');
 
                 if (!skipKeyword && selected && (
                     keyword === '*INCLUDE_PATH' || keyword === '*INCLUDE_PATH_RELATIVE'

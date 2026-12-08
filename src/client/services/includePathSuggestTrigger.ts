@@ -40,6 +40,7 @@ export function effectiveIncludePathPrefixLength(document: any, position: any): 
     try {
         const lineText = String(document.lineAt(position.line).text || '');
         const beforeCursor = lineText.slice(0, Math.max(0, position.character));
+        if (/[\\/]/.test(beforeCursor)) return 0; // Directory browsing has its own triggers.
         const currentToken = beforeCursor.match(/[A-Za-z0-9._\-\\/]+$/)?.[0] || '';
         return (currentToken.match(/[A-Za-z0-9._-]/g) || []).length;
     } catch (_error) {
@@ -69,6 +70,7 @@ export function createIncludePathSuggestTrigger(deps: IncludePathSuggestTriggerD
     }) {
         if (!event || !event.document) return;
         if (deps.isLsdynaDocument && !deps.isLsdynaDocument(event.document)) return;
+        dispose();
         if (!changeLooksLikeIncludePathTyping(event.contentChanges || [])) return;
 
         const editor = deps.getActiveEditor();
@@ -80,7 +82,6 @@ export function createIncludePathSuggestTrigger(deps: IncludePathSuggestTriggerD
         if (effectiveIncludePathPrefixLength(event.document, position) < 2) return;
         if (deps.isSuggestVisible && deps.isSuggestVisible()) return;
 
-        dispose();
         timer = schedule(() => {
             timer = null;
             const active = deps.getActiveEditor();

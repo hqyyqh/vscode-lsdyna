@@ -79,6 +79,10 @@ exports.run = async () => {
             await require('./parameter-symbols.cjs').check(root, checks);
             result.status = 'passed'; return;
         }
+        if (phase === 'include-navigation') {
+            await require('./include-navigation.cjs').check(root, checks);
+            result.status = 'passed'; return;
+        }
         if (phase === 'field-navigation') {
             await require('./field-navigation.cjs').check(root, checks);
             result.status = 'passed'; return;

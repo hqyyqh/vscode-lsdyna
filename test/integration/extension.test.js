@@ -7062,6 +7062,11 @@ describe('LsdynaIncludeCompletionProvider', () => {
             const slashList = await provider.provideCompletionItems(slashDoc, { line: 3, character: 1 });
             assert.ok(slashList);
             const labels = slashList.items.map(item => item.label);
+            const directory = slashList.items.find(item => item.label === 'submodels/');
+            assert.strictEqual(directory.insertText, 'submodels');
+            assert.deepStrictEqual(directory.commitCharacters, ['/']);
+            assert.deepStrictEqual(directory.command, { command: 'lsdyna.enterIncludeDirectory', title: '' });
+            assert.strictEqual(slashList.items.find(item => item.label === 'file1.k').command, undefined);
             // Search roots include deck dir + submodels → root-level entries from both
             assert.ok(labels.includes('file1.k') || labels.includes('file2.k'));
             // Must not flatten nested paths at root browse of deck when only / typed:

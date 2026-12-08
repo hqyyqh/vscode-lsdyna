@@ -1,8 +1,8 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 const assert = require('node:assert/strict');
 const { fakeDoc } = require("../../support/helpers");
-const { LsdynaFieldHoverProvider, getCardInfoForDocumentLineWithSuggest: resolve,
-    getCardFieldsForLine } = require("../../../out/extension")._internals;
+const { LsdynaFieldHoverProvider, getCardInfoForDocumentLineWithSuggest: resolve } = require("../../../out/extension")._internals;
 const archives = require("../../fixtures/public-behavior/set-list-readers.json");
 const evidence = archives[0];
 
@@ -72,7 +72,7 @@ describe('SET list shared file reader', function () {
                     offset += width + Number(sample.format === 'comma');
                     fields++;
                 }
-                assert.equal(getCardFieldsForLine(doc, line), null, 'Display verification does not authorize formatting');
+                assertNativeCellLayout(doc, line);
                 records++;
             }
             assert.equal(keys.size, sample.listRecords + 1);

@@ -1,4 +1,5 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 require("../../support/register-out");
 const assert = require('node:assert/strict');
 const assertReadonlyReader = require('../../support/keyword-manager/readonly-reader.cjs');
@@ -52,7 +53,7 @@ describe('static remaining bulk display-only operation boundaries', function () 
                         record.fields.map(([address, name, type]) => [address, /^\s*[-_]*\s*$/.test(name) ? 'UNUSED' : name,
                             [0, -2].includes(Number(type)) ? 'string' : Math.abs(Number(type)) === 1 ? 'integer' : 'real']),
                         task.id + ':' + line + ': native identity drift');
-                    assert.equal(extension.getCardFieldsForLine(doc, line), null, task.id + ': formatting authorized');
+                    assertNativeCellLayout(doc, line);
                     recordsChecked++;
                     for (const field of card) {
                         const position = new vscode.Position(line, field.p + Math.floor(field.w / 2));

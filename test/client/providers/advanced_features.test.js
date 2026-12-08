@@ -2558,8 +2558,8 @@ describe('Phase 7 Features', () => {
 
 describe('adjacent field merge choice', () => {
         for (const keyword of ['SET_PART_LIST', 'SET_PART_LIST_TITLE']) {
-            it(`${keyword}: preserves the display-only boundary for cell deletion and typing`, async () => {
-                const sourceLine = '         1     95200       501';
+            it(`${keyword}: delegates deletion and typing on comma records to the editor`, async () => {
+                const sourceLine = '1,95200,501';
                 const titled = keyword.endsWith('_TITLE');
                 const line = titled ? 3 : 1;
                 const document = fakeDoc(titled

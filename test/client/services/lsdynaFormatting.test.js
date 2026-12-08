@@ -57,7 +57,6 @@ function defaultDependencies(overrides = {}) {
                 lines: [fullPath.slice(0, 78) + ' +', fullPath.slice(78, 156) + ' +', fullPath.slice(156)],
             };
         },
-        isLongFormatKeyword: text => /(?:\+|\bLONG\s*=\s*[YK])/i.test(text),
         ...overrides,
     };
 }

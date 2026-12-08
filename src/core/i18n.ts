@@ -8,7 +8,6 @@ const LOCALES = {
         entityDiagnosticsStopped: '已停止记录。运行“打开对象引用诊断报告”可查看、复制或保存报告。',
         openFileFirst: '请先打开一个 LS-DYNA 文件。',
         indexingKeywords: '正在扫描关键字…',
-        longFormatCellEditPaused: '检测到非标准字段宽度（{0}）。已暂停当前关键字块的字段编辑保护，改用普通文本编辑。',
         unsafeFormatSkipped: '当前行无法无损映射到固定字段，已保留原始数据。',
         cellInputTooWide: '输入超过当前字段宽度，文档未修改。',
         cellPasteRejected: '粘贴内容无法安全放入当前定宽字段，已恢复原文。',
@@ -973,7 +972,6 @@ const LOCALES = {
     'en': {
         entityDiagnosticsStarted: 'Entity diagnostic recording started. Reproduce the issue, then stop recording and open the report (no model text or full paths included).',
         entityDiagnosticsStopped: 'Recording stopped. Run “Open entity diagnostic report” to view, copy or save the report.',
-        longFormatCellEditPaused: 'Non-standard field width detected ({0}). Field-level edit protection is paused for this block; standard text editing remains available.',
         unsafeFormatSkipped: 'This line could not be mapped to fixed fields without loss, so the original data was preserved.',
         cellInputTooWide: 'Input exceeds the current field width; the document was not changed.',
         cellPasteRejected: 'The paste could not fit safely in the fixed-width field; the original text was restored.',

@@ -1299,13 +1299,17 @@ export function nativeCompositePrefix(cardCount: number, highNodes: number[]): n
     return indexes;
 }
 
+export function nativeControllerReadWidth(kind: string, card: number, field: number): number | undefined {
+    if (kind === 'mat213' && [8,12,14,16,18].includes(card) && field === 0) return 10;
+}
+
 /** Read a file controller using the pinned LS-PrePost reader's window. */
 export function readNativeFileField(kind: string, card: number, fields: RecordField[],
     text: string, field: number, input: 'standard' | 'long' | 'i10'): string {
     // MAT213 dispatches before descriptor decoding and always scans ten bytes.
     // Descriptor geometry still determines the displayed field and its range.
-    if (kind === 'mat213' && [8,12,14,16,18].includes(card) && field === 0 && !text.includes(','))
-        return text.slice(0, 10).trim();
+    const width = nativeControllerReadWidth(kind, card, field);
+    if (width && !text.includes(',')) return text.slice(0, width).trim();
     const format = text.includes(',') ? 'comma' : input;
     return readRecordField(text, fields, field, format);
 }
@@ -1315,8 +1319,9 @@ export function nativeFileControlCompatible(kind: string, card: number, fields: 
     text: string, input: 'standard' | 'long' | 'i10'): boolean {
     // Initial read proof does not certify source-changing edits or save/reopen.
     if (['element-solid-records', 'reference-fixed', 'reference-single', 'reference-tail', 'user-material-records', 'controlled-reference-records', 'contact-optional-records', 'ale-motion-single', 'seismic-records', 'seismic-prefix-records', 'interpolation-tail', 'interpolation-local-tail'].includes(kind)) return false;
-    return kind !== 'mat213' || ![8,12,14,16,18].includes(card) || text.includes(',') ||
-        Number(text.slice(0, 10).trim()) === Number(readRecordField(text, fields, 0, input));
+    const width = nativeControllerReadWidth(kind, card, 0);
+    return !width || text.includes(',') ||
+        Number(text.slice(0, width).trim()) === Number(readRecordField(text, fields, 0, input));
 }
 
 /** File-backed finite grammars only; descriptor/GUI state pools are not grammars. */

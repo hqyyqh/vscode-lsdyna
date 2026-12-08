@@ -1,4 +1,5 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 require("../../support/register-out");
 const assert=require('node:assert/strict'),vscode=require('vscode');
 const fs=require('node:fs'),zlib=require('node:zlib'),path=require('node:path');
@@ -45,7 +46,7 @@ describe('Archived supplemental actual native field consumption',function(){
                 const expected=task.lines[slice.lineOffset].slice(slice.offset,slice.offset+slice.width).trim();
                 try{assert.equal(context.read(task.lines[slice.lineOffset],1,slice.fieldIndex).trim(),expected);}
                 catch(error){failures.push({task:task.id,field:slice.field,error:error.message});}
-                assert.equal(api.getCardFieldsForLine(doc,slice.lineOffset),null,'display-only formatting authorized');
+                assertNativeCellLayout(doc, slice.lineOffset);
                 assert.equal(api.fieldReferenceAtPosition(doc,{line:slice.lineOffset,character:slice.offset}),null);
             }
             const model=api.buildKeywordOptionViewModel({document:doc,selection:{active:new vscode.Position(0,0)}},0,{});

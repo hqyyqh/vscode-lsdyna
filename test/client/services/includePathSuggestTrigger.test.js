@@ -8,6 +8,24 @@ const {
 
 describe('includePathSuggestTrigger', () => {
     describe('changeLooksLikeIncludePathTyping', () => {
+        it('cancels a pending name search when the path enters directory browsing', () => {
+            let text = 'pa', timer = null;
+            const doc = { lineAt: () => ({ text }) };
+            const trigger = createIncludePathSuggestTrigger({
+                isIncludeFilenameContext: () => true,
+                getActiveEditor: () => ({ document: doc, selection: { active: { line: 0, character: text.length } } }),
+                schedule: fn => (timer = fn), cancel: () => { timer = null; },
+                executeCommand: () => assert.fail('stale filename search')
+            });
+            trigger.onDidChangeTextDocument({ document: doc, contentChanges: [{ text: 'a' }] });
+            assert.equal(typeof timer, 'function');
+            text = 'parts/';
+            trigger.onDidChangeTextDocument({ document: doc, contentChanges: [{ text: 'parts/', rangeLength: 2 }] });
+            assert.equal(timer, null);
+            text += 'f';
+            trigger.onDidChangeTextDocument({ document: doc, contentChanges: [{ text: 'f' }] });
+            assert.equal(timer, null);
+        });
         it('accepts one typed path character and rejects paste or multi-cursor batches', () => {
             assert.strictEqual(changeLooksLikeIncludePathTyping([{ text: 'm' }]), true);
             assert.strictEqual(changeLooksLikeIncludePathTyping([{ text: '/' }]), true);

@@ -1,4 +1,5 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 require("../../support/register-out");
 const assert = require('node:assert/strict');
 const vscode = require('vscode');
@@ -11,7 +12,7 @@ const fixture = require("../../fixtures/public-behavior/single-card-prefix-scope
 
 describe('single-card prefix scope display-only operation boundaries', function () {
     this.timeout(120000);
-    it('accounts for all 124 identities and verifies displayed native identities without edit authorization', async () => {
+    it('checks native field identity and cell layout for all 124 prefix entries', async () => {
         const report = fixture;
         const references = new extension.LsdynaReferenceProvider();
         let bindings = 0, gaps = 0;
@@ -48,7 +49,7 @@ describe('single-card prefix scope display-only operation boundaries', function 
                             record.fields.map(([address, name, type]) => [address, /^\s*[-_]*\s*$/.test(name) ? 'UNUSED' : name,
                                 [0, -2].includes(Number(type)) ? 'string' : Math.abs(Number(type)) === 1 ? 'integer' : 'real']),
                             task.id + ':' + line + ': wrong native prefix/body identity');
-                        assert.equal(extension.getCardFieldsForLine(doc, line), null, task.id + ': formatting authorized');
+                        assertNativeCellLayout(doc, line);
                         for (const field of card) {
                             const position = new vscode.Position(line, field.p + Math.floor(field.w / 2));
                             assertNativeReferenceAuthority(extension, doc, position, field, card, keyword, format, task.id);

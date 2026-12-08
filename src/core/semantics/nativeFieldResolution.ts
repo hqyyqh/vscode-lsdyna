@@ -1,9 +1,10 @@
 import { nativeInputType } from "../../shared/catalogFieldTypeContract";
 import type { FieldContext } from '../parser/fieldContext';
-import { nativeSpellingGap, nativeReferenceFileBinding, type NativeFileRecord } from "./catalogNativeFileLayout";
+import { nativeSpellingGap, nativeReferenceFileBinding, nativeControllerReadWidth, type NativeFileRecord } from "./catalogNativeFileLayout";
 import { isKeywordCommentLine } from '../parser/keywordLine';
 import { keywordInputFormat, keywordInputFormatOverride } from '../parser/inputFormat';
-import { formattedReadFields, readRecordField } from '../edit/keywordRecordSerializer';
+import { formattedFields, formattedReadFields, readRecordField } from '../edit/keywordRecordSerializer';
+import { isSafeCardGeometry } from '../edit/cardCellModel';
 import { getCatalogInputFormCatalogV4 } from "./catalogInputFormCatalogV4";
 import { nativeSpellingBinding, nativeFileCatalogKeyword, nativeFileLayoutKind, readNativeFileField, hasNativeSectionFixedReader, hasNativeGenericReader, hasNativeOptionalTailReader, hasNativeEosSpecialReader, nativeGenericBranch, nativeGenericControlValue, NATIVE_FILE_SOURCE } from "./catalogNativeFileLayout";
 import type { CardResolution, KeywordSchema } from '../keywordSchema';
@@ -208,6 +209,19 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
             nativeHelpField: helpField || undefined,
         };
     });
+    // A cell edit uses the same slice to read and replace a value. Reader-only
+    // windows can differ from the output columns, especially in LONG and I10.
+    const writeFields = format === 'standard' ? nativeCard.fields :
+        format === 'long' || format === 'i10' ? formattedFields(nativeCard.fields, context.currentText, format) : [];
+    const fixedCellLayout = format === input && !textCard && isSafeCardGeometry(card) &&
+        writeFields.length === card.length && card.every((field, i) => {
+            const write = writeFields[i];
+            const controllerWidth = rule.recordSelection?.controllerCardIndex === record.cardIndex &&
+                rule.recordSelection.controllerFieldIndex === i ? rule.recordSelection.controllerReadWidth :
+                nativeControllerReadWidth(kind, record.cardIndex, i);
+            return field.p === write.position && field.w === write.width &&
+                (controllerWidth === undefined || field.w === controllerWidth);
+        });
     const solidDynamic = kind === 'solid' && selection?.current?.some(r => r.instanceStart === record.instanceStart && r.cardIndex === rule.cards.length - 2);
     const generic = nativeGenericBranch(kind);
     const controls = kind?.startsWith('element-shell') ? [[0, 1, 6, 'N5']] : kind === 'ordinal-ambient' ? [[0, 1, 2, 'AMBTYP']] : kind === 'ordinal-d3spcm' ? [[0, 1, 0, 'BINARY']] :
@@ -259,7 +273,7 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
         card, cardIndex: kind === 'mesh-node' || kind === 'mesh-part' ? record.cardIndex : ordinal, keywordName: keyword, activeOptions,
         observedDataLineOrdinal: context.dataLineOrdinal, resolutionSource: 'native-file-reader',
         nativeCardIndex: record.cardIndex, nativeInstanceStart: directNode ? undefined : record.instanceStart,
-        nativeConditions: conditions, inputFormat: format,
+        nativeConditions: conditions, inputFormat: format, fixedCellLayout,
         ...(textCard ? { isTextCard: true, isLeadingOptionCard: true } : {}),
     } };
 }

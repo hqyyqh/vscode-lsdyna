@@ -1,11 +1,12 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 require("../../support/register-out");
 const assert=require('node:assert/strict'),fs=require('node:fs'),zlib=require('node:zlib');
 const {fakeDoc}=require("../../support/helpers");
 const assertReadonlyReader=require('../../support/keyword-manager/readonly-reader.cjs');
 const fixtures=JSON.parse(zlib.gunzipSync(fs.readFileSync(require.resolve("../../fixtures/public-behavior/mixed-reader-safety.json.gz"))));
 const schema=require("../../../out/core/keywordSchema");
-const {buildKeywordOptionViewModel,buildKeywordOptionsViewState,getCardFieldsForLine,LsdynaFieldCompletionProvider}=require("../../../out/extension")._internals;
+const {buildKeywordOptionViewModel,buildKeywordOptionsViewState,LsdynaFieldCompletionProvider}=require("../../../out/extension")._internals;
 const archive={plan:{tasks:fixtures.ordinal}};
 describe('ordinal suffix manager and invalidation boundaries',function(){this.timeout(30000);
 it('uses actual source branches in manager and retains operation restrictions for every input format', async () => {
@@ -17,7 +18,7 @@ it('uses actual source branches in manager and retains operation restrictions fo
                 assert.equal(result.status, 'resolved', task.id + ':' + line);
                 assert.equal(result.cardInfo.nativeCardIndex, expected.cardIndex);
                 assert.deepEqual(result.cardInfo.card.map(f => f.nativeIdentity.fieldRecordId), expected.fields.map(f => f.address));
-                assert.equal(getCardFieldsForLine(document, line), null);
+                assertNativeCellLayout(document, line);
             }
             if (task.controls.length !== 1 || task.expectedRecords.length !== 2) continue;
             const view = buildKeywordOptionViewModel({ document, selection: { active: { line: 1, character: 0 } } }, 1, {});

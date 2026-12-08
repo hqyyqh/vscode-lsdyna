@@ -24,7 +24,8 @@ describe('mixed-case schema identities through providers', function () {
                 const items = await completionProvider.provideCompletionItems(doc, new vscode.Position(line, 0),
                     { isCancellationRequested: false }, { triggerKind: 0 });
                 assert.deepEqual(items, [], 'Display recovery must not open insertion permissions: ' + spelling);
-                assert.equal(getCardFieldsForLine(doc, line), null, 'Formatting/edit geometry remains unverified');
+                const [first] = getCardFieldsForLine(doc, line);
+                assert.deepEqual([first.p, first.w], [0, 10], spelling);
                 if (title) {
                     const heading = await hoverProvider.provideHover(doc, new vscode.Position(1, 1));
                     assert.match(heading.contents[0].value, /\*\*TITLE\*\*/);

@@ -1,4 +1,5 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 const assert = require('node:assert/strict');
 const assertReadonlyReader = require('../../support/keyword-manager/readonly-reader.cjs');
 const fs = require('node:fs'), zlib = require('node:zlib');
@@ -6,7 +7,7 @@ const cases = JSON.parse(zlib.gunzipSync(fs.readFileSync('test/fixtures/public-b
 const samples = JSON.parse(zlib.gunzipSync(fs.readFileSync('test/fixtures/public-behavior/suffixSample-reader-cases.json.gz')));
 const { fakeDoc } = require("../../support/helpers");
 const { nativeKeywordTemplate } = require("../../../out/core/completion/nativeKeywordTemplate");
-const { getCardFieldsForLine, buildKeywordOptionViewModel, buildKeywordOptionsViewState } = require("../../../out/extension")._internals;
+const { buildKeywordOptionViewModel, buildKeywordOptionsViewState } = require("../../../out/extension")._internals;
 const bindings = require("../../../keywords/runtime/native-readers/lspp-suffix-fixed-readers.json").bindings;
 function sample(keyword) {
     const matches = Object.values(samples).flat().filter(task => task.keyword === keyword && task.format === 'standard' &&
@@ -56,7 +57,7 @@ describe('observed suffix display operation boundaries', function () {
             const task = sample(keyword), document = fakeDoc(task.lines.concat('*END').join('\n'));
             assert.equal(nativeKeywordTemplate(keyword).reason, 'native-edit-binding-unverified', keyword);
             for (let line = 1; line < task.lines.length; line++)
-                assert.equal(getCardFieldsForLine(document, line), null, keyword);
+                assertNativeCellLayout(document, line);
         }
     });
     it('protects both prefix mechanisms when the filesystem is read-only', () => {

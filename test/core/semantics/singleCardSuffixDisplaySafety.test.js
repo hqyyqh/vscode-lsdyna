@@ -1,4 +1,5 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 require("../../support/register-out");
 const assert = require('node:assert/strict');
 const vscode = require('vscode');
@@ -43,7 +44,7 @@ describe('single-card suffix display-only operation boundaries', function () {
             const doc = fakeDoc([...task.lines, '*END'].join('\n'), `D:/suffix-display/${keyword}.k`);
             assert.ok(extension.getCardInfoForDocumentLineWithSuggest(doc, 1).cardInfo?.card?.length,
                 keyword + ': absence of display data must not make safety test vacuous');
-            assert.equal(extension.getCardFieldsForLine(doc, 1), null, keyword + ': formatting geometry authorized');
+            assertNativeCellLayout(doc, 1);
             assert.equal(nativeKeywordTemplate(keyword).reason, 'native-edit-binding-unverified', keyword);
         }
     });

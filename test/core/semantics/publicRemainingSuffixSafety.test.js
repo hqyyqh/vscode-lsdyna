@@ -1,4 +1,5 @@
 'use strict';
+const assertNativeCellLayout = require('../../support/native-cell-layout.cjs');
 require("../../support/register-out");
 const assert=require('node:assert/strict'),fs=require('node:fs'),zlib=require('node:zlib');
 const {fakeDoc}=require("../../support/helpers");
@@ -6,7 +7,6 @@ const fixtures=JSON.parse(zlib.gunzipSync(fs.readFileSync(require.resolve("../..
 const runtime=require("../../../keywords/runtime/native-readers/lspp-spelling-file-readers.json");
 const {resolveCardForDocumentLine,loadKeywordSchema}=require("../../../out/core/keywordSchema");
 const {nativeKeywordTemplate}=require("../../../out/core/completion/nativeKeywordTemplate");
-const {getCardFieldsForLine}=require("../../../out/extension")._internals;
 const schema=loadKeywordSchema(),archive={plan:{source:{scope:fixtures.remaining.scope},tasks:fixtures.remaining.rejectedTasks.map(t=>({...t,prefix:'none'}))}};
 const originalBindings=()=>Object.entries(runtime.bindings).filter(([keyword])=>fixtures.remaining.scope.includes(keyword));
 const sample=binding=>fixtures.remaining.samples[Object.entries(runtime.bindings).find(([,value])=>value===binding)[0]];
@@ -53,13 +53,13 @@ it('retains native-rejected spellings without static field help', async () => {
             assert.equal(nativeKeywordTemplate(keyword).reason, 'native-edit-binding-unverified', keyword);
         }
     });
-it('keeps every new spelling outside field editing and insertion authorization', () => {
+it('checks existing field edits and template insertion separately for each spelling', () => {
         for (const [keyword, binding] of originalBindings()) {
             const task = sample(binding);
             const document = fakeDoc(task.lines.concat('*END').join('\n'));
             assert.equal(nativeKeywordTemplate(keyword).reason, 'native-edit-binding-unverified', keyword);
             for (let line = 1; line < task.lines.length; line++)
-                assert.equal(getCardFieldsForLine(document, line), null, keyword);
+                assertNativeCellLayout(document, line);
         }
     });
 it('uses a distinct prefix and field identity for each repeated title instance', () => {

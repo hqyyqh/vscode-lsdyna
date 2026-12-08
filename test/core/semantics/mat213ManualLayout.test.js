@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { fakeDoc } = require("../../support/helpers");
-const { LsdynaFieldHoverProvider, getCardInfoForDocumentLineWithSuggest: resolve } = require("../../../out/extension")._internals;
+const { LsdynaFieldHoverProvider, getCardFieldsForLine, getCardInfoForDocumentLineWithSuggest: resolve } = require("../../../out/extension")._internals;
 const { nativeFileReadContext } = require("../../../out/core/semantics/nativeFileReadContext");
 const { getCatalogInputFormCatalogV4 } = require("../../../out/core/semantics/catalogInputFormCatalogV4");
 describe('MAT213 pinned native LONG dispatch and write compatibility', () => {
@@ -35,6 +35,7 @@ describe('MAT213 pinned native LONG dispatch and write compatibility', () => {
             for (const [index, card] of expected.entries())
                 assert.equal(resolve(doc, index + 1 + Number(title)).cardInfo.nativeCardIndex, card);
             const line = 8 + Number(title);
+            assert.equal(getCardFieldsForLine(doc, line), null, 'FTYPE dispatch reads only ten of the twenty columns');
             const hover = await provider.provideHover(doc, {line, character:19}, {isCancellationRequested:false});
             assert.ok(hover.contents.some(c => c.value.includes('**FTYPE**')));
             assert.equal(hover.range.start.character,0); assert.equal(hover.range.end.character,20);

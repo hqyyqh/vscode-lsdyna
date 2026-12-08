@@ -152,6 +152,7 @@ export type KeywordCardInfo = {
     nativeCardIndex?: number;
     nativeInstanceStart?: number;
     nativeConditions?: string[];
+    fixedCellLayout?: boolean;
     inputFormat?: RecordFormat;
     cardCommentNotice?: CardCommentNotice;
     prefixLayoutStatus?: VerifiedPrefixLayout['status'];
@@ -1777,6 +1778,7 @@ function findTextCard(entry: KeywordEntry, rendered: KeywordCard[]): { card: Key
 
 export type GetCardInfoOptions = FieldContextOptions & {
     keywordOverride?: string | null;
+    cellEdit?: boolean;
 };
 
 export type CardResolution = {
@@ -1793,7 +1795,7 @@ export function resolveCardFromContext(
     context: FieldContext,
     schema: KeywordSchema,
     keywordOverride?: string | null,
-    geometryOnly = false,
+    geometryOnly: boolean | 'cell-edit' = false,
 ): CardResolution {
     const fail = (status: CardResolution['status'], reason: string): CardResolution => ({ status, reason });
     const keyword = keywordOverride || keywordLineName(context.keywordText);
@@ -1804,12 +1806,20 @@ export function resolveCardFromContext(
     const rejected = require("./semantics/catalogNativeFileLayout").nativeSpellingGap(keyword)?.nativeRejected;
     const sameGeometry = thermal?.cardInfo && native?.cardInfo && thermal.cardInfo.card.length === native.cardInfo.card.length &&
         thermal.cardInfo.card.every((field, index) => ['p', 'w', 't'].every(key => field[key] === native.cardInfo.card[index][key]));
-    if (!rejected && thermal && (thermal.reason === 'contact-thermal-manual-extension' ||
+    if (thermal && (!native || !rejected && (thermal.reason === 'contact-thermal-manual-extension' ||
         thermal.status !== 'resolved' && /condition-unresolved|parameter-count-unresolved/.test(thermal.reason) ||
-        geometryOnly && sameGeometry)) return geometryOnly && thermal.cardInfo?.inputFormat !== 'standard'
-        ? fail('unsupported', 'non-standard-input-format') : thermal;
+        geometryOnly === true && sameGeometry))) {
+        const format = thermal.cardInfo?.inputFormat;
+        if (!geometryOnly || !thermal.cardInfo || format === 'standard' ||
+            geometryOnly === 'cell-edit' && (format === 'long' || format === 'i10')) return thermal;
+        return fail('unsupported', 'non-standard-input-format');
+    }
     if (native) {
-        if (geometryOnly && nativeFieldDisplayOnly(keyword)) {
+        if (geometryOnly === 'cell-edit') {
+            if (!native.cardInfo || native.cardInfo.fixedCellLayout) return native;
+            if (native.cardInfo.inputFormat !== 'comma') return fail('unsupported', 'native-format-edit-binding-unverified');
+        }
+        if (geometryOnly === true && nativeFieldDisplayOnly(keyword)) {
             return fail('unsupported', 'native-edit-binding-unverified');
         }
         if (geometryOnly && native.cardInfo && native.cardInfo.inputFormat !== 'standard') {
@@ -1824,12 +1834,10 @@ export function resolveCardFromContext(
         }
         return native;
     }
-    if (thermal) return geometryOnly && thermal.cardInfo?.inputFormat !== 'standard'
-        ? fail('unsupported', 'non-standard-input-format') : thermal;
     if (!lookup) return fail('unsupported', 'keyword-schema-unavailable');
     // Restoring a display lookup must not also authorize fixed-column edits
     // for a spelling that previously had no operational schema binding.
-    if (geometryOnly && !schema[normalizeKeywordName(lookup.canonicalName)]) {
+    if (geometryOnly === true && !schema[normalizeKeywordName(lookup.canonicalName)]) {
         return fail('unsupported', 'schema-spelling-edit-binding-unverified');
     }
     if (keywordInputFormat(context.keywordText, context.globalInputFormat) !== 'standard') {
@@ -1892,7 +1900,7 @@ export function resolveCardForDocumentLine(
 ): CardResolution {
     const result = readCardContext(document, lineNum, schema, options);
     if (result.status !== 'resolved') return result;
-    return resolveCardFromContext(result.context, schema, options.keywordOverride);
+    return resolveCardFromContext(result.context, schema, options.keywordOverride, options.cellEdit ? 'cell-edit' : false);
 }
 
 /** Continue bounded native record scans without blocking cancellation or mixing versions. */
