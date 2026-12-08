@@ -2800,7 +2800,7 @@
     {
       "path": "scripts/host/run-large-file-viewer-host.cjs",
       "role": "editable-source",
-      "sha256": "3e39c581090af37e7562e1bc0211d1be38c74cf8717024902cc25a2d9b95bb51",
+      "sha256": "60862a07762f8841b306b55bd1d66e3eae90541917c7abebbcf61e2039b99c18",
       "reason": "installed-product-host-acceptance"
     },
     {

@@ -363,7 +363,7 @@ async function main() {
             while (!recoveryContext && Date.now() < recoveryDeadline) {
                 await attachTargets();
                 for (const candidate of contexts.values()) {
-                    try { if (await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.search-float button[type=submit]:not(:disabled)') && !!document.querySelector('.viewport')?.textContent.includes('230000') && /Recovered unsaved changes|已恢复未保存的修改/.test(document.querySelector('.status').textContent)")) { recoveryContext=candidate;break; } } catch {}
+                    try { if (await evaluate(candidate, "typeof document !== 'undefined' && !!document.querySelector('.open-native:not(:disabled)') && !document.querySelector('.index-progress') && !!document.querySelector('.viewport')?.textContent.includes('230000') && /Recovered unsaved changes|已恢复未保存的修改/.test(document.querySelector('.status').textContent)")) { recoveryContext=candidate;break; } } catch {}
                 }
                 if (!recoveryContext) await delay(100);
             }
