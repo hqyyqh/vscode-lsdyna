@@ -1015,10 +1015,10 @@ describe('persistent official keyword option integration', () => {
 
     });
 
-    it('round-trips protected MPP2 syntax and unified identity without shifting base fields', function () {
-        this.timeout(10000); // Four families, each checking every offered transition across repeated full model builds.
-        for (const keyword of ['CONTACT_AUTOMATIC_SURFACE_TO_SURFACE', 'CONTACT_AUTOMATIC_SINGLE_SURFACE',
-            'CONTACT_AUTOMATIC_NODES_TO_SURFACE', 'CONTACT_SURFACE_TO_SURFACE']) {
+    for (const keyword of ['CONTACT_AUTOMATIC_SURFACE_TO_SURFACE', 'CONTACT_AUTOMATIC_SINGLE_SURFACE',
+        'CONTACT_AUTOMATIC_NODES_TO_SURFACE', 'CONTACT_SURFACE_TO_SURFACE']) {
+        it(`round-trips protected MPP2 syntax and unified identity without shifting base fields for ${keyword}`, function () {
+            this.timeout(10000);
             const cards = fieldData[keyword].c;
             const source = fakeDocument(['*' + keyword,
                 ...cards.map((card, index) => fixedCard(card, index === 0 ? { [card[0].n]: 11, [card[1].n]: 22 } : {})), '*END']);
@@ -1077,8 +1077,8 @@ describe('persistent official keyword option integration', () => {
             const reenabled = build(titleSource, { [identity.controlId]: 'TITLE' });
             assert.equal(reenabled.targetKeyword, titled.currentKeyword);
             assert.equal(reenabled.plan.replacementRecords.length, 6);
-        }
-    });
+        });
+    }
 
     it('opens CONTACT_AUTOMATIC_SINGLE_SURFACE_ID from the EXE catalog', () => {
         const cards = fieldData.CONTACT_AUTOMATIC_SINGLE_SURFACE.c;

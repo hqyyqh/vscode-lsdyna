@@ -4714,7 +4714,7 @@
     {
       "path": "test/client/keyword-options/keywordOptionTreeIntegration.test.js",
       "role": "editable-source",
-      "sha256": "dc1ebf850a1dd83e95a1e5bab88380e38d5531975f99082d409a6814c1ac9f42",
+      "sha256": "48be4169aa6154da4b234aa9067d0789c22c79139aa0dd8b5ee1080500d73d4a",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
