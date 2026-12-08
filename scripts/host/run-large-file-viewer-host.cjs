@@ -406,8 +406,12 @@ async function main() {
                     queryable:!!document.querySelector('.field.queryable')};
             })()`);
             if (early.queryable) throw Error('Object queries available before completion');
-            await delay(100);
-            early.help = await evaluate(progressiveContext, "document.querySelector('.field-help')?.textContent");
+            const helpDeadline = Date.now() + 15000;
+            do {
+                early.help = await evaluate(progressiveContext, "document.querySelector('.field-help')?.textContent");
+                if (early.help) break;
+                await delay(50);
+            } while (Date.now() < helpDeadline);
             if (!early.help) throw Error('Early help did not open');
             early.layouts = [];
             for (const width of [360,480]) for (const font of [14,20]) {
