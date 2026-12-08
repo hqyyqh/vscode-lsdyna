@@ -7240,7 +7240,7 @@
     {
       "path": "test/scripts/build/generateFieldHelpRuntime.test.js",
       "role": "editable-source",
-      "sha256": "bb278ca1cf9b6361cc1c96c318465dd1cf5f295f0a6c9db7f1d0050ec4e44a68",
+      "sha256": "fc001ffc9e236245ed66b350bd4aeb6d268e172fd627f61511ccf3258a8272c0",
       "reason": "public-build-or-package-regression"
     },
     {

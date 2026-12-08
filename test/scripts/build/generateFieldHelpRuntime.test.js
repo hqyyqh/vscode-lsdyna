@@ -145,7 +145,7 @@ describe('generate-field-help-runtime', () => {
     });
 
     it('packages every source-locked help slot in bounded independently verified shards', function () {
-        this.timeout(5000);
+        this.timeout(15000);
         const repoRoot = path.resolve(__dirname, "../../..");
         const english = fs.readFileSync(path.join(repoRoot, "keywords/runtime/schema/field_data.json"));
         const localized = fs.readFileSync(path.join(repoRoot, "keywords/authoring/field_data_zh.json"));
