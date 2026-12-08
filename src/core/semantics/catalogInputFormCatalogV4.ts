@@ -211,7 +211,7 @@ export class CatalogInputFormCatalogV4 {
         if (this.manifestError) throw this.manifestError;
         if (this.manifest) return this.manifest;
         try {
-            const manifestPath = this.rootDir === path.resolve(defaultRuntimeRoot())
+            const manifestPath = !buildingKeywordData() && this.rootDir === path.resolve(defaultRuntimeRoot())
                 ? path.join(__dirname, '..', '..', 'runtime', 'lspp-input-form', 'manifest.json')
                 : path.join(this.rootDir, 'manifest.json');
             const value = JSON.parse((prepared || this.readFile(manifestPath)).toString('utf8'));
@@ -288,7 +288,7 @@ export class CatalogInputFormCatalogV4 {
     async prepareKeyword(keyword: string): Promise<void> {
         if (!this.manifest) {
             if (!this.manifestPreparation) {
-                const file = this.rootDir === path.resolve(defaultRuntimeRoot())
+                const file = !buildingKeywordData() && this.rootDir === path.resolve(defaultRuntimeRoot())
                     ? path.join(__dirname, '..', '..', 'runtime', 'lspp-input-form', 'manifest.json')
                     : path.join(this.rootDir, 'manifest.json');
                 this.manifestPreparation = this.readFileAsync(file).then(bytes => this.loadManifest(bytes))

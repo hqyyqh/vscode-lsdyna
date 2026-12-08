@@ -778,7 +778,7 @@
     {
       "path": "keywords/provenance/current-data.json",
       "role": "generated-artifact",
-      "sha256": "55e3fd23d72c7fbc775d620b2d392a164f83517accc6a1a7dedc64b877993ed8",
+      "sha256": "f2c54d40d200816aa8531be855049c9efd94f259069b15c29746474ec70abebb",
       "reason": "final-data-or-product-language-check"
     },
     {
@@ -3916,7 +3916,7 @@
     {
       "path": "src/core/semantics/catalogInputFormCatalogV4.ts",
       "role": "editable-source",
-      "sha256": "c2db5ca24878a6a0a2452aee27f217d4f1885a1e0ec186ba0f81797821bf07e6",
+      "sha256": "e469f2515fda882fd7672f71b1a612d88e9e13851eecc29fea9979e7e331f771",
       "reason": "editable-product-source-or-resource"
     },
     {
