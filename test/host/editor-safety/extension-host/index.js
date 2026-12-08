@@ -2259,7 +2259,13 @@ async function assertAdjacentFieldMergeIsChosenAndUndoable() {
     await vscode.commands.executeCommand('undo');
     assert.equal(unverified.document.getText(), untouched);
     assert.equal(unverified.document.isDirty, false);
-    const { document, editor } = await openFixture('merge-fields.key');
+    for (const fixture of ['merge-fields.key', 'merge-fields-title.key']) {
+        await assertKnownFieldMerge(fixture);
+    }
+}
+
+async function assertKnownFieldMerge(fixture) {
+    const { document, editor } = await openFixture(fixture);
     const original = document.getText();
     const sourceLine = document.lineAt(5).text;
     assert.strictEqual(sourceLine.slice(60, 70).trim(), '95200');

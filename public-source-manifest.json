@@ -2746,7 +2746,7 @@
     {
       "path": "scripts/host/run-editor-safety-extension-host.cjs",
       "role": "editable-source",
-      "sha256": "b7d9d8ddb471e14250d8994dc7fe71ce4229a81ed0a04024bc03e4a90bf8ef63",
+      "sha256": "05942aec4013c3e3d8e79e73e6014271006143301770f1fc8e3623a7ca5bb9e2",
       "reason": "installed-product-host-acceptance"
     },
     {
@@ -6934,7 +6934,7 @@
     {
       "path": "test/host/editor-safety/extension-host/index.js",
       "role": "editable-source",
-      "sha256": "3184c44775ebf9aff29489d2ba9d41e0cbb770bcc22f85fab7020ef2fbaa1295",
+      "sha256": "fb4a4fa26605598c0c6fee0c0eee8497e72e223f2143e7435d8817cbbf996b13",
       "reason": "product-behavior-safety-or-host-test"
     },
     {

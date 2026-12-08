@@ -102,9 +102,11 @@ function createFixtureWorkspace(root) {
         ].join('\r\n'),
         'utf8',
     );
+    const titledSet = fs.readFileSync(path.join(root, 'merge-fields.key'), 'utf8')
+        .replace('*SET_PART_ADD', '*SET_PART_LIST_TITLE').replace('$ SET_Dummy', 'SET_Dummy');
+    fs.writeFileSync(path.join(root, 'merge-fields-title.key'), titledSet);
     fs.writeFileSync(path.join(root, 'merge-fields-unverified.key'),
-        fs.readFileSync(path.join(root, 'merge-fields.key'), 'utf8')
-            .replace('*SET_PART_ADD', '*SET_PART_LIST_TITLE').replace('$ SET_Dummy', 'SET_Dummy'));
+        titledSet.replace('*SET_PART_LIST_TITLE', '*TEST_UNKNOWN_FIELD_LAYOUT'));
     fs.writeFileSync(
         path.join(root, 'empty-field-input.key'),
         [
