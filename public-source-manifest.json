@@ -424,7 +424,7 @@
     {
       "path": ".github/workflows/fast-ci.yml",
       "role": "editable-source",
-      "sha256": "773bc633772c7c28a7e1dea5503d394d674ad5928cef13cf7fb3105eaff495c2",
+      "sha256": "1e360eb40a9cd9444b970778e11fecd4eacd889839c8a7633bd3cff1ba7e2480",
       "reason": "public-contribution-workflow"
     },
     {
@@ -7384,7 +7384,7 @@
     {
       "path": "test/scripts/release/publicWorkflow.test.js",
       "role": "editable-source",
-      "sha256": "8ab0ebb16ed22a39aeba96ec0b4378d706e405d3e8ad54419ab911170811738e",
+      "sha256": "2343b68a64524035d023dcfe9067a4a03bd0c128db317f366b1d5496db5c533e",
       "reason": "public-build-or-package-regression"
     },
     {

@@ -83,7 +83,7 @@ describe('platform release workflow dependency closure', () => {
         assert.deepEqual(full.on.pull_request.branches, ['master']);
         assert.ok('workflow_dispatch' in full.on && 'workflow_call' in full.on);
         assert.equal(quick.jobs.build.needs, undefined);
-        for (const job of Object.values(quick.jobs)) assert.equal(job['timeout-minutes'], 10);
+        for (const job of Object.values(quick.jobs)) assert.equal(job['timeout-minutes'], 15);
         assert.equal(quick.jobs.build.strategy, undefined);
         assert.equal(quick.jobs.build['runs-on'], 'ubuntu-22.04');
         assert.deepEqual(Object.keys(quick.jobs), ['build']);
