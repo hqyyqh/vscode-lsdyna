@@ -17,7 +17,7 @@ describe('DynaSense status bar dashboard', () => {
             fieldChoice:{text:'FLAG: 3 choices',tooltip:'Choose a verified value',command:{title:'Choose field value'}},
             columnGuides:{enabled:true,label:'Toggle column guides',state:'On'}};
         const items=buildDashboardItems(context);
-        assert.equal(items[0].id,'showDiagnostics');
+        assert.equal(items.find(item => item.id).id,'showDiagnostics');
         assert.equal(items.find(item=>item.id==='pickFieldValue').description,'FLAG: 3 choices');
         assert.equal(items.find(item=>item.id==='toggleColumnGuides').description,'On');
         assert.ok(formatDashboardTooltip(context).includes('Choose a verified value'));
@@ -75,15 +75,17 @@ describe('DynaSense status bar dashboard', () => {
             }), 'LS-DYNA: *PART · 3/8');
         });
 
-        it('prioritizes errors over warnings over keyword over setup', () => {
+        it('keeps keyword/field HUD visible alongside compact error/warning badges', () => {
             assert.strictEqual(formatDashboardText({
                 level: 'detail',
                 keyword: '*PART',
+                fieldIndex: 3,
+                fieldCount: 8,
                 manualReady: true,
                 errorCount: 2,
                 warningCount: 5,
                 healthIssueCount: 9,
-            }), 'LS-DYNA · $(error) 2');
+            }), 'LS-DYNA: *PART · 3/8 · $(error) 2');
 
             assert.strictEqual(formatDashboardText({
                 level: 'simple',
@@ -91,7 +93,14 @@ describe('DynaSense status bar dashboard', () => {
                 errorCount: 0,
                 warningCount: 2,
                 healthIssueCount: 9,
-            }), 'LS-DYNA · $(warning) 2');
+            }), 'LS-DYNA: *PART · $(warning) 2');
+
+            assert.strictEqual(formatDashboardText({
+                level: 'simple',
+                keyword: '',
+                errorCount: 2,
+                warningCount: 0,
+            }), 'LS-DYNA · $(error) 2');
 
             assert.strictEqual(formatDashboardText({
                 level: 'simple',
@@ -177,7 +186,6 @@ describe('DynaSense status bar dashboard', () => {
             assert.ok(ambiguous.includes('No main deck has been selected for analysis'));
         });
     });
-
     describe('buildDashboardItems', () => {
         it('puts problems and manuals CTA first when broken, health before log', () => {
             const items = buildDashboardItems({
@@ -192,24 +200,19 @@ describe('DynaSense status bar dashboard', () => {
                 },
             });
 
-            assert.deepStrictEqual(items.map(item => item.id), [
-                'showDiagnostics',
-                'configureManuals',
-                'scanIncludes',
-                'scanKeywordIndex',
-                'toggleTabNavigation',
-                'toggleFieldHover',
-                'manageCustomValidKeywords',
-                'showHealth',
-                'showOutput',
+            assert.deepStrictEqual(items.filter(item => item.kind === -1).map(item => item.label),
+                ['Checks and Setup', 'Model and Indexes', 'Editing', 'Other']);
+            assert.deepStrictEqual(items.filter(item => item.id).map(item => item.id), [
+                'showDiagnostics', 'showHealth', 'configureManuals', 'scanIncludes', 'scanKeywordIndex',
+                'toggleTabNavigation', 'toggleFieldHover', 'manageCustomValidKeywords', 'showOutput',
             ]);
-            assert.ok(items.every(item => item.label && item.description && item.detail));
+            assert.ok(items.every(item => item.label && !item.detail));
             assert.ok(items.find(item => item.id === 'showHealth').description.includes('2'));
             assert.equal(items.find(item => item.id === 'toggleTabNavigation').label, '$(keyboard) 字段跳转');
             assert.ok(items.find(item => item.id === 'showDiagnostics').description.toLowerCase().includes('error'));
         });
 
-        it('keeps include before keyword index; sinks health; diagnostics stay discoverable', () => {
+        it('keeps groups in the same order for a healthy model', () => {
             const items = buildDashboardItems({
                 tabNavigationEnabled: false,
                 fieldHoverMenuState: 'off',
@@ -219,16 +222,11 @@ describe('DynaSense status bar dashboard', () => {
                 manualReady: true,
             });
 
-            assert.deepStrictEqual(items.map(item => item.id), [
-                'scanIncludes',
-                'scanKeywordIndex',
-                'toggleTabNavigation',
-                'toggleFieldHover',
-                'manageCustomValidKeywords',
-                'configureManuals',
-                'showDiagnostics',
-                'showHealth',
-                'showOutput',
+            assert.deepStrictEqual(items.filter(item => item.kind === -1).map(item => item.label),
+                ['Checks and Setup', 'Model and Indexes', 'Editing', 'Other']);
+            assert.deepStrictEqual(items.filter(item => item.id).map(item => item.id), [
+                'showDiagnostics', 'showHealth', 'configureManuals', 'scanIncludes', 'scanKeywordIndex',
+                'toggleTabNavigation', 'toggleFieldHover', 'manageCustomValidKeywords', 'showOutput',
             ]);
             assert.ok(items.find(item => item.id === 'showHealth').description.includes('OK'));
             assert.ok(items.find(item => item.id === 'showDiagnostics').description.includes('No problems'));
@@ -397,4 +395,40 @@ describe('DynaSense status bar dashboard', () => {
             assert.deepStrictEqual(executed, ['selectMainDeckContext']);
         });
     });
+});
+
+describe('Dashboard diagnostic and health results', () => {
+    it('shows severity and position once and preserves the diagnostic for navigation', () => {
+        const ui = require('../../out/client/runtime/presentation/statusDashboard');
+        const diagnostic = { range: { start: { line: 12, character: 3 } }, severity: 1, message: 'Missing PID' };
+        const rows = ui.buildStatusDashboardDiagnosticItems(null, [diagnostic, { ...diagnostic, message: 'x'.repeat(90) }], {});
+        assert.equal(rows[2].label.match(/13:4/g).length, 1);
+        assert.ok(rows[2].label.includes('Missing PID'));
+        assert.equal(rows[2].detail, undefined);
+        assert.equal(rows[2].diagnostic, diagnostic);
+        assert.equal(rows[3].detail, 'x'.repeat(90));
+    });
+
+    it('prioritizes setup issues without mutating the health report or losing paths', () => {
+        const ui = require('../../out/client/runtime/presentation/statusDashboard');
+        const items = [
+            { id: 'manualsDir', state: 'ready', labelKey: 'health_manualsDir_label', metadata: { resolvedDir: '/a/manuals' } },
+            { id: 'manualIndex', state: 'warning', labelKey: 'health_manualIndex_label', actionId: 'configureManuals' },
+        ];
+        const rows = ui.buildHealthQuickPickItems({ items });
+        assert.equal(rows[0].actionId, 'configureManuals');
+        assert.ok(rows[0].detail);
+        assert.equal(rows[1].detail, undefined);
+        assert.equal(rows[1].filePath, '/a/manuals');
+        assert.equal(rows[1].healthItem, items[0]);
+    });
+});
+
+it('keeps both ends of long keywords and the complete keyword in the status tooltip', () => {
+    const { formatDashboardText, formatDashboardTooltip } = require('../../src/client/statusBar/dashboard');
+    const context = { level: 'detail', keyword: '*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE',
+        fieldIndex: 2, fieldCount: 8, scanRootName: 'vehicle-main.k' };
+    assert.match(formatDashboardText(context), /^LS-DYNA: \*CONTACT.*….*TO_SURFACE · 2\/8$/);
+    assert.ok(formatDashboardTooltip(context).includes(context.keyword));
+    assert.ok(formatDashboardTooltip(context).includes(context.scanRootName));
 });

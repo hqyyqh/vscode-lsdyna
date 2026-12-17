@@ -384,19 +384,19 @@ describe('registryReferenceScanner', () => {
         const Module = require('node:module');
         const originalDescriptor = require('../../../out/core/references/referenceRuleCatalog')
             .getReferenceRuleCatalog().metadata('lsppBlockedReferences');
-        const scannerFile = require.resolve('../../../out/core/references/registryReferenceScanner');
-        const source = fs.readFileSync(scannerFile, 'utf8');
+        const lookupFile = require.resolve('../../../out/core/references/nativeFieldReferenceInfo');
+        const source = fs.readFileSync(lookupFile, 'utf8');
         for (const descriptor of [undefined, {}, { file: originalDescriptor.file },
             { ...originalDescriptor, sha256: 'bad' },
             { ...originalDescriptor, file: 7 },
             ...[undefined, 0, -1, '1', 1.5].map(compressedBytes =>
                 ({ ...originalDescriptor, compressedBytes }))]) {
-            const scanner = new Module(scannerFile, module);
-            scanner.filename = scannerFile;
-            scanner.paths = Module._nodeModulePaths(path.dirname(scannerFile));
-            const originalRequire = scanner.require.bind(scanner);
+            const lookup = new Module(lookupFile, module);
+            lookup.filename = lookupFile;
+            lookup.paths = Module._nodeModulePaths(path.dirname(lookupFile));
+            const originalRequire = lookup.require.bind(lookup);
             let intercepted = 0;
-            scanner.require = request => {
+            lookup.require = request => {
                 if (request === './referenceRuleCatalog') {
                     return { getReferenceRuleCatalog: () => ({ metadata: name => {
                         assert.equal(name, 'lsppBlockedReferences');
@@ -406,7 +406,7 @@ describe('registryReferenceScanner', () => {
                 }
                 return originalRequire(request);
             };
-            assert.throws(() => scanner._compile(source, scannerFile), /reference blocker runtime integrity mismatch/);
+            assert.throws(() => lookup._compile(source, lookupFile), /reference blocker runtime integrity mismatch/);
             assert.equal(intercepted, 1, 'The descriptor fault must reach the actual staged runtime input');
         }
     });

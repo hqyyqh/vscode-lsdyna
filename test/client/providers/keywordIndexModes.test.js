@@ -59,6 +59,36 @@ async function waitFor(predicate, timeoutMs = 2000) {
     }
 }
 
+describe('compact keyword locations', () => {
+    it('keeps only local line numbers and distinguishes include targets in source order', async () => {
+        const provider = new LsdynaKeywordIndexProvider({ shouldSkipAutomaticDocumentScan: () => false });
+        provider.setLayout('order');
+        const doc = fakeDoc('*INCLUDE\nBody/Front/Left/Rail.k\n*INCLUDE\nBody/Rear/Left/Rail.k', path.resolve('Main.k'));
+        doc.languageId = 'lsdyna';
+        await provider.refreshFromDocument(doc);
+        assert.deepEqual(provider.roots.map(item => item.label), ['*INCLUDE — Rail.k', '*INCLUDE — Rail.k']);
+        assert.deepEqual(provider.roots.map(item => item.description), ['L1 · Front/Left', 'L3 · Rear/Left']);
+        assert(provider.roots[0].tooltip.value.includes('Body/Front/Left/Rail.k'));
+    });
+
+    it('keeps the source, line, navigation and disambiguation across layouts', () => {
+        const { makeOccurrence } = require('../../../src/client/providers/keywordOccurrences');
+        const provider = new LsdynaKeywordIndexProvider();
+        const files = ['Front', 'Rear'].map(side => path.resolve('Body', side, 'Left', 'Rail.k'));
+        provider.setLayout('alphabetical');
+        provider._setOccurrences(files.map((file, index) => makeOccurrence({
+            keyword: '*PART', startLine: 8, displayIdentity: { title: 'Panel' },
+        }, file, index, 0)), process.cwd(), true);
+        const items = provider.getChildren(provider.roots[0]);
+        assert.deepEqual(items.map(item => item.description), ['Rail.k:9 · Front/Left', 'Rail.k:9 · Rear/Left']);
+        assert.deepEqual(items[1].command.arguments, [files[1], 8]);
+        provider.setLayout('order');
+        assert.match(provider.roots[0].description, /^Front\/Left · /);
+        assert.equal(provider.roots[0].tooltip, files[0]);
+        assert.equal(provider.getChildren(provider.roots[0])[0].description, 'L9');
+    });
+});
+
 describe('keyword index layouts and cursor following', () => {
     let savedEditor;
     beforeEach(() => { savedEditor = vscodeMock.window.activeTextEditor; });
@@ -704,7 +734,7 @@ describe('keyword sidebar on-demand work', () => {
                 vscodeMock.workspace.getConfiguration = () => ({ get: (key, fallback) => key === 'language' ? language : fallback });
                 i18n.updateLanguage(); provider.refresh();
                 assert(view.message.includes(i18n.get('keywordIndexScopeCurrentFile')));
-                assert.equal(provider.roots[0].description, language === 'en' ? 'Keywords: 1 · Blocks: 1' : '1 个关键字 · 1 个块');
+                assert.equal(provider.roots[0].description, language === 'en' ? 'Types 1 · Blocks 1' : '1 种 · 1 块');
                 for (const count of [0, 1, 2]) assert.equal(i18n.get('keywordIndexCategorySummary', count, count),
                     language === 'en' ? `Keywords: ${count} · Blocks: ${count}` : `${count} 个关键字 · ${count} 个块`);
             }

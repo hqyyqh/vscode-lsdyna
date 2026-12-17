@@ -12,8 +12,8 @@ const expand = text => text.replace(/\$\{\d+:((?:\\.|[^\\}])*)\}/g,
     (_, value) => value.replace(/\\([\\$}])/g, '$1')).replace(/\$0/g, '');
 
 describe('shared native keyword templates', () => {
+    const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
     it('ships blank missing values while preserving genuine text defaults and title widths', () => {
-        const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
         const rows = key => input[key].body.map(expand).filter(line => !line.startsWith('*') && !line.startsWith('$'));
         assert.equal(rows('*MAT_ELASTIC')[0], ' '.repeat(80));
         assert.equal(rows('*MAT_ELASTIC')[1].slice(0, 10).trim(), 'P');
@@ -43,7 +43,6 @@ describe('shared native keyword templates', () => {
         }
     });
     it('excludes native-rejected descriptor aliases while retaining their accepted spellings', () => {
-        const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
         for (const [rejected, accepted] of [['CONTROL_CHECK', 'CONTROL_CHECK_SHELL'],
             ['ICFD_DATABASE_VOL', 'ICFD_DATABASE_VOLUME'], ['EM_EP_EKG', 'EM_EP_ECG']]) {
             assert.equal(nativeKeywordTemplate(rejected).status, 'rejected-spelling');
@@ -96,7 +95,6 @@ describe('shared native keyword templates', () => {
 
     it('audits every built-in template, retains unknown rules and regenerates deterministically', function () {
         this.timeout(600000); // Two full generations plus every record; this is a correctness replay, not a latency gate.
-        const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
         const first = generate(input), second = generate(first.snippets);
         assert.deepEqual(first.snippets, second.snippets);
         assert.equal(first.report.entries.length, Object.keys(input).length);
@@ -122,13 +120,15 @@ describe('shared native keyword templates', () => {
     });
 
     it('uses the same built-in body in keyword completion, including textual placeholders', () => {
-        const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
         const byPrefix = new Map(Object.values(input).map(snippet => [snippet.prefix[0], snippet]));
         const doc = fakeDoc('*');
         const items = new LsdynaKeywordCompletionProvider().provideCompletionItems(doc, { line: 0, character: 1 });
         assert.ok(items.length > 100);
         for (const item of items) {
-            const body = byPrefix.get(item.label).body.join('\n').replace(/\n\$0$/, '$0').replace(/^\*/, '');
+            const snippet = byPrefix.get(item.label);
+            assert.equal(item.detail, undefined);
+            if (snippet.description) assert.equal(item.documentation.value, snippet.description);
+            const body = snippet.body.join('\n').replace(/\n\$0$/, '$0').replace(/^\*/, '');
             assert.equal(item.insertText.value, body, item.label);
         }
     });

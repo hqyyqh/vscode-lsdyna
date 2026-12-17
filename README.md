@@ -151,7 +151,7 @@ To clean up old settings, open **Preferences: Open User Settings (JSON)** and ch
 | `lsdyna.additionalExtensions` | `[".k",".key",".dyna"]` | Additional filename extensions to treat as LS-DYNA files. |
 | `lsdyna.ignoreFormattingKeywords` | `[]` | Keywords or prefixes to exclude from the explicit LS-DYNA formatting command, smart Tab alignment, and field-comment completion. |
 | `lsdyna.customValidKeywords` | `["*END","*TITLE","*CASE_BEGIN","*CASE_END"]` | Additional valid keywords that should not be reported as unknown. Include the leading asterisk (for example, '`*END`'). Add a trailing wildcard (for example, '`*MAT_*`') to match every keyword with that prefix. Entries can also be added from a hover or Quick Fix. |
-| `lsdyna.unknownKeywordSeverity` | `"error"` | Diagnostic severity for keywords not found in the built-in library or custom valid list. This does not affect keywords beginning with ** or lowercase-keyword warnings. |
+| `lsdyna.unknownKeywordSeverity` | `"warning"` | Diagnostic severity for keywords not found in the built-in library or custom valid list. This does not affect keywords beginning with ** or lowercase-keyword warnings. |
 | `lsdyna.warnLowercaseKeyword` | `false` | Warn when a keyword contains lowercase letters (e.g. *node). LS-DYNA is case-insensitive, so this is off by default; enable it if your team keeps keywords uppercase. |
 | `lsdyna.include.pathCaseCheck` | `"crossPlatform"` | How path casing is checked for `*INCLUDE` and `*INCLUDE_PATH`. Windows can open mismatched casing; Linux LS-DYNA usually cannot. |
 | `lsdyna.autoFormat` | `"disabled"` | Experimental: choose when automatic LS-DYNA card formatting runs. Keep this disabled unless you are comfortable with edits when the cursor leaves a line. |

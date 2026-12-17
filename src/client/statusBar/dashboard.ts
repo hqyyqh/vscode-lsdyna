@@ -6,6 +6,7 @@
  */
 
 const vscode = require('vscode');
+const { pickFileLocation } = require('../services/pathQuickPick');
 
 type StatusBarLevel = 'off' | 'simple' | 'detail';
 
@@ -37,10 +38,12 @@ type DashboardContext = {
 };
 
 type DashboardItem = {
-    id: string;
+    id?: string;
+    kind?: number;
     label: string;
-    description: string;
-    detail: string;
+    description?: string;
+    detail?: string;
+    searchText?: string;
 };
 
 type DashboardActions = {
@@ -64,6 +67,10 @@ const BRAND = 'LS-DYNA';
 type DashboardLabels = {
     dashboardTooltip: string;
     placeHolder: string;
+    groupChecks: string;
+    groupModel: string;
+    groupEditing: string;
+    groupOther: string;
     showHealthLabel: string;
     healthReadyDescription: string;
     healthIssuesDescription: string;
@@ -120,6 +127,10 @@ type DashboardLabels = {
 
 const DEFAULT_DASHBOARD_LABELS: DashboardLabels = {
     dashboardTooltip: 'LS-DYNA deck context',
+    groupChecks: 'Checks and Setup',
+    groupModel: 'Model and Indexes',
+    groupEditing: 'Editing',
+    groupOther: 'Other',
     placeHolder: 'LS-DYNA quick actions for the current file',
     showHealthLabel: '$(checklist) Environment and manuals',
     healthReadyDescription: 'OK',
@@ -230,30 +241,27 @@ function formatDashboardText(context: DashboardContext = {}): string {
     const keyword = normalizeKeyword(context.keyword);
     const manualReady = Boolean(context.manualReady);
 
-    // P1: deck errors on active file
-    if (errorCount > 0) {
-        return `${BRAND} · $(error) ${errorCount}`;
-    }
-    // P2: deck warnings
-    if (warningCount > 0) {
-        return `${BRAND} · $(warning) ${warningCount}`;
-    }
+    const diagBadge = errorCount > 0 ? `$(error) ${errorCount}` : warningCount > 0 ? `$(warning) ${warningCount}` : '';
 
-    // P3/P4: keyword (+ detail field / scan short name)
+    // Keep keyword/field HUD visible alongside compact diagnostic badge instead of wiping context on 1 warning.
     if (keyword) {
-        if (level === 'simple') {
-            return `${BRAND}: ${keyword}`;
-        }
-        const parts = [keyword];
+        const compact = keyword.length > 28 ? `${keyword.slice(0, 13)}…${keyword.slice(-10)}` : keyword;
+        if (level === 'simple') return diagBadge ? `${BRAND}: ${compact} · ${diagBadge}` : `${BRAND}: ${compact}`;
+        const parts = [compact];
         if (hasFieldPosition(context)) {
             parts.push(`${context.fieldIndex}/${context.fieldCount}`);
         }
-        const scan = normalizeScanRootName(context.scanRootName);
-        if (scan) {
-            parts.push(scan);
+        if (diagBadge) {
+            parts.push(diagBadge);
+        } else {
+            const scan = normalizeScanRootName(context.scanRootName);
+            if (scan && compact === keyword && parts.join(' · ').length + scan.length <= 32) {
+                parts.push(scan);
+            }
         }
         return `${BRAND}: ${parts.join(' · ')}`;
     }
+    if (diagBadge) return `${BRAND} · ${diagBadge}`;
 
     // Setup fallback only when no deck issues and no keyword (A+B hybrid)
     if (!manualReady) {
@@ -366,13 +374,9 @@ function diagnosticsMenuDescription(
     return labels.diagnosticsNoneDescription;
 }
 
-/**
- * Quick-action menu: problems / manuals CTA first, Include high, env sunk, log last.
- */
 function buildDashboardItems(context: DashboardContext = {}): DashboardItem[] {
     const errorCount = countOrZero(context.errorCount);
     const warningCount = countOrZero(context.warningCount);
-    const problemCount = errorCount + warningCount;
     const healthIssueCount = countOrZero(context.healthIssueCount);
     const tabNavigationEnabled = context.tabNavigationEnabled !== false;
     const manualReady = Boolean(context.manualReady);
@@ -390,13 +394,13 @@ function buildDashboardItems(context: DashboardContext = {}): DashboardItem[] {
         id: 'showDiagnostics',
         label: labels.showDiagnosticsLabel,
         description: diagnosticsMenuDescription(labels, errorCount, warningCount),
-        detail: labels.showDiagnosticsDetail,
+        searchText: labels.showDiagnosticsDetail,
     };
     const manualsItem: DashboardItem = {
         id: 'configureManuals',
         label: labels.configureManualsLabel,
         description: manualReady ? labels.manualReadyDescription : labels.manualSetupDescription,
-        detail: labels.configureManualsDetail,
+        searchText: labels.configureManualsDetail,
     };
     const healthItem: DashboardItem = {
         id: 'showHealth',
@@ -404,43 +408,42 @@ function buildDashboardItems(context: DashboardContext = {}): DashboardItem[] {
         description: healthIssueCount > 0
             ? formatLabelTemplate(labels.healthIssuesDescription, healthIssueCount)
             : labels.healthReadyDescription,
-        detail: labels.showHealthDetail,
+        searchText: labels.showHealthDetail,
     };
     const scanIncludes: DashboardItem = {
         id: 'scanIncludes',
         label: labels.scanIncludesLabel,
         description: labels.scanIncludesDescription,
-        detail: labels.scanIncludesDetail,
+        searchText: labels.scanIncludesDetail,
     };
     const scanKeywordIndex: DashboardItem = {
         id: 'scanKeywordIndex',
         label: labels.scanKeywordIndexLabel,
         description: labels.scanKeywordIndexDescription,
-        detail: labels.scanKeywordIndexDetail,
+        searchText: labels.scanKeywordIndexDetail,
     };
     const toggleTab: DashboardItem = {
         id: 'toggleTabNavigation',
         label: labels.toggleTabNavigationLabel,
         description: tabNavigationEnabled ? labels.tabNavigationOnDescription : labels.tabNavigationOffDescription,
-        detail: labels.toggleTabNavigationDetail,
+        searchText: labels.toggleTabNavigationDetail,
     };
     const toggleHover: DashboardItem = {
         id: 'toggleFieldHover',
         label: labels.toggleFieldHoverLabel,
         description: fieldHoverDescription,
-        detail: labels.toggleFieldHoverDetail,
+        searchText: labels.toggleFieldHoverDetail,
     };
     const customKw: DashboardItem = {
         id: 'manageCustomValidKeywords',
         label: labels.manageCustomValidKeywordsLabel,
-        description: labels.manageCustomValidKeywordsDescription,
-        detail: labels.manageCustomValidKeywordsDetail,
+        searchText: [labels.manageCustomValidKeywordsDescription, labels.manageCustomValidKeywordsDetail].join(' '),
     };
     const showOutput: DashboardItem = {
         id: 'showOutput',
         label: labels.showOutputLabel,
         description: labels.showOutputDescription,
-        detail: labels.showOutputDetail,
+        searchText: labels.showOutputDetail,
     };
     const mainDeckContextItem: DashboardItem | null =
         context.mainDeckContextState === 'selected' ||
@@ -458,37 +461,18 @@ function buildDashboardItems(context: DashboardContext = {}): DashboardItem[] {
             }
             : null;
 
-    const items: DashboardItem[] = [];
-
-    // Problems first when any deck diagnostics exist
-    if (problemCount > 0) {
-        items.push(diagnosticsItem);
-    }
-    // Manuals CTA when not ready (after problems if any)
-    if (!manualReady) {
-        items.push(manualsItem);
-    }
-
-    if (mainDeckContextItem) {
-        items.push(mainDeckContextItem);
-    }
-    if (context.fieldChoice) items.push({ id: 'pickFieldValue', label: context.fieldChoice.command.title, description: context.fieldChoice.text, detail: context.fieldChoice.tooltip });
-    if (context.columnGuides) items.push({ id: 'toggleColumnGuides', label: context.columnGuides.label, description: context.columnGuides.state, detail: '' });
-    items.push(scanIncludes, scanKeywordIndex);
+    const group = (label: string): DashboardItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
+    const items: DashboardItem[] = [
+        group(labels.groupChecks), diagnosticsItem, healthItem, manualsItem,
+        group(labels.groupModel), scanIncludes, scanKeywordIndex,
+    ];
+    if (mainDeckContextItem) items.push(mainDeckContextItem);
+    items.push(group(labels.groupEditing));
+    if (context.fieldChoice) items.push({ id: 'pickFieldValue', label: context.fieldChoice.command.title,
+        description: context.fieldChoice.text, detail: context.fieldChoice.tooltip });
+    if (context.columnGuides) items.push({ id: 'toggleColumnGuides', label: context.columnGuides.label, description: context.columnGuides.state });
     if (context.tabNavigationEnabled !== null) items.push(toggleTab);
-    items.push(toggleHover, customKw);
-
-    // Manuals when already ready: mid-low (not promoted)
-    if (manualReady) {
-        items.push(manualsItem);
-    }
-
-    // Diagnostics when none: keep discoverable after structure/edit, before env
-    if (problemCount === 0) {
-        items.push(diagnosticsItem);
-    }
-
-    items.push(healthItem, showOutput);
+    items.push(toggleHover, customKw, group(labels.groupOther), showOutput);
     return items;
 }
 
@@ -506,7 +490,7 @@ class LsdynaStatusBarDashboard {
     constructor({
         statusBarItem,
         getContext = () => ({}),
-        showQuickPick = (items, options) => vscode.window.showQuickPick(items, options),
+        showQuickPick = pickFileLocation,
         actions = {},
         commandId = DEFAULT_COMMAND_ID,
         debounceMs = 100,
@@ -559,7 +543,7 @@ class LsdynaStatusBarDashboard {
 
     async showMenu(): Promise<void> {
         const context = this.getContext() || {};
-        if (!shouldShowDashboard({ isLsdyna: context.isLsdyna, level: context.level })) {
+        if (!context.isLsdyna) {
             return;
         }
 

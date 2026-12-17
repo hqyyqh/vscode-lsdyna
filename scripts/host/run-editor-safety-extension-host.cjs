@@ -556,7 +556,13 @@ async function main() {
             process.env.LSDYNA_LANGUAGE_PACK_CACHE);
     // Built-in chat onboarding can steal focus between an edit and Undo.
     fs.mkdirSync(path.join(userDataDir, 'User'));
-    fs.writeFileSync(path.join(userDataDir, 'User/settings.json'), JSON.stringify({ 'chat.disableAIFeatures': true }));
+    const settings = { 'chat.disableAIFeatures': true };
+    if (process.env.LSDYNA_TEST_PLUGIN_LANGUAGE) {
+        const language = process.env.LSDYNA_TEST_PLUGIN_LANGUAGE;
+        if (!['auto', 'en', 'zh-cn'].includes(language)) throw Error('Unknown plugin language');
+        settings['lsdyna.language'] = language;
+    }
+    fs.writeFileSync(path.join(userDataDir, 'User/settings.json'), JSON.stringify(settings));
     const devToolsPort = await reserveLoopbackPort();
     let passed = false;
     let retainRuntime = false;

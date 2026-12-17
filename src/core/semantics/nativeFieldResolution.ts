@@ -32,7 +32,7 @@ let cachedCatalog: ReturnType<typeof getCatalogInputFormCatalogV4> | undefined;
 const ordinalDecisions = new WeakMap<object, Map<string, boolean>>();
 // Keep circular schema/help dependencies lazy, while reusing Node's loaded module objects.
 let managerHelpModule: typeof import('../hover/managerFieldHelpResolution') | undefined;
-let schemaHelpModule: typeof import('../keywordSchema') | undefined;
+type ReadFieldHelp = typeof import('../keywordSchema').getEnglishFieldHelp;
 export function hasNativeFileReader(keyword: string): boolean {
     if (nativeReferenceFileBinding(keyword)) return true;
     if (nativeSpellingBinding(keyword) || nativeSpellingGap(keyword)) return true;
@@ -70,7 +70,7 @@ export function nativeFieldsNeedOnlyOrdinal(keyword: string): boolean {
 }
 
 export function resolveNativeFieldCard(context: FieldContext, keyword: string,
-    schema: KeywordSchema, activeOptions: string[] = []): CardResolution | null {
+    schema: KeywordSchema, getEnglishFieldHelp: ReadFieldHelp, activeOptions: string[] = []): CardResolution | null {
     if (!hasNativeFileReader(keyword)) return null;
     if (isKeywordCommentLine(context.currentText)) return { status: 'unsupported', reason: 'comment-line' };
     if (nativeFieldlessBinding(keyword)) return { status: 'unsupported', reason: 'native-reader-has-no-data-fields' };
@@ -79,7 +79,7 @@ export function resolveNativeFieldCard(context: FieldContext, keyword: string,
         cache = new WeakMap();
         cachedCatalog = catalog;
     }
-    if (!context.cacheIdentity) return resolveUncached(context, keyword, schema, activeOptions);
+    if (!context.cacheIdentity) return resolveUncached(context, keyword, schema, getEnglishFieldHelp, activeOptions);
     // The bounded reader replaces its snapshot identity on document version changes.
     // A growing prefix changes length; schema reloads have a separate weak owner.
     let byParameters = cache.get(schema);
@@ -93,13 +93,13 @@ export function resolveNativeFieldCard(context: FieldContext, keyword: string,
         context.dataLineOrdinal, context.observedDataLines.length, context.currentText]);
     const previous = entries.get(key);
     if (previous) return previous;
-    const result = resolveUncached(context, keyword, schema, activeOptions);
+    const result = resolveUncached(context, keyword, schema, getEnglishFieldHelp, activeOptions);
     entries.set(key, result);
     if (entries.size > 64) entries.delete(entries.keys().next().value);
     return result;
 }
 
-function resolveUncached(context: FieldContext, keyword: string, schema: KeywordSchema, activeOptions: string[]): CardResolution {
+function resolveUncached(context: FieldContext, keyword: string, schema: KeywordSchema, getEnglishFieldHelp: ReadFieldHelp, activeOptions: string[]): CardResolution {
     const fail = (reason: string, failureKind?: CardResolution['failureKind']): CardResolution =>
         ({ status: 'unresolved', reason, ...(failureKind ? { failureKind } : {}) });
     if (nativeSpellingGap(keyword)?.nativeRejected) return { status: 'unsupported', reason: nativeSpellingGap(keyword).reason };
@@ -161,7 +161,6 @@ function resolveUncached(context: FieldContext, keyword: string, schema: Keyword
     if (physical.length !== nativeCard.fields.length) return fail('native-field-format-unresolved');
     // Lazy import avoids making the schema loader depend on its help consumer during initialization.
     const { resolveManagerSchemaField, managerHelpLookups } = managerHelpModule ??= require('../hover/managerFieldHelpResolution');
-    const { getEnglishFieldHelp } = schemaHelpModule ??= require('../keywordSchema');
     const lookups = managerHelpLookups(keyword, schema, rule);
     // Preserve existing approved operations only when the complete source card
     // independently agrees with this verified fixed reader. Help matching alone

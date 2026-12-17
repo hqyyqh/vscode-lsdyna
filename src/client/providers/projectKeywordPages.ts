@@ -1,4 +1,6 @@
 import * as path from 'node:path';
+import { keywordPickLocation } from '../services/keywordPickLocation';
+import { enablePathActions } from '../services/pathQuickPick';
 import { indexJsonBytes } from '../../shared/indexPages';
 const vscode = require('vscode');
 const i18n = require('../../core/i18n');
@@ -84,6 +86,7 @@ export class ProjectKeywordPages {
             item.iconPath = new vscode.ThemeIcon(query.groupBy === 'filePath' ? 'file-code'
                 : query.groupBy === 'category' ? 'symbol-namespace' : 'symbol-keyword');
             item.description = page.complete ? String(row.count) : i18n.get('projectItemsDiscovered', row.count);
+            if (row.locationHints?.directory) item.description = [row.locationHints.directory, item.description].join(' · ');
             item.tooltip = query.groupBy === 'filePath' ? row.key : item.label;
             item.projectPage = query.groupBy === 'category' ? { category: row.key, groupBy: 'keyword' }
                 : { ...(query.category ? { category: query.category } : {}), [query.groupBy]: row.key };
@@ -137,7 +140,9 @@ export class ProjectKeywordPages {
         this.searchPicker?.hide();
         const picker = vscode.window.createQuickPick();
         this.searchPicker = picker;
+        enablePathActions(picker);
         picker.title = i18n.get('treeSearchKeywordTitle');
+        picker.placeholder = i18n.get('treeSearchKeywordPlaceholder');
         picker.ignoreFocusOut = true;
         let generation = 0;
         let retry: ReturnType<typeof setTimeout>;
@@ -156,9 +161,10 @@ export class ProjectKeywordPages {
                     } else picker.items = [{ label: i18n.get(page.reason === 'storage' ? 'projectKeywordReadFailed' : 'scanStructureIncomplete'), alwaysShow: true }];
                     return;
                 }
-                picker.items = (page.rows || []).map(row => ({ label: row.keyword,
-                    description: `${path.basename(row.filePath)}:${row.startLine + 1}`,
-                    detail: row.filePath, row, alwaysShow: true }));
+                picker.items = (page.rows || []).map(row => ({
+                    ...keywordPickLocation(row, false, row.locationHints?.directory, row.locationHints?.target),
+                    row, alwaysShow: true,
+                }));
                 if (page.next !== undefined) picker.items = [...picker.items,
                     { label: i18n.get('projectNextPage'), next: page.next, revision: page.revision, alwaysShow: true }];
             } catch (error) {

@@ -9,6 +9,65 @@ const {
     showKeywordSearchPick,
 } = require('../../../src/client/services/treeSearchQuickPick');
 
+describe('compact search results', () => {
+    it('matches explicit path fragments while using the full candidate set for disambiguation', async () => {
+        const entries = ['Front', 'Rear'].map(side => ({
+            label: 'Rail.k', filePath: '/Model/' + side + '/Left/Rail.k', missing: side === 'Rear',
+        }));
+        assert.deepEqual(filterIncludeEntries(entries, 'Rear\\Left'), [entries[1]]);
+        assert.deepEqual(filterIncludeEntries(entries, 'Front/'), [entries[0]]);
+        await showIncludeSearchPick({ entries, resultLimit: 1, showQuickPick: async ([item]) => {
+            assert.equal(item.description, 'Front/Left');
+            assert.equal(item.detail, undefined);
+            assert(item.buttons[0].tooltip.includes(entries[0].filePath));
+        } });
+    });
+
+    it('separates the include target from the source file and keeps path matching in the second step', async () => {
+        const { matchHiddenPaths } = require('../../../out/client/services/pathQuickPick');
+        const usages = ['Front', 'Rear'].map((side, index) => ({
+            filePath: '/Model/Main.k', lineIndex: index + 1, keyword: 'INCLUDE', category: 'INCLUDE',
+            displayName: side + '/Rail.k', displayIdentity: { path: side + '/Rail.k' },
+        }));
+        let calls = 0;
+        const result = await showKeywordSearchPick({ entries: [{ keyword: 'INCLUDE', usages }],
+            showQuickPick: async (items, options) => {
+                assert(options.title.includes('Main.k'));
+                if (++calls === 1) return items[0];
+                assert.deepEqual(items.map(item => item.description), ['L2 · Front', 'L3 · Rear']);
+                assert.equal(items[0].label, 'Rail.k');
+                assert(items[0].buttons[0].tooltip.includes('/Model/Main.k'));
+                assert(items[0].buttons[0].tooltip.includes('Front/Rail.k'));
+                assert(matchHiddenPaths(items, 'Model/Main.k')[0].alwaysShow);
+                return items[1];
+            } });
+        assert.equal(result.usage, usages[1]);
+    });
+
+    it('keeps the ID and location inline when a long title needs its own line', () => {
+        const { keywordPickLocation } = require('../../../out/client/services/keywordPickLocation');
+        const title = 'Front rail assembly with a long engineering title';
+        const item = keywordPickLocation({ keyword: 'PART', startLine: 7, filePath: '/Body/Rail.k',
+            displayIdentity: { title, identity: { field: 'PID', value: '105' } } }, false, 'Front');
+        assert.equal(item.description, 'PID 105 · Rail.k:8 · Front');
+        assert.equal(item.detail, title);
+    });
+
+    it('copies the original path only on a button event', async () => {
+        const { enablePathActions } = require('../../../out/client/services/pathQuickPick');
+        const { clipboard } = require('vscode').env;
+        const original = clipboard.writeText;
+        let click, copied;
+        try {
+            clipboard.writeText = text => { copied = text; };
+            enablePathActions({ onDidTriggerItemButton(fn) { click = fn; } });
+            assert.equal(copied, undefined);
+            await click({ item: { filePath: '/Model/Front/Rail.k' } });
+            assert.equal(copied, '/Model/Front/Rail.k');
+        } finally { clipboard.writeText = original; }
+    });
+});
+
 describe('treeSearchQuickPick', () => {
     describe('matchScore', () => {
         it('prefers prefix matches over substring matches', () => {

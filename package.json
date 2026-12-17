@@ -51,6 +51,9 @@
         "onCommand:extension.openManual",
         "onCommand:extension.manual.openReader",
         "onCommand:extension.manual.openCurrentKeyword",
+        "onCommand:extension.manual.sidebar.revealCurrent",
+        "onCommand:extension.manual.sidebar.collapseAll",
+        "onCommand:extension.manual.sidebar.refresh",
         "onCommand:extension.openLsdynaReferenceDefinition",
         "onCommand:extension.selectMainDeckContext",
         "onCommand:extension.lsdynaChooseKeywordOptions",
@@ -106,12 +109,6 @@
         "onCommand:extension.keywordOptions.reset",
         "onCommand:extension.keywordOptions.refresh",
         "onCommand:extension.keywordOptions.openEvidence",
-        "onCommand:extension.includeTree.cycleTree",
-        "onCommand:extension.includeTree.cycleSize",
-        "onCommand:extension.includeTree.cycleName",
-        "onCommand:extension.keywordIndexCycleCategory",
-        "onCommand:extension.keywordIndexCycleOrder",
-        "onCommand:extension.keywordIndexCycleAlphabetical",
         "onCommand:extension.compareFiles",
         "onCommand:extension.includeTree.chooseLayout",
         "onCommand:extension.includeTree.toggleSize"
@@ -123,7 +120,7 @@
     "scripts": {
         "compile": "tsc -p . && npm run build:runtime-data",
         "build:field-help-delta": "node scripts/build/generate-field-help-zh-delta.cjs",
-        "check:contracts": "node scripts/release/validate-public-source-contracts.cjs",
+        "check:contracts": "npm run check:architecture && node scripts/release/validate-public-source-contracts.cjs",
         "check:field-data-zh": "python scripts/build/keywords/validate_field_data_translation.py --check-content && python scripts/build/keywords/audit_field_data_quality.py",
         "check:native-help-zh": "python scripts/build/keywords/validate_native_help_translation.py",
         "check:manual-semantics-zh": "python scripts/build/keywords/validate_manual_semantics_translation.py",
@@ -155,7 +152,8 @@
         "data:check": "node scripts/build/keywords/data.cjs --check",
         "update:source-manifest": "node scripts/release/update-source-manifest.cjs",
         "test:unit": "node scripts/release/run-unit-tests.cjs",
-        "test:data": "node --test \"test/scripts/build/keywords/*.test.cjs\""
+        "test:data": "node --test \"test/scripts/build/keywords/*.test.cjs\"",
+        "check:architecture": "node scripts/maintenance/check-architecture.cjs"
     },
     "devDependencies": {
         "@testing-library/jest-dom": "^6.9.1",
@@ -186,9 +184,9 @@
         "rehype-katex": "^7.0.1",
         "rehype-raw": "^7.0.0",
         "remark-gfm": "^4.0.1",
-        "semver": "^7.8.5",
+        "semver": "^7.8.6",
         "typescript": "^6.0.3",
-        "vite": "^8.1.6",
+        "vite": "^8.1.7",
         "vitest": "^4.1.12",
         "vscode-messenger-webview": "^0.6.1"
     },
@@ -277,7 +275,6 @@
             }
         ],
         "configurationDefaults": {
-            "workbench.view.alwaysShowHeaderActions": true,
             "[lsdyna]": {
                 "editor.quickSuggestions": {
                     "other": false,
@@ -422,7 +419,8 @@
             },
             {
                 "command": "extension.openIncludeFile",
-                "title": "%commands.openIncludeFile.title%"
+                "title": "%commands.openIncludeFile.title%",
+                "category": "LS-DYNA"
             },
             {
                 "command": "extension.selectKeyword",
@@ -431,21 +429,25 @@
             {
                 "command": "extension.jumpToNextKeyword",
                 "title": "%commands.jumpToNextKeyword.title%",
+                "category": "LS-DYNA",
                 "icon": "$(arrow-down)"
             },
             {
                 "command": "extension.jumpToPreviousKeyword",
                 "title": "%commands.jumpToPreviousKeyword.title%",
+                "category": "LS-DYNA",
                 "icon": "$(arrow-up)"
             },
             {
                 "command": "extension.scanIncludeTree",
                 "title": "%commands.scanIncludeTree.title%",
+                "category": "LS-DYNA",
                 "icon": "$(refresh)"
             },
             {
                 "command": "extension.scanKeywordIndex",
                 "title": "%commands.scanKeywordIndex.title%",
+                "category": "LS-DYNA",
                 "icon": "$(list-tree)"
             },
             {
@@ -507,7 +509,8 @@
             },
             {
                 "command": "extension.manageCustomValidKeywords",
-                "title": "%commands.manageCustomValidKeywords.title%"
+                "title": "%commands.manageCustomValidKeywords.title%",
+                "category": "LS-DYNA"
             },
             {
                 "command": "extension.addAllUnknownKeywordsInFile",
@@ -533,8 +536,7 @@
             },
             {
                 "command": "extension.openManual",
-                "title": "%commands.openManual.title%",
-                "category": "LS-DYNA"
+                "title": "%commands.openManual.title%"
             },
             {
                 "command": "extension.manual.openReader",
@@ -545,6 +547,24 @@
                 "command": "extension.manual.openCurrentKeyword",
                 "title": "%commands.openCurrentKeywordManual.title%",
                 "category": "LS-DYNA"
+            },
+            {
+                "command": "extension.manual.sidebar.revealCurrent",
+                "title": "%commands.manualSidebarRevealCurrent.title%",
+                "category": "LS-DYNA",
+                "icon": "$(target)"
+            },
+            {
+                "command": "extension.manual.sidebar.collapseAll",
+                "title": "%commands.manualSidebarCollapseAll.title%",
+                "category": "LS-DYNA",
+                "icon": "$(collapse-all)"
+            },
+            {
+                "command": "extension.manual.sidebar.refresh",
+                "title": "%commands.manualSidebarRefresh.title%",
+                "category": "LS-DYNA",
+                "icon": "$(refresh)"
             },
             {
                 "command": "extension.openLsdynaReferenceDefinition",
@@ -678,31 +698,37 @@
             {
                 "command": "extension.entityReferences.remove",
                 "title": "%commands.entityReferences.remove.title%",
+                "category": "LS-DYNA",
                 "icon": "$(close)"
             },
             {
                 "command": "extension.entityReferences.clear",
                 "title": "%commands.entityReferences.clear.title%",
+                "category": "LS-DYNA",
                 "icon": "$(clear-all)"
             },
             {
                 "command": "extension.entityReferences.next",
                 "title": "%commands.entityReferences.next.title%",
+                "category": "LS-DYNA",
                 "icon": "$(arrow-down)"
             },
             {
                 "command": "extension.entityReferences.previous",
                 "title": "%commands.entityReferences.previous.title%",
+                "category": "LS-DYNA",
                 "icon": "$(arrow-up)"
             },
             {
                 "command": "extension.entityReferences.openSide",
                 "title": "%commands.entityReferences.openSide.title%",
+                "category": "LS-DYNA",
                 "icon": "$(split-horizontal)"
             },
             {
                 "command": "extension.entityReferences.openCurrent",
                 "title": "%commands.entityReferences.openCurrent.title%",
+                "category": "LS-DYNA",
                 "icon": "$(go-to-file)"
             },
             {
@@ -722,15 +748,18 @@
             },
             {
                 "command": "extension.lsdynaSelectCell",
-                "title": "%commands.lsdynaSelectCell.title%"
+                "title": "%commands.lsdynaSelectCell.title%",
+                "category": "LS-DYNA"
             },
             {
                 "command": "extension.lsdynaLineComment",
-                "title": "%commands.lsdynaLineComment.title%"
+                "title": "%commands.lsdynaLineComment.title%",
+                "category": "LS-DYNA"
             },
             {
                 "command": "extension.lsdynaFormatSelection",
                 "title": "%commands.lsdynaFormatSelection.title%",
+                "category": "LS-DYNA",
                 "enablement": "editorLangId == 'lsdyna'"
             },
             {
@@ -774,7 +803,7 @@
             },
             {
                 "command": "extension.keywordIndexToggleFollowActive",
-                "title": "%commands.keywordIndexToggleFollow.title%",
+                "title": "%commands.keywordIndexToggleFollowActive.title%",
                 "icon": "$(eye)"
             },
             {
@@ -808,36 +837,6 @@
                 "enablement": "activeWebviewPanelId == lsdynaKeywordManager"
             },
             {
-                "command": "extension.includeTree.cycleTree",
-                "title": "%commands.includeTree.cycleTree.title%",
-                "icon": "$(list-tree)"
-            },
-            {
-                "command": "extension.includeTree.cycleSize",
-                "title": "%commands.includeTree.cycleSize.title%",
-                "icon": "$(list-ordered)"
-            },
-            {
-                "command": "extension.includeTree.cycleName",
-                "title": "%commands.includeTree.cycleName.title%",
-                "icon": "$(sort-precedence)"
-            },
-            {
-                "command": "extension.keywordIndexCycleCategory",
-                "title": "%commands.keywordIndexCycleCategory.title%",
-                "icon": "$(symbol-namespace)"
-            },
-            {
-                "command": "extension.keywordIndexCycleOrder",
-                "title": "%commands.keywordIndexCycleOrder.title%",
-                "icon": "$(list-ordered)"
-            },
-            {
-                "command": "extension.keywordIndexCycleAlphabetical",
-                "title": "%commands.keywordIndexCycleAlphabetical.title%",
-                "icon": "$(symbol-keyword)"
-            },
-            {
                 "command": "extension.compareFiles",
                 "title": "%commands.compareFiles.title%",
                 "category": "LS-DYNA"
@@ -868,22 +867,24 @@
             {
                 "command": "extension.jumpToNextKeyword",
                 "key": "ctrl+alt+down",
-                "when": "lsdyna.editorKeysEnabled && editorLangId == 'lsdyna'"
+                "mac": "cmd+alt+down",
+                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna'"
             },
             {
                 "command": "extension.jumpToPreviousKeyword",
                 "key": "ctrl+alt+up",
-                "when": "lsdyna.editorKeysEnabled && editorLangId == 'lsdyna'"
+                "mac": "cmd+alt+up",
+                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna'"
             },
             {
                 "command": "extension.changeMarks.next",
                 "key": "alt+f5",
-                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna'"
+                "when": "lsdyna.editorKeysEnabled && config.lsdyna.changeMarks.enabled && editorTextFocus && editorLangId == 'lsdyna'"
             },
             {
                 "command": "extension.changeMarks.previous",
                 "key": "shift+alt+f5",
-                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna'"
+                "when": "lsdyna.editorKeysEnabled && config.lsdyna.changeMarks.enabled && editorTextFocus && editorLangId == 'lsdyna'"
             },
             {
                 "command": "extension.lsdynaTab",
@@ -1125,7 +1126,7 @@
                             "hint",
                             "off"
                         ],
-                        "default": "error",
+                        "default": "warning",
                         "enumDescriptions": [
                             "%config.unknownKeywordSeverity.enumDescriptions.error%",
                             "%config.unknownKeywordSeverity.enumDescriptions.warning%",
@@ -1257,14 +1258,9 @@
                         "description": "%config.scan.acceleration.description%"
                     },
                     "lsdyna.cache.entityIndexMemoryMaxMiB": {
-                        "type": [
-                            "number",
-                            "string"
-                        ],
-                        "pattern": "^auto$",
+                        "type": "string",
+                        "pattern": "^(auto|[1-9]\\d{2,3})$",
                         "default": "auto",
-                        "minimum": 128,
-                        "maximum": 4096,
                         "description": "%config.cache.entityIndexMemoryMaxMiB.description%",
                         "order": 7
                     },
@@ -1283,6 +1279,10 @@
             "commandPalette": [
                 {
                     "command": "extension.foldKeywordBlock",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.openManual",
                     "when": "false"
                 },
                 {
@@ -1306,7 +1306,119 @@
                     "when": "false"
                 },
                 {
-                    "command": "extension.keywordIndexCycleCategory",
+                    "command": "extension.entityReferences.cancel",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.cancelIncludeScan",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.cancelKeywordScan",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.cancelDocumentKeywordScan",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.openLsdynaReferenceDefinition",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.addCustomValidKeyword",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.addAllUnknownKeywordsInFile",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.lsdynaTab",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.lsdynaShiftTab",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.lsdynaCellDeleteLeft",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.lsdynaCellDeleteRight",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordOptions.apply",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordOptions.reset",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordOptions.refresh",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordOptions.openEvidence",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.entityReferences.refresh",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.entityReferences.search",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.entityReferences.toggleFollow",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.entityReferences.chooseScope",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.entityReferences.pin",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.entityReferences.unpin",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.includeTree.chooseLayout",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.includeTree.toggleSize",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordIndexRefresh",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordIndexChooseScope",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordIndexChooseLayout",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.keywordIndexToggleFollow",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.searchIncludeTree",
+                    "when": "false"
+                },
+                {
+                    "command": "extension.searchKeywordIndex",
                     "when": "false"
                 },
                 {
@@ -1326,22 +1438,6 @@
                     "when": "false"
                 },
                 {
-                    "command": "extension.includeTree.cycleName",
-                    "when": "false"
-                },
-                {
-                    "command": "extension.keywordIndexCycleOrder",
-                    "when": "false"
-                },
-                {
-                    "command": "extension.includeTree.cycleSize",
-                    "when": "false"
-                },
-                {
-                    "command": "extension.keywordIndexCycleAlphabetical",
-                    "when": "false"
-                },
-                {
                     "command": "extension.copyIncludeTreeItem",
                     "when": "false"
                 },
@@ -1351,10 +1447,6 @@
                 },
                 {
                     "command": "extension.selectKeyword",
-                    "when": "false"
-                },
-                {
-                    "command": "extension.includeTree.cycleTree",
                     "when": "false"
                 },
                 {
@@ -1392,6 +1484,18 @@
                 {
                     "command": "extension.entityReferences.openCurrent",
                     "when": "focusedView == lsdynaEntityReferences"
+                },
+                {
+                    "command": "extension.manual.sidebar.revealCurrent",
+                    "when": "focusedView == lsdynaManuals"
+                },
+                {
+                    "command": "extension.manual.sidebar.collapseAll",
+                    "when": "focusedView == lsdynaManuals"
+                },
+                {
+                    "command": "extension.manual.sidebar.refresh",
+                    "when": "focusedView == lsdynaManuals"
                 }
             ],
             "view/title": [
@@ -1462,7 +1566,7 @@
                 },
                 {
                     "command": "extension.entityReferences.pin",
-                    "when": "view == lsdynaEntityReferences && !lsdynaEntityReferences.pinned",
+                    "when": "view == lsdynaEntityReferences && lsdynaEntityReferences.hasSession && !lsdynaEntityReferences.pinned",
                     "group": "navigation@5"
                 },
                 {
@@ -1487,7 +1591,7 @@
                 },
                 {
                     "command": "extension.includeTree.toggleSize",
-                    "when": "view == lsdynaIncludeTree",
+                    "when": "view == lsdynaIncludeTree && lsdyna.includeSortMode != flat-size",
                     "group": "1_view"
                 },
                 {
@@ -1499,6 +1603,31 @@
                     "command": "extension.keywordIndexChooseLayout",
                     "when": "view == lsdynaKeywordIndex",
                     "group": "navigation@3"
+                },
+                {
+                    "command": "extension.manual.sidebar.revealCurrent",
+                    "when": "view == lsdynaManuals && lsdynaManuals.ready",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "extension.manual.sidebar.collapseAll",
+                    "when": "view == lsdynaManuals && lsdynaManuals.ready",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "extension.manual.openCurrentKeyword",
+                    "when": "view == lsdynaManuals",
+                    "group": "1_view@1"
+                },
+                {
+                    "command": "extension.manual.sidebar.refresh",
+                    "when": "view == lsdynaManuals",
+                    "group": "1_view@2"
+                },
+                {
+                    "command": "extension.configureManualsDir",
+                    "when": "view == lsdynaManuals",
+                    "group": "1_view@3"
                 }
             ],
             "webview/context": [
@@ -1556,20 +1685,20 @@
                 },
                 {
                     "command": "extension.openLsdynaLargeFileViewer",
-                    "when": "resourceScheme == file && (editorLangId == lsdyna || resourceExtname == .k || resourceExtname == .key || resourceExtname == .dyna)",
+                    "when": "resourceScheme == file && (editorLangId == lsdyna || resourceExtname == .k || resourceExtname == .key || resourceExtname == .dyna || resourceExtname == .asc)",
                     "group": "lsdyna@3"
                 }
             ],
             "editor/title": [
                 {
-                    "command": "extension.jumpToNextKeyword",
-                    "when": "editorLangId == 'lsdyna'",
-                    "group": "navigation"
-                },
-                {
                     "command": "extension.jumpToPreviousKeyword",
                     "when": "editorLangId == 'lsdyna'",
-                    "group": "navigation"
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "extension.jumpToNextKeyword",
+                    "when": "editorLangId == 'lsdyna'",
+                    "group": "navigation@2"
                 }
             ],
             "view/item/context": [
@@ -1597,7 +1726,7 @@
             "explorer/context": [
                 {
                     "command": "extension.openLsdynaLargeFileViewer",
-                    "when": "resourceScheme == file && !explorerResourceIsFolder && (resourceExtname == .k || resourceExtname == .key || resourceExtname == .dyna)",
+                    "when": "resourceScheme == file && !explorerResourceIsFolder && (resourceExtname == .k || resourceExtname == .key || resourceExtname == .dyna || resourceExtname == .asc)",
                     "group": "lsdyna@3"
                 }
             ],
@@ -1625,6 +1754,10 @@
                     "group": "1_history@2"
                 },
                 {
+                    "command": "extension.changeMarks.resetOrigin",
+                    "group": "1_history@3"
+                },
+                {
                     "command": "extension.compareFiles",
                     "group": "2_files"
                 }
@@ -1643,6 +1776,9 @@
                     },
                     {
                         "filenamePattern": "*.dyna"
+                    },
+                    {
+                        "filenamePattern": "*.asc"
                     }
                 ],
                 "priority": "option"

@@ -100,9 +100,9 @@ describe('theme contracts', () => {
         assert.deepEqual(block.patterns, undefined, 'opaque bodies must not retokenize nested syntax');
     });
 
-    it('contributes the native header action default outside language overrides', () => {
+    it('does not override global workbench header action visibility outside LS-DYNA scope', () => {
         const defaults = readJson('package.json').contributes.configurationDefaults;
-        assert.equal(defaults['workbench.view.alwaysShowHeaderActions'], true);
+        assert.equal(defaults['workbench.view.alwaysShowHeaderActions'], undefined);
         assert.equal(defaults['[lsdyna]']['workbench.view.alwaysShowHeaderActions'], undefined);
     });
 

@@ -24,6 +24,7 @@ describe('explicit shared project selection', () => {
         vscode.window.onDidChangeActiveTextEditor = fn => { changes.push(fn); return { dispose() {} }; };
         LsdynaIncludeTreeProvider.prototype.scan = async function (file) {
             file ||= this.resolveActiveUri().fsPath;
+            this.root = file;
             scans.push(['includes', file]); this.onSelectProject?.(file);
         };
         LsdynaKeywordIndexProvider.prototype.scan = async function (options = {}) {
@@ -34,10 +35,11 @@ describe('explicit shared project selection', () => {
             vscode.window.activeTextEditor = undefined;
             await extension.activate(context);
             vscode.window.activeTextEditor = { document: fakeDoc('*KEYWORD\n*END', files[0]), setDecorations() {} };
+            views.get('lsdynaKeywordIndex')._mode = 'recursive';
             await commands.get('extension.scanIncludeTree')();
             assert.deepEqual(scans, [['includes', files[0]], ['keywords', files[0]]]);
             assert.equal(entities.scopeContext.projectRoot, files[0]);
-            assert.equal(entities.getScopePreference(), 'project');
+            assert.equal(entities.getScopePreference(), 'auto', 'selecting a root must preserve the automatic scope preference');
             const editor = { document: fakeDoc('*KEYWORD\n*END', files[1]), setDecorations() {} };
             vscode.window.activeTextEditor = editor;
             for (const changed of changes) await changed(editor);

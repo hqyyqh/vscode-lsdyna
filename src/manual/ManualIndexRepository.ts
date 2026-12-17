@@ -15,6 +15,7 @@ import type {
     ManualLanguage,
     ManualLocation,
     ManualKeywordEntry,
+    ManualSearchMatchKind,
     ManualSearchMode,
     ManualSearchResult,
     ManualSearchScope,
@@ -33,6 +34,7 @@ export type {
     ManifestDocument,
     ManualLanguage,
     ManualLocation,
+    ManualSearchMatchKind,
     ManualSearchMode,
     ManualSearchResult,
     ManualSearchScope,
@@ -587,13 +589,12 @@ export class ManualIndexRepository {
         const keyword = normalizeKeyword(needle);
         const terms = [...new Set(lower.split(/\s+/).filter(Boolean))];
         const results = new Map<string, ManualSearchResult>();
-        const caps = this.getCapabilities();
         let languages: ManualLanguage[] = scope === 'both' ? ['en', 'zh'] : [scope];
-        if (!caps.features.searchZh) {
+        if (!this.getCapabilities().features.searchZh) {
             languages = languages.filter(language => language !== 'zh');
             if (languages.length === 0) languages = ['en'];
         }
-        const add = (doc: SearchDoc, language: ManualLanguage, score: number) => {
+        const add = (doc: SearchDoc, language: ManualLanguage, score: number, matchKind: ManualSearchMatchKind, matchedKeyword?: string) => {
             if (score <= 0) return;
             const section = this.getSection(doc.manualId, doc.sectionId);
             if (!section) return;
@@ -602,19 +603,12 @@ export class ManualIndexRepository {
             const preview = doc.preview || '';
             if (existing) {
                 if (!existing.matchedLanguages.includes(language)) existing.matchedLanguages.push(language);
-                if (score > existing.score) {
-                    existing.score = score;
-                    existing.preview = preview;
-                }
+                if (score > existing.score) { existing.score = score; existing.preview = preview; existing.matchedKeyword = matchedKeyword; existing.matchKind = matchKind; }
                 return;
             }
             results.set(key, {
                 location: this.withTitle({ manualId: doc.manualId, sectionId: doc.sectionId, anchorId: null, pdfPage: section.pdfPage || null }),
-                titleEn: section.titleEn,
-                titleZh: section.titleZh,
-                preview,
-                matchedLanguages: [language],
-                score,
+                titleEn: section.titleEn, titleZh: section.titleZh, preview, matchedLanguages: [language], score, matchKind, matchedKeyword,
             });
         };
 
@@ -623,59 +617,54 @@ export class ManualIndexRepository {
                 const title = (language === 'zh' ? doc.titleZh : doc.titleEn) || '';
                 const preview = doc.preview || '';
                 const normalizedTitle = title.trim().toLocaleLowerCase();
-                const normalizedPreview = preview.toLocaleLowerCase();
                 let score = 0;
-
-                // Separator-insensitive keyword hits (space ≈ underscore ≈ hyphen).
+                let matchKind: ManualSearchMatchKind = 'title';
+                let matchedKeyword: string | undefined;
                 for (const value of doc.keywords || []) {
-                    if (value.toUpperCase() === keyword) {
-                        score = Math.max(score, 4500);
-                        continue;
-                    }
-                    score = Math.max(score, scoreKeywordOrTitle(needle, value, 'keyword'));
+                    const nextScore = value.toUpperCase() === keyword ? 4500 : scoreKeywordOrTitle(needle, value, 'keyword');
+                    if (nextScore > score) { score = nextScore; matchedKeyword = value; matchKind = nextScore >= 4500 ? 'exact' : 'title'; }
                 }
-
-                // Title: keep literal ranks, then skeleton/token ranks.
-                if (normalizedTitle === lower) score = Math.max(score, 4000);
-                else if (normalizedTitle.startsWith(lower)) score = Math.max(score, 3500);
-                else if (normalizedTitle.includes(lower)) score = Math.max(score, 3000);
-                if (title) score = Math.max(score, scoreKeywordOrTitle(needle, title, 'title'));
-
+                let titleScore = normalizedTitle === lower ? 4000 : normalizedTitle.startsWith(lower) ? 3500 : normalizedTitle.includes(lower) ? 3000 : 0;
+                if (title) titleScore = Math.max(titleScore, scoreKeywordOrTitle(needle, title, 'title'));
+                if (titleScore > score) { score = titleScore; matchedKeyword = undefined; matchKind = 'title'; }
                 if (score === 0 && searchMode === 'fulltext') {
+                    const normalizedPreview = preview.toLocaleLowerCase();
                     const phraseMatch = normalizedPreview.includes(lower);
                     const termHits = terms.filter(term => normalizedPreview.includes(term)).length;
-                    if (phraseMatch || termHits > 0) score = 1000 + (phraseMatch ? 500 : 0) + termHits * 100;
+                    if (phraseMatch || termHits > 0) { score = 1000 + (phraseMatch ? 500 : 0) + termHits * 100; matchKind = 'excerpt'; }
                 }
-                add(doc, language, score);
+                add(doc, language, score, matchKind, matchedKeyword);
             }
         }
-        const direct = this.resolveKeyword(needle);
-        if (direct) {
-            const section = this.getSection(direct.manualId, direct.sectionId)!;
-            const key = ManualIndexRepository.sectionKey(direct.manualId, direct.sectionId);
-            const existing = results.get(key);
-            if (existing) {
-                existing.score = Math.max(existing.score, 5000);
-                for (const language of languages) {
-                    if (!existing.matchedLanguages.includes(language)) existing.matchedLanguages.push(language);
-                }
-            }
-            else results.set(key, {
-                location: direct,
-                titleEn: section.titleEn,
-                titleZh: section.titleZh,
-                preview: '',
-                matchedLanguages: languages,
-                score: 5000,
-            });
-        }
+        this.mergeDirectKeywordResults(needle, languages, results);
+        const volumeTitles = new Map(this.listDocuments().map(doc => [doc.manualId, doc.title]));
         return [...results.values()]
             .sort((left, right) => right.score - left.score
                 || left.titleEn.localeCompare(right.titleEn, 'en')
                 || left.location.manualId.localeCompare(right.location.manualId, 'en')
                 || left.location.sectionId.localeCompare(right.location.sectionId, 'en'))
             .slice(0, limit)
-            .map(result => ({ ...result, volumeTitle: this.listDocuments().find(doc => doc.manualId === result.location.manualId)?.title }));
+            .map(result => ({ ...result, volumeTitle: volumeTitles.get(result.location.manualId) }));
+    }
+
+    private mergeDirectKeywordResults(needle: string, languages: ManualLanguage[], results: Map<string, ManualSearchResult>): void {
+        for (const direct of this.resolveKeywordLocations(needle)) {
+            const section = this.getSection(direct.manualId, direct.sectionId);
+            if (!section) continue;
+            const directScore = direct.matchKind === 'exact' || direct.matchKind === 'section' ? 5000 : 2500;
+            const directKind: ManualSearchMatchKind = direct.matchKind || 'exact';
+            const key = ManualIndexRepository.sectionKey(direct.manualId, direct.sectionId);
+            const existing = results.get(key);
+            if (existing) {
+                if (directScore >= existing.score) { existing.score = directScore; existing.matchKind = directKind; existing.matchedKeyword = direct.matchedKeyword; existing.location = direct; }
+                for (const lang of languages) if (!existing.matchedLanguages.includes(lang)) existing.matchedLanguages.push(lang);
+            } else {
+                results.set(key, {
+                    location: direct, titleEn: section.titleEn, titleZh: section.titleZh, preview: '',
+                    matchedLanguages: [...languages], score: directScore, matchKind: directKind,
+                });
+            }
+        }
     }
 
     private withTitle(location: ManualLocation): ManualLocation {

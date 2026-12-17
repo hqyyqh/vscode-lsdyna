@@ -68,3 +68,12 @@ describe('includeTreeCopy', () => {
         });
     });
 });
+
+it('keeps complete trailing directories and the root without modifying the copied value', () => {
+    const { copyPreview } = require('../../../out/client/services/includeTreeCopy');
+    const choice = { id: 'absolute', value: path.resolve('assembly', 'vehicle', 'Front', 'Left', 'Rail.k') };
+    const original = choice.value;
+    assert.equal(copyPreview(choice), path.join(path.parse(original).root, '…', 'Front', 'Left', 'Rail.k'));
+    assert.equal(choice.value, original);
+    assert.equal(copyPreview({ id: 'workspaceRelative', value: 'assembly/vehicle/Front/Left/Rail.k' }), '…/Front/Left/Rail.k');
+});

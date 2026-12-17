@@ -526,7 +526,7 @@ test('keeps keyword context inside the status strip and hides the unused help pa
     await screen.findByDisplayValue('101');
     expect(container.querySelector('.field-help')).toBeNull();
     expect(container.querySelector('.status .sticky-header')).toHaveTextContent('*PART');
-    expect(container.querySelector('.read-only')).toBeNull();
+    expect(container.querySelector('.read-only')).toHaveTextContent('只读');
     expect(container.querySelector('.record-edit')).toBeNull();
 });
 
@@ -797,4 +797,23 @@ test('merges same-window progress without replacing row actions, focus or positi
     expect(screen.getByRole('button', { name: '跳转' })).toBeDisabled();
     await act(async()=>notify({...initial,scannedBytes:4000}));
     expect(screen.getByRole('status')).toHaveTextContent('48%');
+});
+
+test('keeps the navigation ID distinct from the viewport line and suppresses stale IDs', async () => {
+    const navigationTarget = { line: 101, startColumn: 10, endColumn: 20 };
+    const lines = [...viewState().lines, { ...viewState().lines[0], lineNumber: 101 }];
+    const { unmount } = render(<LargeFileViewerApp transport={transport(viewState({ navigationTarget, lines }))} />);
+    expect(await screen.findByText('ID 2000101')).toHaveAttribute('title', expect.stringContaining('102'));
+    expect(screen.getByRole('status')).toHaveTextContent('行 102 /');
+    unmount();
+    render(<LargeFileViewerApp transport={transport(viewState({ navigationTarget, lines, stale: true }))} />);
+    await screen.findByRole('status');
+    expect(screen.queryByText('ID 2000101')).toBeNull();
+});
+
+test('reserves seven digits while the total line count is unknown', async () => {
+    const api = transport(viewState({ indexing: 'loading', lineCount: undefined, availableLineCount: 1234567 }));
+    render(<LargeFileViewerApp transport={api} />);
+    await screen.findByDisplayValue('101');
+    expect(document.querySelector<HTMLElement>('.deck')!.style.getPropertyValue('--line-digits')).toBe('7');
 });

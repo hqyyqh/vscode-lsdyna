@@ -23,6 +23,19 @@ const selection = new vscodeMock.Selection(
 const change = { range: selection, rangeLength: 9, text: '9' };
 
 describe('card cell navigation document identity', () => {
+    it('reads the live edit guard and navigation state after initialization', () => {
+        const { cellNavigationState } = require('../../../src/client/runtime/editing/choiceSession');
+        const previous = cellNavigationState.lastActiveDoc;
+        try {
+            const guard = extension.ensureCardCellEditGuard();
+            assert.strictEqual(extension.cardCellEditGuard, guard);
+            cellNavigationState.lastActiveDoc = document();
+            assert.strictEqual(extension.lastActiveDoc, cellNavigationState.lastActiveDoc);
+        } finally {
+            cellNavigationState.lastActiveDoc = previous;
+        }
+        assert.strictEqual(extension.lastActiveDoc, previous);
+    });
     it('rejects another object with the same URI and version for A and Ap typing', () => {
         for (const mode of ['A', 'Ap']) {
             const owner = document();

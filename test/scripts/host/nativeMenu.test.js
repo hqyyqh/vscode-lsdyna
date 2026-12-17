@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 describe('macOS context menu ownership and action checks', () => {
     const create = require('../../support/tempDirectories.js').trackTempDirectories();
     it('retains macOS menu evidence without masking failure when native capture is unavailable', async () => {
-        const script = path.resolve(__dirname, '../../host/editor-safety/extension-host/index.js');
+        const script = path.resolve(__dirname, '../../host/editor-safety/extension-host/renderer.js');
         const hostRequire = require('node:module').createRequire(script);
         const root = create(path.join(require('node:os').tmpdir(), 'host-menu-diagnostic-'));
         const sandbox = { module: { exports: {} }, __dirname: path.join(root, 'test/host/editor-safety/extension-host'),
@@ -102,9 +102,9 @@ describe('macOS context menu ownership and action checks', () => {
 });
 
 it('preserves the menu failure when native cleanup also fails and still closes CDP', async () => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../../host/editor-safety/extension-host/index.js'), 'utf8');
+    const source = fs.readFileSync(path.resolve(__dirname, '../../host/editor-safety/extension-host/mouse.js'), 'utf8');
     const start = source.indexOf('async function assertRendererContextMenuPasteAndCutAreScopedAndUndoable()');
-    const end = source.indexOf('async function assertCellDeleteCannotModifyReadonlyDeck()', start);
+    const end = source.indexOf('module.exports =', start);
     const primary = Error('menu missing'), cleanup = Error('background host');
     let closed = false, restored = false;
     const context = {

@@ -86,7 +86,7 @@ def native_sources() -> set[str]:
 
 
 def parameter_sources() -> set[str]:
-    source = (ROOT / "src/core/keywordSchema.ts").read_text(encoding="utf-8")
+    source = (ROOT / "src/core/keywordSchemaCatalog.ts").read_text(encoding="utf-8")
     block = source.split("const PARAMETER_MANUAL_HELP:", 1)[1].split("function parameterFieldHelp", 1)[0]
     return {ast.literal_eval(text) for text in re.findall(r"'(?:\\.|[^'\\])*'", block)}
 

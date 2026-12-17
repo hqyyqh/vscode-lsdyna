@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const ts = require('typescript');
-const filename = path.resolve(__dirname, '../../src/extension.ts');
+const filename = path.resolve(__dirname, '../../src/client/runtime/hover/hoverActions.ts');
 const source = fs.readFileSync(filename, 'utf8'), parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
 const names = ['buildUnknownKeywordHoverMarkdown', 'handlePickSimilarKeywordHelpCommand'];
 const declarations = names.map(name => {
@@ -19,7 +19,9 @@ describe('similar keyword help document ownership', () => {
         const ea = editor(a), eb = editor(b), choices = new Map(), commands = [];
         let resolvePick, shown = 0;
         const vscode = { workspace: { textDocuments: [a, b] }, window: { activeTextEditor: ea,
-            showQuickPick: () => { shown++; return new Promise(resolve => { resolvePick = resolve; }); } },
+            showQuickPick: items => {
+                assert.ok(items.every(item => item.label === '*' + item.keyword && !item.description));
+                shown++; return new Promise(resolve => { resolvePick = resolve; }); } },
             commands: { executeCommand: async name => commands.push(name) },
             Position: class { constructor(line, character) { this.line = line; this.character = character; } },
             Selection: class { constructor(anchor, active) { this.anchor = anchor; this.active = active; } } };

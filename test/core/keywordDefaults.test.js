@@ -250,7 +250,7 @@ describe('keyword aliases and default valid keywords', () => {
         assert.equal(keywordValidator.resolveUnknownKeywordSeverity('off'), null);
         assert.equal(
             keywordValidator.resolveUnknownKeywordSeverity('nope'),
-            vscodeMock.DiagnosticSeverity.Error
+            vscodeMock.DiagnosticSeverity.Warning
         );
 
         const runWith = (severityMode) => {

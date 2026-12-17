@@ -449,7 +449,6 @@ describe('ManualIndexRepository', () => {
 
     it('searches each language with stable scores and deduplicates bilingual results', () => {
         const repository = new ManualIndexRepository(packRoot);
-
         // Default mode is keyword: title/keywords only (no preview noise).
         const englishKeyword = repository.search('material', 'en');
         assert.deepStrictEqual(englishKeyword.map(result => [result.location.sectionId, result.score]), [
@@ -474,7 +473,8 @@ describe('ManualIndexRepository', () => {
         assert.strictEqual(bilingual[0].score, 5000);
         assert.deepStrictEqual(bilingual[0].matchedLanguages, ['en', 'zh']);
 
-        assert.strictEqual(repository.search('*CONTROL_ONLY', 'en')[0].score, 4500);
+        const { score, matchedKeyword } = repository.search('*CONTROL_ONLY', 'en')[0];
+        assert.deepStrictEqual([score, matchedKeyword], [4500, '*CONTROL_ONLY']);
         assert.strictEqual(repository.search('Material Model', 'en')[0].score, 4000);
         assert.strictEqual(repository.search('Model', 'en')[0].score, 3000);
         assert.strictEqual(repository.search('selected model', 'en', 100, 'fulltext')[0].score, 1700);
@@ -526,5 +526,26 @@ describe('ManualIndexRepository', () => {
         assert.strictEqual(repository.resolveSectionPath('./documents/en/vol-i/chunks/node.md').sectionId, 'node');
         assert.strictEqual(repository.resolveSectionPath('documents\\zh\\vol-i\\chunks\\mat-024.md').sectionId, 'mat-024');
         assert.strictEqual(repository.resolveSectionPath('documents/en/missing.md'), null);
+    });
+});
+
+describe('ManualIndexRepository search matchKind', () => {
+    it('tags authoritative exact matches without promoting approximate fallbacks to top score', () => {
+        const packRoot = createFixturePack();
+        try {
+            const repository = new ManualIndexRepository(packRoot);
+            const exactHits = repository.search('*MAT_024', 'en', 100, 'keyword');
+            assert.strictEqual(exactHits[0].location.sectionId, 'mat-024');
+            assert.strictEqual(exactHits[0].matchKind, 'exact');
+            assert.strictEqual(exactHits[0].score, 5000);
+
+            const approxHits = repository.search('*MAT_024_UNKNOWN_OPT', 'en', 100, 'keyword');
+            assert.ok(approxHits.length >= 1);
+            assert.strictEqual(approxHits[0].location.sectionId, 'mat-024');
+            assert.strictEqual(approxHits[0].matchKind, 'approximate');
+            assert.ok(approxHits[0].score < 5000, 'approximate fallback must not receive authoritative 5000 score');
+        } finally {
+            fs.rmSync(packRoot, { recursive: true, force: true });
+        }
     });
 });

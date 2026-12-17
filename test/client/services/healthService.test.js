@@ -174,11 +174,11 @@ describe('createHealthService', () => {
 
         const statesById = Object.fromEntries(report.items.map(item => [item.id, item.state]));
         assert.strictEqual(report.ready, false);
-        assert.ok(report.issueCount >= 3);
+        assert.strictEqual(report.issueCount, 1);
         assert.strictEqual(statesById.manualsDir, 'warning');
-        assert.strictEqual(statesById.pdfFiles, 'warning');
-        assert.strictEqual(statesById.manualIndex, 'warning');
-        assert.strictEqual(statesById.sumatra, 'warning');
+        assert.strictEqual(statesById.pdfFiles, 'info');
+        assert.strictEqual(statesById.manualIndex, 'info');
+        assert.strictEqual(statesById.sumatra, 'info');
     });
 
     it('prefers Code.exe manualsDir over workspace when both exist', () => {

@@ -55,13 +55,20 @@ export interface ManualKeywordEntry extends ManualLocation {
     alternateLocations?: ManualLocation[];
 }
 
+export type ManualSearchMatchKind = 'exact' | 'section' | 'approximate' | 'title' | 'excerpt';
+
 export interface ManualSearchResult {
     /** Display title from the pack manifest, never a filesystem path. */
     volumeTitle?: string;
+    volumeLabel?: string;
+    chapterTitle?: string;
+    matchedKeyword?: string;
     location: ManualLocation;
     titleEn: string;
     titleZh?: string;
     preview: string;
     matchedLanguages: ManualLanguage[];
     score: number;
+    /** Authoritative match classification for search result ranking and display. */
+    matchKind?: ManualSearchMatchKind;
 }

@@ -23,7 +23,12 @@ export interface PersistedReaderState {
     languagePreference?: ManualReadingMode | 'auto';
     scrollY: number;
     scrollRatio?: number;
+    layout?: import('./readerProtocol').ReaderPosition['layout'];
+    /** Up to 8 most recently opened sections for quick return in the sidebar. */
+    recentLocations?: ManualLocation[];
 }
+
+const MAX_RECENT_LOCATIONS = 8;
 
 function canonicalRoot(packRoot: string): string {
     try {
@@ -106,7 +111,95 @@ export class ManualPackManager {
     saveState(packRoot: string, state: PersistedReaderState): void {
         const root = canonicalRoot(packRoot);
         if (!this.context.globalState || typeof this.context.globalState.update !== 'function') return;
-        Promise.resolve(this.context.globalState.update(stateKey(root), state)).then(undefined, () => {});
+        const key = stateKey(root);
+        const existing = typeof this.context.globalState.get === 'function'
+            ? this.context.globalState.get<PersistedReaderState | undefined>(key, undefined)
+            : undefined;
+        const next: PersistedReaderState = state.recentLocations === undefined && existing?.recentLocations
+            ? { ...state, recentLocations: existing.recentLocations }
+            : state;
+        Promise.resolve(this.context.globalState.update(key, next)).then(undefined, () => {});
+    }
+
+    /** Returns validated recently opened sections for this pack (most recent first). */
+    getRecentLocations(packRoot: string, repository: ManualIndexRepository): ManualLocation[] {
+        if (!this.context.globalState || typeof this.context.globalState.get !== 'function') return [];
+        const root = canonicalRoot(packRoot);
+        const saved = this.context.globalState.get<PersistedReaderState | undefined>(stateKey(root), undefined);
+        return this.sanitizeRecentLocations(saved?.recentLocations, repository);
+    }
+
+    /** Records an explicitly opened section in LRU order (capped at 8). */
+    recordRecentLocation(
+        packRoot: string,
+        repository: ManualIndexRepository,
+        location: ManualLocation,
+    ): ManualLocation[] {
+        const section = repository.getSection(location.manualId, location.sectionId);
+        if (!section) return this.getRecentLocations(packRoot, repository);
+        const current = this.getRecentLocations(packRoot, repository);
+        const entry: ManualLocation = {
+            manualId: section.manualId,
+            sectionId: section.sectionId,
+            anchorId: location.anchorId && section.anchors.includes(location.anchorId)
+                ? location.anchorId
+                : section.anchors[0] || null,
+            title: section.titleEn,
+            pdfPage: section.pdfPage ?? null,
+        };
+        const next = [
+            entry,
+            ...current.filter(item => item.manualId !== entry.manualId || item.sectionId !== entry.sectionId),
+        ].slice(0, MAX_RECENT_LOCATIONS);
+        if (this.context.globalState && typeof this.context.globalState.update === 'function') {
+            const key = stateKey(canonicalRoot(packRoot));
+            const existing = typeof this.context.globalState.get === 'function'
+                ? this.context.globalState.get<PersistedReaderState | undefined>(key, undefined)
+                : undefined;
+            const caps = repository.getCapabilities();
+            const merged: PersistedReaderState = existing
+                ? { ...existing, recentLocations: next }
+                : {
+                    manifestIdentity: repository.getManifestIdentity(),
+                    location: entry,
+                    language: caps.defaultLanguage,
+                    languagePreference: 'auto',
+                    readingMode: caps.defaultLanguage,
+                    scrollY: 0,
+                    scrollRatio: 0,
+                    recentLocations: next,
+                };
+            Promise.resolve(this.context.globalState.update(key, merged)).then(undefined, () => {});
+        }
+        return next;
+    }
+
+    private sanitizeRecentLocations(
+        raw: ManualLocation[] | undefined,
+        repository: ManualIndexRepository,
+    ): ManualLocation[] {
+        if (!Array.isArray(raw)) return [];
+        const seen = new Set<string>();
+        const out: ManualLocation[] = [];
+        for (const item of raw) {
+            if (!item || typeof item.manualId !== 'string' || typeof item.sectionId !== 'string') continue;
+            const dedupeKey = `${item.manualId}\0${item.sectionId}`;
+            if (seen.has(dedupeKey)) continue;
+            const section = repository.getSection(item.manualId, item.sectionId);
+            if (!section) continue;
+            seen.add(dedupeKey);
+            out.push({
+                manualId: section.manualId,
+                sectionId: section.sectionId,
+                anchorId: item.anchorId && section.anchors.includes(item.anchorId)
+                    ? item.anchorId
+                    : section.anchors[0] || null,
+                title: section.titleEn,
+                pdfPage: section.pdfPage ?? null,
+            });
+            if (out.length >= MAX_RECENT_LOCATIONS) break;
+        }
+        return out;
     }
 
     restoreState(packRoot: string, repository: ManualIndexRepository): PersistedReaderState | undefined {
@@ -133,6 +226,7 @@ export class ManualPackManager {
                 ? saved.languagePreference : saved.readingMode === 'bilingual' ? 'bilingual' : saved.language,
             readingMode: caps.canToggleLanguage && caps.features.sentenceMap && saved.readingMode === 'bilingual' ? 'bilingual' : language,
             scrollY: Number.isFinite(saved.scrollY) ? Math.max(0, saved.scrollY) : 0,
+            ...(saved.manifestIdentity === manifestIdentity && saved.layout ? { layout: saved.layout } : {}),
             scrollRatio: Number.isFinite(saved.scrollRatio) ? Math.min(1, Math.max(0, Number(saved.scrollRatio))) : 0,
         };
     }

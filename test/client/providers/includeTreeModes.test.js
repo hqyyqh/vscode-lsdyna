@@ -14,10 +14,34 @@ describe('include tree layout preferences', () => {
         provider.setSortMode('flat-size');
         const flatSize = provider.getChildren();
         assert.deepEqual(flatSize.map(n => path.basename(n.filePath)), ['part2.k', 'part10.k', 'root.k']);
-        assert.match(flatSize[0].description, /^sub • /);
+        assert.match(flatSize[0].description, /^• 100/);
+        assert.equal(flatSize[0].relDir, 'sub');
         provider.setSortMode('flat-name');
         assert.deepEqual(provider.getChildren().map(n => path.basename(n.filePath)), ['part2.k', 'part10.k', 'root.k']);
         assert.equal(new LsdynaIncludeTreeProvider({ workspaceState }).sortMode, 'flat-name');
         provider.setSortMode('tree'); assert.equal(provider.getChildren()[0], root);
+    });
+
+    it('keeps status before the shortest distinguishing folders without changing the tree or search path', () => {
+        const provider = new LsdynaIncludeTreeProvider();
+        const files = ['Front', 'Rear'].map(side => ({
+            filePath: path.resolve('Assembly', side, 'Left', 'Rail.k'),
+            relDir: 'Assembly/' + side + '/Left', children: [], fileSizeVal: 120,
+        }));
+        files[0].description = 'missing';
+        files[0].contextValue = 'file-missing';
+        provider.root = { filePath: path.resolve('Main.k'), children: files };
+        provider.setSortMode('flat-name');
+        const rails = provider.getChildren().filter(item => item.label === 'Rail.k');
+        assert.equal(rails[0].description, files[0].description + ' · Front/Left');
+        assert.equal(rails[0].command, undefined);
+        assert.match(rails[1].description, /^Rear\/Left • 120/);
+        assert.equal(rails[1].relDir, 'Assembly/Rear/Left');
+        provider.setSortMode('tree');
+        const children = provider.getChildren(provider.root);
+        assert.match(provider.getTreeItem(children[0]).description, / · Front\/Left$/);
+        assert.doesNotMatch(children[0].description, /Front/);
+        provider.root.children.pop();
+        assert.equal(provider.getTreeItem(provider.getChildren(provider.root)[0]), files[0]);
     });
 });

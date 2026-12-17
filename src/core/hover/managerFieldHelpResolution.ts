@@ -2,7 +2,7 @@ import {
     CONTACT_FIELD_LABEL_SYNONYMS, getVerifiedPrefixLayout, getEnglishFieldHelp, getLocalizedFieldHelp,
     getFiniteRenderedCardsForLookup, lookupKeywordSchema,
     type KeywordLookup, type KeywordField, type KeywordCard, type KeywordSchema,
-} from '../keywordSchema';
+} from '../keywordSchemaCatalog';
 
 type Field = { name: string; position: number; width: number; cardIndex?: number; originalName?: string };
 const normalize = (name: string) => String(name || '').trim().toUpperCase();

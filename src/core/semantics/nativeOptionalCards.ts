@@ -23,12 +23,4 @@ export function nativeOptionalCardControl(keyword: string, rule: any): any | nul
     return binding;
 }
 
-/** A parser accepting a suffix with no record effect does not establish a GUI option. */
-export function nativeFormSelectors(rule: any): any[] {
-    return (rule.selectors || []).flatMap((selector: any) => {
-        const values = String(rule.ownerDefinitionFile || '').startsWith('native-spelling:')
-            ? (selector.values || []).filter((value: any) => value.cards?.length > 0)
-            : selector.values;
-        return values?.length ? [{ ...selector, values }] : [];
-    });
-}
+export { nativeFormSelectors } from "./catalogInputFormCatalogV4";

@@ -386,7 +386,7 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
     function jump(editor: any, direction: 1 | -1): boolean {
         if (!editor?.document) return false;
         const marks = getMarksForDocument(editor.document);
-        const lines = orderedMarkLines(marks);
+        const lines = orderedMarkLines(marks).sort((a, b) => a - b);
         if (lines.length === 0) return false;
         const cur = editor.selection?.active?.line ?? 0;
         let target: number | null = null;
@@ -534,11 +534,11 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
         const title = kind === 'origin'
             ? (deps.getMessage?.('changeMarksDiffSinceOpened') || 'Since opened')
             : (deps.getMessage?.('changeMarksDiffUnsaved') || 'Unsaved changes');
-        const left = vscode.Uri.parse(
-            `${SCHEME}:${kind}?snapshot=${randomUUID()}`,
-        );
+        const left = vscode.Uri.parse(`${SCHEME}:${kind}?snapshot=${randomUUID()}`);
         const diffKey = uriKey({ uri: left });
         diffBaselines.set(diffKey, kind === 'origin' ? session.originText : session.savePointText);
+        // ponytail: FIFO cap at 20 diff snapshots; raise if >20 concurrent diffs are needed.
+        while (diffBaselines.size > 20) diffBaselines.delete(diffBaselines.keys().next().value!);
         try {
             await vscode.commands.executeCommand('vscode.diff', left, document.uri, title);
         } catch (error) {

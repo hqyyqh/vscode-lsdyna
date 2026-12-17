@@ -64,6 +64,6 @@ describe('native authority in editor entry points', () => {
         assert.equal(result.status, 'valid');
         assert.equal(result.sourceProfileOrigin, "keyword-catalog");
         assert.ok(result.sourceProfileId.startsWith('lspp:'));
-        assert.match(api.keywordStructureCheckMessage(result), /LSPP/);
+        assert.match(api.keywordStructureCheckMessage(result), /built-in keyword rules/);
     });
 });

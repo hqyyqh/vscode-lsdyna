@@ -1,9 +1,10 @@
 'use strict';
 
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { displayPathLabels } from './displayPathLabels';
+import { displayPathLabels } from '../shared/displayPathLabels';
 import { Messenger } from 'vscode-messenger';
 import type { WebviewIdMessageParticipant } from 'vscode-messenger-common';
 import {
@@ -77,6 +78,7 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
 
     showPanel(title: string): vscode.WebviewPanel {
         if (this.panel) {
+            this.panel.title = title;
             this.panel.reveal(this.panel.viewColumn ?? vscode.ViewColumn.Beside);
             return this.panel;
         }
@@ -110,6 +112,10 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
             this.messenger.sendNotification(KeywordOptionsStateChangedNotification, this.participant, this.state);
         }
         return this.state;
+    }
+
+    setPanelTitle(title: string): void {
+        if (this.panel) this.panel.title = title;
     }
 
     getState(): KeywordOptionsViewState { return this.state; }
@@ -228,7 +234,7 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
         const script = webview.asWebviewUri(vscode.Uri.file(path.join(dist, entry.file)));
         const css = (entry.css || []).map((file: string) =>
             `<link rel="stylesheet" href="${webview.asWebviewUri(vscode.Uri.file(path.join(dist, file)))}">`).join('');
-        const nonce = Math.random().toString(36).slice(2);
+        const nonce = crypto.randomBytes(18).toString('base64');
         const csp = `default-src 'none'; img-src ${webview.cspSource}; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'`;
         return `<!doctype html><html lang="${this.state.locale === 'zh' ? 'zh-CN' : 'en'}"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1">${css}</head><body><div id="root"></div><script nonce="${nonce}" type="module" src="${script}"></script></body></html>`;
     }

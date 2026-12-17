@@ -1,3 +1,4 @@
+import { applyOptionalCardCountDraft, nativeSelectorDrafts } from './keywordManagerDrafts';
 /** Keyword Manager commit service. VS Code lifecycle stays in the entry point. */
 const vscode = require('vscode');
 const i18n = require('../../core/i18n');
@@ -76,10 +77,7 @@ export function createKeywordManagerApply(host: {
             model.targetKeyword,
             { provisional },
         );
-        if (Object.prototype.hasOwnProperty.call(model.draftControlState || {}, 'optional-cards')) {
-            const count = String(model.draftControlState['optional-cards']);
-            result.requestedOptionalCardCount = count === '' ? 0 : /^[1-9]\d*$/.test(count) ? Number(count) : NaN;
-        }
+        applyOptionalCardCountDraft(result, model.draftControlState);
         keywordManagerPrepareCatalogInputFormLayout(
             document,
             model.keywordLine,
@@ -89,7 +87,7 @@ export function createKeywordManagerApply(host: {
             model.selectedFormRuleId || null,
         );
         keywordManagerPrepareCatalogSelectorLayout(document, model.keywordLine, result,
-            Object.fromEntries(Object.entries(model.resolvedTargetState || {}).filter(([id]) => id !== 'optional-cards')),
+            nativeSelectorDrafts(model.resolvedTargetState),
             false, model.fieldDrafts || {});
         const unavailableMessage = () => i18n.get(
             result.plan?.reason === 'lspp-input-form-field-draft-invalid' ? 'keywordManagerDraftLayoutUnavailable'

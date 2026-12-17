@@ -1,7 +1,5 @@
-export type NativeParameterContext = {
-    readonly documentVersion: number;
-    resolve(raw: string, line: number, allowReal?: boolean): { resolved: boolean; value?: number; reasons?: string[] };
-};
+import type { NativeParameterContext } from './nativeControlResolver';
+export { nativeControlResolver, type NativeParameterContext } from './nativeControlResolver';
 
 /** Host validates snapshot freshness and root selection before constructing this context. */
 export function createNativeParameterContext(referenceIndex: any, documentPath: string,
@@ -19,16 +17,5 @@ export function createNativeParameterContext(referenceIndex: any, documentPath: 
         const result = (allowReal ? analyzeNumericParameterValueAtLocation : analyzeIntegerParameterValueAtLocation)(parameterIndex, raw, { documentPath, lineIndex: line });
         return !allowReal && result.resolved && (result.value < -2147483648 || result.value > 2147483647)
             ? { resolved: false, reasons: ['parameter-control-outside-int32'] } : result;
-    } };
-}
-
-export function nativeControlResolver(context: NativeParameterContext | undefined, recordLines: number[] = [], allowReal = false) {
-    const reasons = new Set<string>();
-    return { reasons, resolve(raw: string, row: number): string {
-        if (!raw.includes('&') && !raw.trim().startsWith('<')) return raw;
-        const result = context?.resolve(raw, recordLines[row], allowReal);
-        if (result?.resolved) return String(result.value);
-        for (const reason of result?.reasons || ['parameter-context-unavailable']) reasons.add(reason);
-        return raw;
     } };
 }

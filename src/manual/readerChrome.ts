@@ -10,6 +10,7 @@ import type { ReaderChromeIdentity } from './readerProtocol';
 import {
     buildChapterGroups,
     findChapterKeyForSection,
+    formatShortVolumeTitle,
     type SidebarSectionLike,
 } from './manualSidebarTree';
 
@@ -25,13 +26,15 @@ export function readerChromeIdentity(
     documents: ChromeDocumentLike[],
     sections: SidebarSectionLike[],
     location: Pick<ManualLocation, 'manualId' | 'sectionId'>,
+    uiLocale: 'en' | 'zh' = 'en',
 ): ReaderChromeIdentity {
     const volume = documents.find(doc => doc.manualId === location.manualId);
-    const volumeTitle = (volume?.title || location.manualId || '').trim() || location.manualId;
+    const rawVolumeTitle = (volume?.title || location.manualId || '').trim() || location.manualId;
+    const volumeTitle = formatShortVolumeTitle(rawVolumeTitle) || rawVolumeTitle;
     const groups = buildChapterGroups(sections);
     const chapterKey = findChapterKeyForSection(groups, location.sectionId);
     const group = chapterKey ? groups.find(g => g.key === chapterKey) : undefined;
-    const chapterLabel = (group?.label || '').trim();
+    const chapterLabel = ((uiLocale === 'zh' && group?.labelZh) ? group.labelZh : group?.label || '').trim();
     return {
         volumeTitle,
         chapterLabel,

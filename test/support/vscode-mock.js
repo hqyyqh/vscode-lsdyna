@@ -178,7 +178,7 @@ module.exports = {
         parse: value => ({ fsPath: value, scheme: String(value).split(':')[0], toString: () => value })
     },
     FoldingRange: class FoldingRange { constructor(s, e) { this.start = s; this.end = e; } },
-    DocumentSymbol: class DocumentSymbol {},
+    DocumentSymbol: class DocumentSymbol { constructor(name, detail, kind, range, selectionRange) { Object.assign(this, { name, detail, kind, range, selectionRange }); } },
     DocumentLink: class DocumentLink { constructor(r, t) { this.range = r; this.target = t; } },
     InlayHint: class InlayHint { constructor(p, l) { this.position = p; this.label = l; } },
     InlayHintKind: { Parameter: 2 },
@@ -188,6 +188,7 @@ module.exports = {
     ThemeColor: class ThemeColor {
         constructor(id) { this.id = id; }
     },
+    QuickPickItemKind: { Separator: -1, Default: 0 },
     ThemeIcon: class ThemeIcon {},
     TreeItem: class TreeItem { constructor(l, s) { this.label = l; this.collapsibleState = s; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },

@@ -65,7 +65,7 @@ describe('manager commit document and preview identity', () => {
 
 describe('manager transition answers stay with the prompted proposal', () => {
     const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript');
-    const filename = path.resolve(__dirname, '../../../src/extension.ts');
+    const filename = path.resolve(__dirname, '../../../src/client/runtime/keywordOptions/registerKeywordManager.ts');
     const parsed = ts.createSourceFile(filename, fs.readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true);
     const names = ['refreshKeywordOptionsView', 'refreshSelectedKeywordOptions', 'confirmKeywordManagerTransition'];
     const closures = new Map();
@@ -107,7 +107,7 @@ describe('manager transition answers stay with the prompted proposal', () => {
         const prepare = async stage => { if (boundary === stage) { preparationStarted(); await preparing; } };
         const parameterContext = { flush: async () => { await prepare('parameters'); return false; } };
         const context = { module: { exports: {} }, vscode, i18n, keywordOptionsModel: initial,
-            nativeParameterContextForDocument: () => parameterContext,
+            documentUriIdentity: doc => doc.uri.fsPath, nativeParameterContextForDocument: () => parameterContext,
             getMainDeckContextForDocumentPath: () => ({ state: 'none' }),
             nativeParameterRootVersions: new Map(), normalizeSnapshotRootKey: value => value,
             setTimeout: callback => { void prepare('yield').then(callback); },
@@ -122,9 +122,9 @@ describe('manager transition answers stay with the prompted proposal', () => {
                 assert.equal(keyword, '*NODE'); return prepare('semantic');
             } }),
             require: request => {
-                if (request === './core/keywordSchema') return { prepareKeywordSchema: () => prepare('schema'),
+                if (request === '../../../core/keywordSchema') return { prepareKeywordSchema: () => prepare('schema'),
                     prepareFieldHelpTextIndex: () => prepare('help') };
-                assert.equal(request, "./core/semantics/catalogNativeFileLayout");
+                assert.equal(request, "../../../core/semantics/catalogNativeFileLayout");
                 return require("../../../src/core/semantics/catalogNativeFileLayout");
             },
             buildKeywordOptionViewModel: (_editor, line, staged) => modelFor(line, staged.fieldDrafts || {}),

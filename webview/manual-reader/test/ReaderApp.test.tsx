@@ -42,7 +42,8 @@ describe('ReaderApp', () => {
 
     it('retains chapter identity and separate navigation groups', () => {
         render(<ReaderApp initialState={state} transport={transport()} />);
-        expect(screen.getByText('Volume I · Control')).toBeInTheDocument();
+        expect(screen.getByText('Volume I')).toBeInTheDocument();
+        expect(screen.queryByText('Volume I · Control')).not.toBeInTheDocument();
         const title = document.querySelector('.reader-toolbar__title');
         expect(title).toBeTruthy();
         expect(title).toHaveTextContent('Control');
@@ -102,9 +103,17 @@ describe('ReaderApp', () => {
         expect(details.open).toBe(false);
     });
 
-    it('shows the result volume alongside the title and excerpt', async () => {
+    it('distinguishes a truncated search and shows the matched keyword on indirect hits', async () => {
+        const results = [{ ...searchResults[1], matchedKeyword: '*MAT' }];
+        render(<ReaderApp initialState={{ ...state, search: { ...state.search, query: '*MAT', results, truncated: true } }} transport={transport()} />);
+        await userEvent.click(screen.getByRole('button', { name: 'Search manuals' }));
+        expect(screen.getByRole('status')).toHaveTextContent('Showing the first 100 results');
+        expect(screen.getByText('*MAT')).toBeInTheDocument();
+    });
+
+    it('shows the result volume alongside the title and excerpt in excerpt mode', async () => {
         const user = userEvent.setup();
-        render(<ReaderApp initialState={{ ...state, search: { ...state.search, query: 'material', results: searchResults } }} transport={transport()} />);
+        render(<ReaderApp initialState={{ ...state, search: { ...state.search, mode: 'fulltext', query: 'material', results: searchResults } }} transport={transport()} />);
         await user.click(screen.getByRole('button', { name: 'Search manuals' }));
         const option = screen.getAllByRole('option').find(option => option.textContent?.includes('Volume II'))!;
         expect(option).toHaveTextContent('Volume II');
@@ -229,11 +238,12 @@ describe('ReaderApp', () => {
         await user.click(screen.getByRole('button', { name: 'Search manuals' }));
 
         expect(screen.getByRole('status')).toHaveTextContent('2 results');
+        expect(screen.queryByText('Selected material model.')).not.toBeInTheDocument();
         expect(screen.getAllByText(/material/i, { selector: 'mark' }).length).toBeGreaterThan(0);
         const input = screen.getByRole('searchbox');
         await user.type(input, '{ArrowDown}{ArrowUp}{End}{Home}{End}{Enter}');
 
-        expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, target: searchResults[1].location });
+        expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, position: expect.any(Object), target: searchResults[1].location });
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
     });
 
@@ -290,11 +300,11 @@ describe('ReaderApp', () => {
     });
 
     it('tracks the wrapped toolbar height for anchor and overlay offsets', () => {
-        let observerCallback: ResizeObserverCallback | undefined;
+        const callbacks: ResizeObserverCallback[] = [];
         const observe = vi.fn();
         const disconnect = vi.fn();
         class ResizeObserverMock {
-            constructor(callback: ResizeObserverCallback) { observerCallback = callback; }
+            constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
             observe = observe;
             disconnect = disconnect;
             unobserve = vi.fn();
@@ -305,7 +315,7 @@ describe('ReaderApp', () => {
         const toolbar = screen.getByRole('banner');
         Object.defineProperty(toolbar, 'getBoundingClientRect', { configurable: true, value: () => ({ height: 86 }) });
 
-        act(() => observerCallback?.([], {} as ResizeObserver));
+        act(() => callbacks.forEach(callback => callback([], {} as ResizeObserver)));
 
         expect(observe).toHaveBeenCalledWith(toolbar);
         expect(document.documentElement.style.getPropertyValue('--reader-toolbar-height')).toBe('86px');
@@ -350,12 +360,12 @@ describe('ReaderApp', () => {
         await act(async () => { vi.advanceTimersByTime(300); });
         await user.click(screen.getByRole('link', { name: 'Next' }));
 
-        expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, target: 'back' });
-        expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, target: 'nextSection' });
-        expect(client.request).toHaveBeenCalledWith('reader/toggleLanguage', { revision: 4, mode: 'en', anchorId: null });
+        expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, position: expect.any(Object), target: 'back' });
+        expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, position: expect.any(Object), target: 'nextSection' });
+        expect(client.request).toHaveBeenCalledWith('reader/toggleLanguage', { revision: 4, mode: 'en', position: expect.objectContaining({ anchorId: null }) });
         expect(client.request).toHaveBeenCalledWith('reader/openPdf', { revision: 4 });
         expect(client.request).toHaveBeenCalledWith('reader/search', { revision: 4, query: 'dt2ms', scope: 'both', mode: 'keyword' });
-        expect(client.request).toHaveBeenCalledWith('reader/openLink', { revision: 4, href: 'next.md' });
+        expect(client.request).toHaveBeenCalledWith('reader/openLink', { revision: 4, position: expect.any(Object), href: 'next.md' });
         vi.useRealTimers();
     });
 
@@ -493,7 +503,7 @@ describe('ReaderApp', () => {
         // Optimistic flip before host returns; no Working banner.
         expect(toggle).toHaveValue('en');
         expect(screen.queryByText(/正在处理|Working/i)).not.toBeInTheDocument();
-        expect(client.request).toHaveBeenCalledWith('reader/toggleLanguage', { revision: 4, mode: 'en', anchorId: null });
+        expect(client.request).toHaveBeenCalledWith('reader/toggleLanguage', { revision: 4, mode: 'en', position: expect.objectContaining({ anchorId: null }) });
 
         await act(async () => { resolveToggle(true); });
         act(() => client.emit({ ...zhState, revision: 5, language: 'en' }));
@@ -516,15 +526,65 @@ describe('ReaderApp', () => {
 
     it('restores scroll and reports debounced scroll state', async () => {
         vi.useFakeTimers();
+        vi.stubGlobal('innerHeight', 500);
+        Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 1000 });
         const client = transport();
         render(<ReaderApp initialState={state} transport={client} />);
-        expect(window.scrollTo).toHaveBeenCalledWith(0, 180);
+        expect(window.scrollTo).toHaveBeenCalledWith({ top: 180, behavior: 'instant' });
 
         Object.defineProperty(window, 'scrollY', { configurable: true, value: 245 });
         fireEvent.scroll(window);
         await vi.advanceTimersByTimeAsync(250);
-        expect(client.notify).toHaveBeenCalledWith('reader/scrollChanged', { revision: 4, scrollY: 245, scrollRatio: expect.any(Number), anchorId: null });
+        expect(client.notify).toHaveBeenCalledWith('reader/scrollChanged', { revision: 4, layout: expect.any(Object), scrollY: 245, scrollRatio: expect.any(Number), anchorId: null });
         vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    it('keeps fractional history pixels, guards search revisions and flushes a fast external departure', () => {
+        const client = transport();
+        Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 60000 });
+        const layout = { mode: 'zh' as const, width: 0, height: 0, scale: 1, line: 60, offset: 190.75 };
+        const saved = { ...state, positioning: { id: 4, intent: 'history' as const },
+            restore: { anchorId: 'saved', scrollY: 27313.25, scrollRatio: .5, layout },
+            content: { ...documentContent, markdown: '<a id="saved"></a>title' } };
+        const scroll = vi.mocked(window.scrollTo);
+        scroll.mockClear();
+        render(<ReaderApp initialState={saved} transport={client} />);
+        expect(scroll).toHaveBeenLastCalledWith({ top: 27313.25, behavior: 'instant' });
+        act(() => client.emit({ ...saved, revision: 5 }));
+        expect(scroll).toHaveBeenCalledTimes(1);
+        Object.defineProperty(window, 'scrollY', { configurable: true, value: 29423.33 });
+        fireEvent.scroll(window);
+        act(() => client.emit({ ...saved, revision: 6, positioning: { id: 6, intent: 'external' } }));
+        expect(client.notify).toHaveBeenCalledWith('reader/scrollChanged', expect.objectContaining({
+            departed: true, revision: 5, scrollY: 29423.33,
+        }));
+    });
+
+    it.each([-12.5, 48.25])('retains a signed %s px reading offset when the language changes', offset => {
+        const client = transport();
+        const geometry = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+            .mockImplementation(function (this: Element) {
+                return this.id === 'saved' ? new DOMRect(0, 300, 160, 50) : new DOMRect();
+            });
+        const height = Object.getOwnPropertyDescriptor(document.documentElement, 'scrollHeight');
+        try {
+            vi.stubGlobal('scrollY', 200);
+            vi.stubGlobal('innerHeight', 600);
+            Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 4000 });
+            const layout = { mode: 'zh' as const, width: 640, height: 5000, scale: 1, line: 60, offset };
+            render(<ReaderApp initialState={{
+                ...state, language: 'en', positioning: { id: 5, intent: 'reflow' },
+                content: { ...documentContent, markdown: '<a id="saved"></a>text' },
+                restore: { anchorId: 'saved', scrollY: 1350, scrollRatio: .3, layout },
+            }} transport={client} />);
+            expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 200 + 300 - 60 - offset, behavior: 'instant' });
+        } finally {
+            geometry.mockRestore();
+            vi.unstubAllGlobals();
+            if (height) Object.defineProperty(document.documentElement, 'scrollHeight', height);
+            else Reflect.deleteProperty(document.documentElement, 'scrollHeight');
+        }
     });
 
     it('restores by anchor, then ratio, and finally absolute scroll', () => {
@@ -544,12 +604,12 @@ describe('ReaderApp', () => {
         Object.defineProperty(window, 'innerHeight', { configurable: true, value: 200 });
         scrollTo.mockClear();
         const ratio = render(<ReaderApp initialState={{ ...state, restore: { anchorId: 'missing', scrollY: 120, scrollRatio: .5 } }} transport={client} />);
-        expect(scrollTo).toHaveBeenCalledWith(0, 400);
+        expect(scrollTo).toHaveBeenCalledWith({ top: 400, behavior: 'instant' });
         ratio.unmount();
 
         scrollTo.mockClear();
         render(<ReaderApp initialState={{ ...state, restore: { anchorId: 'missing', scrollY: 120, scrollRatio: 0 } }} transport={client} />);
-        expect(scrollTo).toHaveBeenCalledWith(0, 120);
+        expect(scrollTo).toHaveBeenCalledWith({ top: 120, behavior: 'instant' });
     });
 
     it('tracks anchors and rAF progress, reports ratios, and offers reduced-motion back to top', async () => {
@@ -580,12 +640,13 @@ describe('ReaderApp', () => {
             restore: { anchorId: null, scrollY: 0, scrollRatio: 0 },
         }} transport={client} />);
         const anchor = document.getElementById('control')!;
+        vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 100, 20));
         act(() => intersectionCallback?.([{ target: anchor, isIntersecting: true } as unknown as IntersectionObserverEntry], {} as IntersectionObserver));
         fireEvent.scroll(window);
         await vi.advanceTimersByTimeAsync(250);
 
         expect(screen.getByRole('progressbar', { name: 'Reading progress' })).toHaveAttribute('aria-valuenow', '50');
-        expect(client.notify).toHaveBeenCalledWith('reader/scrollChanged', { revision: 4, anchorId: 'control', scrollY: 400, scrollRatio: .5 });
+        expect(client.notify).toHaveBeenCalledWith('reader/scrollChanged', { revision: 4, layout: expect.any(Object), anchorId: 'control', scrollY: 400, scrollRatio: .5 });
         fireEvent.click(screen.getByRole('button', { name: 'Back to top' }));
         expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
         vi.useRealTimers();

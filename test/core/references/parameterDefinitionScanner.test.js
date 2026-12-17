@@ -182,3 +182,14 @@ describe('parameterDefinitionScanner', () => {
         assert.equal(events[0].dflag, 1);
     });
 });
+
+it('reads input format from the scanned header without loading trailing comments', async () => {
+    const events = await scanParameterEventsFromFileIndex({ keywordBlocks: [
+        { keyword: '*KEYWORD', rawKeyword: '*KEYWORD LONG=Y' },
+        { keyword: '*PARAMETER', startLine: 2 },
+    ] }, async block => {
+        assert.equal(block.keyword, '*PARAMETER');
+        return '*PARAMETER\n' + 'ICID'.padEnd(20) + '100'.padStart(20);
+    });
+    assert.equal(events[0].value, 100);
+});

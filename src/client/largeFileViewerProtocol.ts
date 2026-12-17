@@ -36,6 +36,7 @@ export type LargeFileSelectedField = {
 export type LargeFileViewerState = {
     revision: number;
     dirty?: boolean;
+    columnGuidesEnabled?: boolean;
     viewer?: string;
     editError?: string;
     locale?: 'en' | 'zh';

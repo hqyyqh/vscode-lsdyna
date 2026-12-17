@@ -1,9 +1,8 @@
-import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ManualReadingMode, ManualLocation, ManualSearchMode, ManualSearchScope, ReaderViewModel } from '../../../src/manual/readerProtocol';
 import { MarkdownDocument } from './MarkdownDocument';
 import {
     FONT_SCALE_DEFAULT,
-    applyFontScaleCssVar,
     canStepFontScale,
     formatFontScalePercent,
     loadFontScaleFromStorage,
@@ -15,7 +14,7 @@ import { ReaderToolbar } from './ReaderToolbar';
 import { RequestStatusBanner } from './RequestStatusBanner';
 import { SearchPopover } from './SearchPopover';
 import { Codicon } from '../../shared/Codicon';
-import { useReadingPosition, useRestoreReadingPosition } from './useReadingPosition';
+import { useReadingPosition } from './useReadingPosition';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const FONT_SCALE_PERSIST_MS = 150;
@@ -102,17 +101,17 @@ export function ReaderApp({ initialState, transport }: ReaderAppProps): React.JS
     const skipNextSearchSync = useRef(false);
     const lastSearchKeyRef = useRef<string | null>(null);
     const fontScalePersistTimer = useRef<number | null>(null);
-    viewRef.current = view;
+    // A pending transition still shows the outgoing document. Tag its snapshot with
+    // the revision actually mounted, even across rapid sidebar selections.
+    useLayoutEffect(() => { viewRef.current = view; }, [view]);
     const locale = view?.uiLocale || 'en';
     const messages = useMemo(() => readerMessages(locale), [locale]);
     const imageLabels = useMemo(() => ({ open: messages.openImage, preview: messages.imagePreview, zoomIn: messages.zoomIn, zoomOut: messages.zoomOut, reset: messages.resetImage, close: messages.closeImage }), [messages]);
     const fontScalePercentLabel = useMemo(() => formatFontScalePercent(fontScale), [fontScale]);
-    useRestoreReadingPosition(view);
-    const reading = useReadingPosition(view, transport);
+    const { capture, ...reading } = useReadingPosition(view, transport, fontScale);
 
     // Apply content font scale without re-rendering markdown (CSS variable only).
     useEffect(() => {
-        applyFontScaleCssVar(fontScale);
         if (fontScalePersistTimer.current != null) {
             window.clearTimeout(fontScalePersistTimer.current);
         }
@@ -153,16 +152,20 @@ export function ReaderApp({ initialState, transport }: ReaderAppProps): React.JS
     }, []);
 
     const applyState = useCallback((next: ReaderViewModel) => {
+        const current = viewRef.current;
+        if (current && next.revision > current.revision && next.positioning?.intent === 'external'
+            && next.positioning.id !== current.positioning?.id) {
+            transport.notify('reader/scrollChanged', { revision: current.revision, departed: true, ...capture() });
+        }
         // Large document swaps (e.g. language toggle) are non-urgent vs input.
         startTransition(() => {
             setView(current => {
                 if (current && next.revision <= current.revision) return current;
-                viewRef.current = next;
                 return next;
             });
         });
         setReadyFailed(false);
-    }, []);
+    }, [capture, transport]);
 
     useEffect(() => transport.onStateChanged(applyState), [applyState, transport]);
     useEffect(() => {
@@ -234,30 +237,24 @@ export function ReaderApp({ initialState, transport }: ReaderAppProps): React.JS
             if (!silent) setPendingCount(count => Math.max(0, count - 1));
         });
     }, [transport]);
-    const navigate = useCallback((target: string | ManualLocation) => request('reader/navigate', { target }), [request]);
-    const openLink = useCallback((href: string) => request('reader/openLink', { href }), [request]);
+    const navigate = useCallback((target: string | ManualLocation) => request('reader/navigate', { target, position: capture() }), [request, capture]);
+    const openLink = useCallback((href: string) => request('reader/openLink', { href, position: capture() }), [request, capture]);
     const openPdf = useCallback(() => request('reader/openPdf', {}, { silent: true }), [request]);
     const toggleLanguage = useCallback((mode: ManualReadingMode) => {
         const current = viewRef.current;
         // Pack capability only — English VS Code UI may still read bilingual packs.
         if (!current || current.canToggleLanguage === false) return;
         setOptimisticLanguage(mode);
-        const anchors = [...document.querySelectorAll<HTMLElement>('.markdown-body [data-unit-id][id], .markdown-body a[id]')];
-        const top = document.querySelector('.reader-toolbar')?.getBoundingClientRect().bottom ?? 48;
-        const anchor = anchors.filter(node => {
-            const rect = node.getBoundingClientRect();
-            return rect.bottom > top && rect.right > 0 && rect.left < window.innerWidth;
-        }).sort((a, b) => Math.abs(a.getBoundingClientRect().top - top) - Math.abs(b.getBoundingClientRect().top - top))[0];
-        const anchorId = anchor?.id || current.restore.anchorId;
+        const position = capture();
         const revision = current.revision;
         // Silent: no Working… banner (same rationale as PDF). Roll back pill if host rejects.
-        void transport.request('reader/toggleLanguage', { revision, mode, anchorId }).then(result => {
+        void transport.request('reader/toggleLanguage', { revision, mode, position }).then(result => {
             if (result === false && viewRef.current?.revision === revision) setRequestError(messages.requestRejected);
         }, error => {
             console.error('Reader language change failed', error);
             if (viewRef.current?.revision === revision) setRequestError(messages.requestFailed);
         }).finally(() => setOptimisticLanguage(null));
-    }, [transport, messages]);
+    }, [transport, messages, capture]);
     const closeSearch = useCallback(() => {
         setSearchOpen(false);
         searchButtonRef.current?.focus();
@@ -274,16 +271,17 @@ export function ReaderApp({ initialState, transport }: ReaderAppProps): React.JS
         });
     }, []);
 
-    const performSearch = useCallback((force = false) => {
+    const performSearch = useCallback((force = false, modeOverride?: ManualSearchMode) => {
         const current = viewRef.current;
         if (!current) return;
         const revision = current.revision;
         const effectiveScope = current.search.scope;
-        const effectiveMode: ManualSearchMode = mode === 'fulltext' ? 'fulltext' : 'keyword';
+        const effectiveMode: ManualSearchMode = (modeOverride ?? mode) === 'fulltext' ? 'fulltext' : 'keyword';
         const key = searchKey(query, effectiveScope, effectiveMode);
-        // Skip duplicate live searches (e.g. re-open with unchanged query).
+        // Skip duplicate live searches (e.g. re-open with unchanged query and intact results).
         if (!force && lastSearchKeyRef.current === key && current.search.query === query
-            && current.search.mode === effectiveMode) {
+            && current.search.mode === effectiveMode
+            && (query.trim() === '' || current.search.results.length > 0)) {
             setSearchPending(false);
             return;
         }
@@ -358,12 +356,13 @@ export function ReaderApp({ initialState, transport }: ReaderAppProps): React.JS
             mode={mode}
             language={view.language}
             results={view.search.results}
+            truncated={view.search.truncated}
             pending={searchPending}
             error={searchError}
             messages={messages}
             searchButtonRef={searchButtonRef}
             onQueryChange={setQuery}
-            onModeChange={setMode}
+            onModeChange={nextMode => { setMode(nextMode); if (query.trim()) performSearch(true, nextMode); }}
             onSubmit={() => performSearch(true)}
             onNavigate={navigate}
             onClose={closeSearch}

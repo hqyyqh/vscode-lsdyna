@@ -68,9 +68,11 @@ describe('Shared entity index budget', () => {
         available=0;
         assert.equal(budget.memoryBytes,819 * MiB); assert.equal(reads,1); assert(Object.isFrozen(budget));
     });
-    it('keeps numeric settings and changes only the default to auto', () => {
+    it('keeps auto default editable in Settings UI and accepts numeric string overrides', () => {
         const setting = Object.assign({}, ...[require('../../../package.json').contributes.configuration].flat().map(group => group.properties))['lsdyna.cache.entityIndexMemoryMaxMiB'];
-        assert.equal(setting.default,'auto'); assert.deepEqual(setting.type,['number','string']);
-        assert.equal(setting.minimum,128); assert.equal(setting.maximum,4096); assert.equal(setting.pattern,'^auto$');
+        assert.equal(setting.default, 'auto');
+        assert.equal(setting.type, 'string');
+        assert.equal(setting.pattern, '^(auto|[1-9]\\d{2,3})$');
+        assert.equal(entityIndexBudget('512', undefined, memory()).memoryBytes, 512 * MiB);
     });
 });

@@ -1,0 +1,589 @@
+'use strict';
+const { FIXTURE_DIR, makeEditableEditor } = require('./extensionFixtures');
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const {
+    fakeDoc,
+    vscodeMock
+} = require("../support/helpers");
+const i18n = require("../../src/core/i18n");
+const extensionModule = require("../../src/extension");
+const {
+    findParameterDefinitions,
+    findParameterReferences,
+    LsdynaDefinitionProvider,
+    LsdynaReferenceProvider,
+    LsdynaRenameProvider,
+    getParameterAtCursor,
+    LsdynaFieldHoverProvider,
+    LsdynaParameterCodeLensProvider
+} = extensionModule._internals;
+
+// ---------------------------------------------------------------------------
+// findParameterDefinitions
+// ---------------------------------------------------------------------------
+
+describe('findParameterDefinitions', () => {
+    it('handles indented mixed-case parameter keywords', () => {
+        const doc = fakeDoc('  *parameter\nR  tEnd  5.0\n\t*parameter_expression\nR  dtPlot  tEnd/100.0\n');
+        const defs = findParameterDefinitions(doc);
+
+        assert.ok(defs.has('tEnd'));
+        assert.ok(defs.has('dtPlot'));
+        assert.equal(findParameterReferences(doc).filter(ref => ref.name === 'tEnd').length, 1);
+    });
+
+    it('finds basic *PARAMETER definitions', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\nI  count  10\n');
+        const defs = findParameterDefinitions(doc);
+        assert.equal(defs.size, 2);
+        assert.ok(defs.has('tEnd'));
+        assert.equal(defs.get('tEnd')[0].value, '5.0');
+        assert.equal(defs.get('count')[0].value, '10');
+    });
+
+    it('finds *PARAMETER_EXPRESSION definitions', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n*PARAMETER_EXPRESSION\nR  dtPlot  tEnd/100.0\n');
+        const defs = findParameterDefinitions(doc);
+        assert.ok(defs.has('dtPlot'));
+        assert.equal(defs.get('dtPlot')[0].value, 'tEnd/100.0');
+    });
+
+    it('preserves exact spelling on key lookup', () => {
+        const doc = fakeDoc('*PARAMETER\nR  MyParam  42.0\n');
+        const defs = findParameterDefinitions(doc);
+        assert.ok(defs.has('MyParam'));
+        assert.equal(defs.has('MYPARAM'), false);
+        assert.equal(defs.get('MyParam')[0].name, 'MyParam');
+    });
+
+    it('skips comment lines inside *PARAMETER block', () => {
+        const doc = fakeDoc('*PARAMETER\n$ a comment\nR  tEnd  5.0\n');
+        const defs = findParameterDefinitions(doc);
+        assert.equal(defs.size, 1);
+    });
+
+    it('stops collecting at next keyword', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n*CONTROL_TERMINATION\nR  notAParam  0\n');
+        const defs = findParameterDefinitions(doc);
+        assert.equal(defs.size, 1);
+    });
+
+    it('records correct line and column for definition', () => {
+        const doc = fakeDoc('*PARAMETER\nR   tEnd   5.0\n');
+        const defs = findParameterDefinitions(doc);
+        const def = defs.get('tEnd')[0];
+        assert.equal(def.lineIndex, 1);
+        assert.equal(doc.lineAt(def.lineIndex).text.slice(def.startChar, def.startChar + def.length), 'tEnd');
+    });
+
+    it('parses the real fixture file', () => {
+        const fs = require('fs');
+        const text = fs.readFileSync(path.join(FIXTURE_DIR, 'mainboltaexpl.k'), 'utf8');
+        const doc = fakeDoc(text, path.join(FIXTURE_DIR, 'mainboltaexpl.k'));
+        const defs = findParameterDefinitions(doc);
+        assert.ok(defs.has('tEnd'));
+        assert.ok(defs.has('dtPlot'));
+        assert.ok(defs.has('bltForce'));
+    });
+});
+
+// ---------------------------------------------------------------------------
+// findParameterReferences
+// ---------------------------------------------------------------------------
+
+describe('findParameterReferences', () => {
+    it('finds &name references', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n*CONTROL_TERMINATION\n     &tEnd\n');
+        const refs = findParameterReferences(doc);
+        const r = refs.filter(r => r.name === 'tEnd');
+        assert.equal(r.length, 1);
+        assert.equal(r[0].lineIndex, 3);
+    });
+
+    it('finds multiple references to same parameter', () => {
+        const doc = fakeDoc('*PARAMETER\nR  t  5.0\n*KEYWORD\n&t  &t\n');
+        const refs = findParameterReferences(doc).filter(r => r.name === 't');
+        assert.equal(refs.length, 2);
+    });
+
+    it('finds bare name references in *PARAMETER_EXPRESSION values', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n*PARAMETER_EXPRESSION\nR  dtPlot  tEnd/100.0\n');
+        const refs = findParameterReferences(doc).filter(r => r.name === 'tEnd');
+        assert.equal(refs.length, 1);
+        assert.equal(refs[0].lineIndex, 3);
+    });
+
+    it('does not treat expression definition name as a reference', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n*PARAMETER_EXPRESSION\nR  dtPlot  tEnd/100.0\n');
+        const refs = findParameterReferences(doc).filter(r => r.name === 'dtPlot');
+        assert.equal(refs.length, 0);
+    });
+
+    it('skips comment lines', () => {
+        const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n$ &tEnd this is a comment\n');
+        const refs = findParameterReferences(doc).filter(r => r.name === 'tEnd');
+        assert.equal(refs.length, 0);
+    });
+});
+
+function useScopedParameterDocument(document) {
+    extensionModule._internals.setReferenceQueryClientForTesting(
+        require('../support/parameter-project.cjs').parameterDocumentQueryClient(document));
+}
+
+describe('parameter completion edit boundaries', () => {
+    const Provider = extensionModule._internals.LsdynaParameterCompletionProvider;
+    let previousEditor, previousRelativePath;
+    beforeEach(() => {
+        previousEditor = vscodeMock.window.activeTextEditor;
+        previousRelativePath = vscodeMock.workspace.asRelativePath;
+        vscodeMock.workspace.asRelativePath = file => file;
+    });
+    afterEach(() => {
+        extensionModule._internals.setReferenceQueryClientForTesting(null);
+        vscodeMock.window.activeTextEditor = previousEditor;
+        vscodeMock.workspace.asRelativePath = previousRelativePath;
+    });
+    it('fits a full-width name, rejects negated overflow and preserves neighbouring fields', async () => {
+        for (const [width, negative] of [[10, false], [10, true], [20, true]]) {
+            const record = 'Ruse'.padStart(width) + `${negative ? '-' : ''}&lo`.padStart(width) +
+                'Rother'.padStart(width) + '3'.padStart(width);
+            const doc = fakeDoc(['*PARAMETER', 'Rlong,2,RlongName9,4',
+                width === 20 ? '*PARAMETER+' : '*PARAMETER', record].join('\n'));
+            useScopedParameterDocument(doc);
+            const result = await new Provider().provideCompletionItems(doc, new vscodeMock.Position(3, width * 2));
+            assert.ok(result.items.some(item => item.label === 'long'));
+            const item = result.items.find(item => item.label === 'longName9');
+            if (width === 10 && negative) { assert.equal(item, undefined); continue; }
+            assert.ok(item);
+            assert.equal(item.range.start.character, width);
+            assert.equal(item.range.end.character, width * 2);
+            const edited = record.slice(0, item.range.start.character) + item.insertText + record.slice(item.range.end.character);
+            assert.equal(edited, record.slice(0, width) + `${negative ? '-' : ''}&longName9`.padStart(width) + record.slice(width * 2));
+            assert.equal(doc.lineAt(3).text, record);
+        }
+    });
+    it('does not use conversion-template columns to edit an ordinary comma record', async () => {
+        const doc = fakeDoc('*PARAMETER\nRbase,2\n*NODE\n1,0,0,0,' + '&ba'.padStart(16) + ',0');
+        extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: () => assert.fail('Unverified write range') });
+        assert.equal(await new Provider().provideCompletionItems(doc, new vscodeMock.Position(3, 24)), null);
+    });
+    it('keeps comma parameter expression completion token-based', async () => {
+        const doc = fakeDoc('*PARAMETER\nRlongName9,4\n*PARAMETER_EXPRESSION\nRuse,lo+1');
+        useScopedParameterDocument(doc);
+        const result = await new Provider().provideCompletionItems(doc, new vscodeMock.Position(3, 7));
+        const item = result.items.find(item => item.label === 'longName9');
+        assert.ok(item);
+        assert.equal(item.range.start.character, 5);
+        assert.equal(item.range.end.character, 7);
+        assert.equal(item.insertText, 'longName9');
+    });
+    it('rejects multiple cursors before and during a completion query', async () => {
+        const doc = fakeDoc('*PARAMETER\nRbase,2\n*PARAMETER\nRuse,&ba');
+        const editor = { document: doc, selections: [{}] };
+        vscodeMock.window.activeTextEditor = editor;
+        useScopedParameterDocument(doc);
+        const provider = new Provider(), position = new vscodeMock.Position(3, 8);
+        assert.ok((await provider.provideCompletionItems(doc, position)).items.some(item => item.label === 'base'));
+        const client = require('../support/parameter-project.cjs').parameterDocumentQueryClient(doc);
+        extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: async request => {
+            editor.selections = [{}, {}];
+            return client.sourceAnalysis(request);
+        } });
+        assert.equal(await provider.provideCompletionItems(doc, position), null);
+        extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: () => assert.fail('Multiple cursors') });
+        assert.equal(await provider.provideCompletionItems(doc, position), null);
+    });
+});
+
+describe('parameter navigation and rename providers', () => {
+    afterEach(() => extensionModule._internals.setReferenceQueryClientForTesting(null));
+    it('discards parameter locations after the source version changes during a query', async () => {
+        const doc = fakeDoc('*PARAMETER\nRbase,2\n*NODE\n1,&base,0,0');
+        const before = doc.getText();
+        extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: async request => {
+            assert.equal(request.mode, 'parameter-navigation'); assert.equal(request.name, 'base');
+            doc.version++;
+            return { status: 'ready', items: [{ filePath: doc.uri.fsPath, line: 1, startCharacter: 1, endCharacter: 5 }] };
+        } });
+        assert.equal(await new LsdynaDefinitionProvider().provideDefinition(doc, new vscodeMock.Position(3, 4)), null);
+        assert.equal(doc.getText(), before);
+    });
+    it('keeps untitled parameter queries out of the disk worker and leaves text intact', async () => {
+        const doc = fakeDoc('*PARAMETER\nRbase,2\n*NODE\n1,&base,0,0', 'Untitled-1');
+        doc.uri.scheme = 'untitled';
+        const original = doc.getText();
+        extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: () => assert.fail('No local source') });
+        assert.equal(await new LsdynaDefinitionProvider().provideDefinition(doc, new vscodeMock.Position(3, 4)), null);
+        assert.equal(doc.getText(), original);
+    });
+    it('navigates parameter records without changing source bytes or offering format conversion', async () => {
+        const originalExecute = vscodeMock.commands.executeCommand;
+        const calls = [];
+        vscodeMock.commands.executeCommand = async (...args) => calls.push(args);
+        try {
+            for (const rows of [
+                ['*PARAMETER', 'Rfoo,1'],
+                ['*PARAMETER', 'Rfoo      1.0'],
+                ['*PARAMETER_TYPE', 'Ipartid,1,PID'],
+                ['*PARAMETER_EXPRESSION', 'Rfoo      min(1,2)'],
+                ['*PARAMETER_EXPRESSION', 'Rfoo      1+', '          2'],
+                ['*KEYWORD LONG=Y', '*PARAMETER_EXPRESSION', 'Rfoo'.padEnd(20) + 'min(1,2)'],
+            ]) {
+                const editor = makeEditableEditor(rows, rows.length - 1);
+                const original = rows.join('\n');
+                await extensionModule._internals.handleTabAlignment(editor, 1);
+                assert.ok(editor.selection.active.character > 0);
+                for (const direction of [1, 1, -1, -1]) {
+                    await extensionModule._internals.handleTabAlignment(editor, direction);
+                    assert.equal(editor.lines.join('\n'), original);
+                    assert.deepEqual(editor.selection.anchor, editor.selection.active);
+                }
+            }
+            assert.ok(!calls.some(args => ['tab', 'outdent', 'editor.action.triggerSuggest'].includes(args[0])));
+        } finally { vscodeMock.commands.executeCommand = originalExecute; }
+    });
+
+    it('never converts inline parameter expressions into fixed columns', () => {
+        const card = [{ n: 'A', p: 0, w: 10 }, { n: 'B', p: 10, w: 10 }];
+        for (const source of ['<base+1>,2', '<min(1,2)>,3']) {
+            const result = extensionModule._internals.planAlignedLine(source, card, false,
+                { allowAmbiguousTrailing: true, forceValueOrder: true });
+            assert.equal(result.status, 'unsafe');
+            assert.equal(result.text, source);
+        }
+    });
+    it('uses current manual parameter help in the actual field hover provider', async () => {
+        const doc = fakeDoc('*PARAMETER\nRfoo      1.0');
+        const hover = await new LsdynaFieldHoverProvider().provideHover(doc, { line: 1, character: 0 });
+        const text = hover.contents.map(item => item.value || item).join('\n');
+        assert.ok(text.includes('1-9'));
+        assert.ok(text.includes('C (character)'));
+        assert.ok(!text.includes('7 characters'));
+    });
+    it('renames numeric references without changing literal character expressions or continuations', () => {
+        const doc = fakeDoc('*PARAMETER\nRbase,2\n*PARAMETER_EXPRESSION\nClabel,base\n          base\nRresult,base+1');
+        const edit = new LsdynaRenameProvider().provideRenameEdits(doc, { line: 1, character: 2 }, 'other');
+        assert.deepEqual(edit.edits.map(change => change.range.start.line), [1, 5]);
+    });
+    function applyWorkspaceEdits(document, workspaceEdit) {
+        const lines = document.getText().split('\n');
+        const edits = workspaceEdit.edits.slice().sort((a, b) => {
+            if (a.range.start.line !== b.range.start.line) {
+                return b.range.start.line - a.range.start.line;
+            }
+            return b.range.start.character - a.range.start.character;
+        });
+        for (const edit of edits) {
+            assert.equal(edit.range.start.line, edit.range.end.line);
+            const lineIndex = edit.range.start.line;
+            const line = lines[lineIndex];
+            lines[lineIndex] =
+                line.slice(0, edit.range.start.character) +
+                edit.text +
+                line.slice(edit.range.end.character);
+        }
+        return lines.join('\n');
+    }
+
+    it('renames definitions, ampersand references, and bare expression references exactly', () => {
+        const doc = fakeDoc(
+            '*PARAMETER\n' +
+            'R  tEnd  5.0\n' +
+            '*PARAMETER_EXPRESSION\n' +
+            'R  dtPlot  tEnd/100.0\n' +
+            '*CONTROL_TERMINATION\n' +
+            '     &tEnd\n'
+        );
+        const provider = new LsdynaRenameProvider();
+        const edit = provider.provideRenameEdits(
+            doc,
+            new vscodeMock.Position(1, 4),
+            'finish'
+        );
+
+        assert.equal(edit.edits.length, 3);
+        for (const replacement of edit.edits.slice(0, 2)) {
+            assert.equal(doc.getText(replacement.range), 'tEnd');
+            assert.equal(replacement.text, 'finish');
+        }
+        assert.equal(
+            applyWorkspaceEdits(doc, edit),
+            '*PARAMETER\n' +
+            'R  finish  5.0\n' +
+            '*PARAMETER_EXPRESSION\n' +
+            'R  dtPlot  finish/100.0\n' +
+            '*CONTROL_TERMINATION\n' +
+            '   &finish\n'
+        );
+    });
+
+    it('keeps standard CONTROL_TIMESTEP and native long PART columns fixed when names change', () => {
+        for (const width of [10, 20]) {
+            const row = ['0.0', '&tssfac', '0', '0.0', '', '&lctmcrv', '1', '0']
+                .map(value => value.padStart(width)).join('');
+            const source = ['*KEYWORD' + (width === 20 ? ' LONG=Y' : ''), '*PARAMETER_EXPRESSION',
+                'I lctmcrv'.padEnd(width) + 'mxcrvid+8', width === 20 ? '*PART\ntitle' : '*CONTROL_TIMESTEP',
+                '$   DTINIT    TSSFAC      ISDO    TSLIMT     DT2MS      LCTM     ERODE     MS1ST', row, '*END'].join('\n');
+            for (const name of ['lctmcrv1', 'lc']) {
+                const doc = fakeDoc(source);
+                const edit = new LsdynaRenameProvider().provideRenameEdits(doc, new vscodeMock.Position(2, 3), name);
+                const result = applyWorkspaceEdits(doc, edit).split('\n');
+                const data = result[width === 20 ? 6 : 5];
+                assert.equal(result[2].slice(width), 'mxcrvid+8');
+                assert.equal(result[2].slice(0, width).trim(), 'I ' + name);
+                assert.equal(data.length, row.length);
+                assert.equal(data.slice(0, width * 5), row.slice(0, width * 5));
+                assert.equal(data.slice(width * 5, width * 6), ('&' + name).padStart(width));
+                assert.equal(data.slice(width * 6), row.slice(width * 6));
+            }
+        }
+    });
+
+    it('keeps comma fields, formulas and text cards as token replacements', () => {
+        for (const [keyword, row] of [
+            ['*CONTROL_TIMESTEP', '0.0,&tssfac,0,0.0,,&lctmcrv,1,0'],
+            ['*PARAMETER_EXPRESSION', 'R other   &lctmcrv+8'],
+            ['*TITLE', 'Title &lctmcrv text'],
+        ]) {
+            const doc = fakeDoc('*PARAMETER\nI lctmcrv  1\n' + keyword + '\n' + row);
+            const edit = new LsdynaRenameProvider().provideRenameEdits(doc, new vscodeMock.Position(1, 3), 'lctmcrv1');
+            assert.equal(applyWorkspaceEdits(doc, edit).split('\n')[3], row.replace('&lctmcrv', '&lctmcrv1'));
+        }
+    });
+
+    it('uses native NODE field widths and keeps multiple references in one row independent', () => {
+        const row = ['&nodeid'.padStart(8), '&nodeid'.padStart(16), '2'.padStart(16),
+            '3'.padStart(16), '0'.padStart(8), '0'.padStart(8)].join('');
+        const doc = fakeDoc('*PARAMETER\n' + 'I nodeid'.padEnd(10) + '1'.padStart(10) + '\n*NODE\n' + row);
+        const provider = new LsdynaRenameProvider();
+        const edit = provider.provideRenameEdits(doc, new vscodeMock.Position(1, 3), 'nodeidx');
+        const result = applyWorkspaceEdits(doc, edit).split('\n')[3];
+        assert.equal(result.length, row.length);
+        assert.equal(result.slice(0, 8), '&nodeidx');
+        assert.equal(result.slice(8, 24), '&nodeidx'.padStart(16));
+        assert.equal(result.slice(24), row.slice(24));
+        assert.throws(() => provider.provideRenameEdits(doc, new vscodeMock.Position(1, 3), 'nodeidx1'), /field width/);
+    });
+
+    it('keeps every fixed declaration slot and value when the name fills its descriptor', () => {
+        const row = Array.from({ length: 4 }, (_, i) => 'I short'.padEnd(10) + String(i + 1).padStart(10)).join('');
+        const doc = fakeDoc('*PARAMETER\n' + row);
+        const edit = new LsdynaRenameProvider().provideRenameEdits(doc, new vscodeMock.Position(1, 3), 'longname9');
+        const result = applyWorkspaceEdits(doc, edit).split('\n')[1];
+        assert.equal(result.length, 80);
+        for (let i = 0; i < 4; i++) {
+            assert.equal(result.slice(i * 20, i * 20 + 10), 'Ilongname9');
+            assert.equal(result.slice(i * 20 + 10, i * 20 + 20), row.slice(i * 20 + 10, i * 20 + 20));
+        }
+        assert.equal(findParameterDefinitions(fakeDoc('*PARAMETER\n' + result)).get('longname9').length, 4);
+    });
+
+    it('preserves negative references and rejects overflow without returning partial edits', () => {
+        const row = ['0.0', '0.9', '0', '0.0', '', '-&lctmcrv', '1', '0']
+            .map(value => value.padStart(10)).join('');
+        const doc = fakeDoc('*PARAMETER\nI lctmcrv  1\n*CONTROL_TIMESTEP\n' + row);
+        const provider = new LsdynaRenameProvider();
+        const edit = provider.provideRenameEdits(doc, new vscodeMock.Position(1, 3), 'lctmcrv1');
+        assert.equal(applyWorkspaceEdits(doc, edit).split('\n')[3].slice(50, 60), '-&lctmcrv1'.padStart(10));
+        assert.throws(() => provider.provideRenameEdits(doc, new vscodeMock.Position(1, 3), 'lctmcrv12'), /field width/);
+        assert.equal(doc.lineAt(3).text, row);
+    });
+
+    it('rejects parameter names forbidden by the official LS-DYNA syntax', () => {
+        const doc = fakeDoc('*PARAMETER\nR endtime 1.0\n*END\n');
+        const provider = new LsdynaRenameProvider();
+
+        for (const invalidName of [
+            '',
+            '2finish',
+            'bad-name',
+            'bad name',
+            'tenletters',
+            'time',
+            'TIME',
+            'pi',
+            'CURVE',
+            'Int',
+            'abort',
+            'rename',
+            'xdr_int',
+            'Vector1',
+            'Matrix1x1',
+        ]) {
+            assert.throws(
+                () => provider.provideRenameEdits(
+                    doc,
+                    new vscodeMock.Position(1, 3),
+                    invalidName,
+                ),
+                /parameter name/i,
+                invalidName,
+            );
+        }
+    });
+
+    it('can start the same rename from a bare expression reference', () => {
+        const doc = fakeDoc(
+            '*PARAMETER\n' +
+            'R  tEnd  5.0\n' +
+            '*PARAMETER_EXPRESSION\n' +
+            'R  dtPlot  tEnd/100.0\n'
+        );
+        const provider = new LsdynaRenameProvider();
+        const edit = provider.provideRenameEdits(
+            doc,
+            new vscodeMock.Position(3, 12),
+            'finish'
+        );
+
+        assert.ok(edit);
+        assert.equal(edit.edits.length, 2);
+        assert.equal(applyWorkspaceEdits(doc, edit).includes('finish/100.0'), true);
+        assert.equal(applyWorkspaceEdits(doc, edit).includes('tfinish'), false);
+    });
+
+    it('navigates to every definition on a multi-parameter line', async () => {
+        const dataLine = 'R p1 1.0 I p2 2 R p3 3.0 C p4 text';
+        const doc = fakeDoc(
+            '*PARAMETER\n' +
+            dataLine + '\n' +
+            '*KEYWORD\n' +
+            '&p1 &p2 &p3 &p4\n'
+        );
+        useScopedParameterDocument(doc);
+        const definitionProvider = new LsdynaDefinitionProvider();
+        const codeLensProvider = new LsdynaParameterCodeLensProvider();
+        const renameProvider = new LsdynaRenameProvider();
+
+        for (const name of ['p1', 'p2', 'p3', 'p4']) {
+            const referenceColumn = doc.lineAt(3).text.indexOf(`&${name}`) + 1;
+            const location = await definitionProvider.provideDefinition(
+                doc,
+                new vscodeMock.Position(3, referenceColumn)
+            );
+            const expectedColumn = dataLine.indexOf(name);
+
+            assert.ok(location);
+            assert.equal(location.range.start.line, 1);
+            assert.equal(location.range.start.character, expectedColumn);
+            assert.equal(
+                getParameterAtCursor(
+                    doc,
+                    new vscodeMock.Position(1, expectedColumn)
+                ).name,
+                name
+            );
+        }
+        assert.equal(codeLensProvider.provideCodeLenses(doc).length, 4);
+
+        const p3Column = dataLine.indexOf('p3');
+        const renameEdit = renameProvider.provideRenameEdits(
+            doc,
+            new vscodeMock.Position(1, p3Column),
+            'third'
+        );
+        assert.equal(renameEdit.edits.length, 2);
+        assert.equal(
+            applyWorkspaceEdits(doc, renameEdit).includes('R third 3.0'),
+            true
+        );
+        assert.equal(
+            applyWorkspaceEdits(doc, renameEdit).includes('&p2 &third &p4'),
+            true
+        );
+    });
+
+    it('supports prepare rename, references, and definition lookup for compact syntax', async () => {
+        const doc = fakeDoc(
+            '*PARAMETER\n' +
+            'Rrho     7850.\n' +
+            '*KEYWORD\n' +
+            '&rho\n'
+        );
+        const renameProvider = new LsdynaRenameProvider();
+        useScopedParameterDocument(doc);
+        const definitionProvider = new LsdynaDefinitionProvider();
+        const referenceProvider = new LsdynaReferenceProvider();
+        const definitionPosition = new vscodeMock.Position(1, 2);
+
+        const renameRange = renameProvider.prepareRename(doc, definitionPosition);
+        assert.equal(doc.getText(renameRange), 'rho');
+
+        const definition = await definitionProvider.provideDefinition(
+            doc,
+            new vscodeMock.Position(3, 2)
+        );
+        assert.equal(definition.range.start.line, 1);
+        assert.equal(definition.range.start.character, 1);
+
+        const references = await referenceProvider.provideReferences(
+            doc,
+            definitionPosition,
+            { includeDeclaration: true }
+        );
+        assert.equal(references.length, 1);
+        assert.equal(references[0].range.start.line, 3);
+    });
+
+    it('finds same-name references while preserving mutable definition and rename behavior', async () => {
+        const doc = fakeDoc([
+            '*PARAMETER_MUTABLE',
+            'IPARAM,1',
+            '*PARAMETER',
+            'IPARAM,2',
+            '*PARAMETER_EXPRESSION',
+            'IRESULT,PARAM+1',
+            '*CONTROL_TERMINATION',
+            '&PARAM',
+        ].join('\n'));
+        useScopedParameterDocument(doc);
+        const definitionProvider = new LsdynaDefinitionProvider();
+        const referenceProvider = new LsdynaReferenceProvider();
+        const renameProvider = new LsdynaRenameProvider();
+
+        const definitions = await definitionProvider.provideDefinition(
+            doc,
+            new vscodeMock.Position(7, 2),
+        );
+        assert.equal(definitions.range.start.line, 3);
+
+        const references = await referenceProvider.provideReferences(
+            doc,
+            new vscodeMock.Position(1, 2),
+            { includeDeclaration: true },
+        );
+        assert.deepEqual(references.map(location => location.range.start.line), [5, 7]);
+
+        const rename = renameProvider.provideRenameEdits(
+            doc,
+            new vscodeMock.Position(5, 10),
+            'UPDATED',
+        );
+        assert.equal(rename.edits.length, 4);
+        assert.equal(applyWorkspaceEdits(doc, rename).match(/UPDATED/g).length, 4);
+    });
+});
+
+describe('LsdynaParameterCodeLensProvider', () => {
+    it('localizes the on-demand parameter reference action in Chinese', () => {
+        const originalGetConfiguration = vscodeMock.workspace.getConfiguration;
+        vscodeMock.workspace.getConfiguration = () => ({
+            get: (key, defaultValue) => key === 'language' ? 'zh-cn' : defaultValue
+        });
+        i18n.updateLanguage();
+
+        try {
+            const provider = new LsdynaParameterCodeLensProvider();
+            const lenses = provider.provideCodeLenses(fakeDoc('*PARAMETER\nR  t  1.0\n*KEYWORD\n&t  &t\n'));
+
+            assert.equal(lenses.length, 1);
+            assert.equal(lenses[0].command.title, '查找引用');
+        } finally {
+            vscodeMock.workspace.getConfiguration = originalGetConfiguration;
+            i18n.updateLanguage();
+        }
+    });
+});

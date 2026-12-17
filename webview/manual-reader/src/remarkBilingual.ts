@@ -21,46 +21,75 @@ export function normalizeMatchText(value: string): string {
     return out;
 }
 
-/**
- * Locate `needle` inside `haystack`, preferring an exact substring, then a
- * whitespace/punctuation-normalized span. Returns the literal slice bounds
- * in `haystack` so the DOM keeps the displayed characters.
- */
-export function findMatchSpan(haystack: string, needle: string): { index: number; length: number } | null {
-    if (!haystack || !needle) return null;
-    const exact = haystack.indexOf(needle);
-    if (exact >= 0) return { index: exact, length: needle.length };
+type PreparedPair = { pair: SentencePair; key: string };
+type MatchText = { raw: string; key: string; offsets?: number[] };
 
-    const target = normalizeMatchText(needle);
-    if (!target || target.length < 2) return null;
-
-    // Map each normalized character back to its original index (O(n)).
-    const normChars: string[] = [];
-    const origIndex: number[] = [];
-    for (let i = 0; i < haystack.length; i += 1) {
-        const piece = normalizeMatchText(haystack[i]!);
-        for (const ch of piece) {
-            normChars.push(ch);
-            origIndex.push(i);
-        }
+// Build the UTF-16 source map only when a normalized match needs its original span.
+function sourceOffsets(raw: string): number[] {
+    const offsets: number[] = [];
+    for (let i = 0; i < raw.length; i++) {
+        if (normalizeMatchText(raw[i]!)) offsets.push(i);
     }
-    if (normChars.length < target.length) return null;
-    const at = normChars.join('').indexOf(target);
-    if (at < 0) return null;
-    const start = origIndex[at]!;
-    const end = origIndex[at + target.length - 1]!;
-    return { index: start, length: end - start + 1 };
+    return offsets;
 }
 
-function splitText(value: string, pairs: SentencePair[]): Node[] {
+function locate(text: MatchText, needle: string, key: string) {
+    const at = text.key.indexOf(key);
+    if (at < 0) return null;
+    // A literal occurrence wins even when an earlier occurrence differs only in punctuation.
+    const exact = text.raw.indexOf(needle);
+    if (exact >= 0) return { index: exact, length: needle.length };
+    if (key.length < 2) return null;
+
+    const offsets = text.offsets ??= sourceOffsets(text.raw);
+    const index = offsets[at]!;
+    return { index, length: offsets[at + key.length - 1]! - index + 1 };
+}
+
+export function findMatchSpan(haystack: string, needle: string): { index: number; length: number } | null {
+    if (!haystack || !needle) return null;
+    return locate({ raw: haystack, key: normalizeMatchText(haystack) }, needle, normalizeMatchText(needle));
+}
+
+// Short chapters are cheaper to scan directly. Prefix hits only select candidates:
+// the original ordering still decides ties between translations of the same text.
+function candidateLookup<T extends { key: string }>(pairs: T[]) {
+    if (pairs.length < 256) return () => pairs;
+
+    const buckets = new Map<string, number[]>();
+    const widths = new Set<number>();
+    pairs.forEach(({ key }, index) => {
+        const prefix = key.slice(0, 3);
+        if (prefix) widths.add(prefix.length);
+        const bucket = buckets.get(prefix);
+        if (bucket) bucket.push(index);
+        else buckets.set(prefix, [index]);
+    });
+
+    return (text: string) => {
+        // Even an empty normalized key can match its literal Markdown characters.
+        const hits = new Set(buckets.get(''));
+        for (const width of widths) {
+            for (let i = 0; i <= text.length - width; i++) {
+                const bucket = buckets.get(text.slice(i, i + width));
+                if (!bucket || hits.has(bucket[0]!)) continue;
+                for (const index of bucket) hits.add(index);
+            }
+        }
+        return [...hits].sort((a, b) => a - b).map(index => pairs[index]!);
+    };
+}
+
+function splitText(value: string, candidates: (text: string) => PreparedPair[]): Node[] {
     const nodes: Node[] = [];
     let remaining = value;
     while (remaining) {
         let selected: SentencePair | undefined;
         let selectedIndex = -1;
         let selectedLength = 0;
-        for (const pair of pairs) {
-            const span = findMatchSpan(remaining, pair.primary);
+        const text = { raw: remaining, key: normalizeMatchText(remaining) };
+        for (const { pair, key } of candidates(text.key)) {
+            const span = locate(text, pair.primary, key);
             if (!span) continue;
             const better =
                 selectedIndex < 0
@@ -84,7 +113,6 @@ function splitText(value: string, pairs: SentencePair[]): Node[] {
                 hName: 'span',
                 hProperties: {
                     className: ['bilingual-text'],
-                    tabIndex: 0,
                     dataTranslation: selected.secondary,
                     ...(selected.unitId ? { dataUnitId: selected.unitId } : {}),
                 },
@@ -99,11 +127,13 @@ function splitText(value: string, pairs: SentencePair[]): Node[] {
 const SKIP_TYPES = new Set(['code', 'inlineCode', 'html', 'math', 'inlineMath', 'bilingualText']);
 
 export const remarkBilingual: Plugin<[{ sentencePairs: SentencePair[]; comparison?: boolean }], Node> = function (options) {
-    const pairs = [...(options?.sentencePairs || [])]
+    const pairs = options?.comparison ? [] : (options?.sentencePairs ?? [])
         .filter(pair => pair.primary && pair.secondary && pair.primary !== pair.secondary)
-        .sort((left, right) => right.primary.length - left.primary.length);
+        .sort((left, right) => right.primary.length - left.primary.length)
+        .map(pair => ({ pair, key: normalizeMatchText(pair.primary) }));
+    const candidates = candidateLookup(pairs);
     return (tree: Node) => {
-        if (options.comparison) return;
+        if (!pairs.length) return;
         const visit = (node: Node): void => {
             if (!node.children || SKIP_TYPES.has(node.type)) return;
             // Process text siblings even when the parent also holds raw HTML
@@ -112,7 +142,7 @@ export const remarkBilingual: Plugin<[{ sentencePairs: SentencePair[]; compariso
             const next: Node[] = [];
             for (const child of node.children) {
                 if (child.type === 'text' && typeof child.value === 'string') {
-                    next.push(...splitText(child.value, pairs));
+                    next.push(...splitText(child.value, candidates));
                 } else {
                     visit(child);
                     next.push(child);
@@ -130,31 +160,34 @@ type HtmlNode = { type: string; tagName?: string; value?: string; properties?: R
 export const rehypeBilingualComparison: Plugin<[{ sentencePairs: SentencePair[]; comparison?: boolean }], HtmlNode> = function (options) {
     const textOf = (node: HtmlNode): string => node.value ?? (node.children || []).map(textOf).join('');
     const plain = (value: string) => value.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^(?:[•*-] |\d+\. )/, '');
-    const pairs = options.sentencePairs.map(pair => ({ ...pair, primary: plain(pair.primary), key: normalizeMatchText(plain(pair.primary)) }));
+    const pairs = options.sentencePairs.map(pair => ({ ...pair, key: normalizeMatchText(plain(pair.primary)) }));
     const translations = new Map<string, Set<string>>();
-    for (const pair of pairs) {
-        const key = normalizeMatchText(pair.primary);
+    for (const { key, secondary } of pairs) {
         const values = translations.get(key) || new Set<string>();
-        values.add(pair.secondary);
+        values.add(secondary);
         translations.set(key, values);
     }
     // Repeated labels with different meanings cannot be aligned safely from text alone.
-    const unambiguous = pairs.filter(pair => translations.get(normalizeMatchText(pair.primary))?.size === 1);
+    const unambiguous = pairs.filter(pair => pair.key.length > 1 && translations.get(pair.key)?.size === 1);
+    const candidates = candidateLookup(unambiguous);
     return tree => {
+        if (!unambiguous.length) return;
         const used = new Set<string>();
         const visit = (node: HtmlNode) => {
             if (!node.children || ['pre', 'code', 'math', 'svg'].includes(node.tagName || '')) return;
             if (['p', 'td', 'th', 'li', 'h1', 'h2', 'h3', 'h4'].includes(node.tagName || '')
                 && !node.children.some(child => ['p', 'ul', 'ol', 'table'].includes(child.tagName || ''))) {
                 const text = normalizeMatchText(textOf(node));
-                const matches = unambiguous.filter(pair => pair.key.length > 1)
-                    .map(pair => ({ pair, span: { index: text.indexOf(pair.key), length: pair.key.length } }))
-                    .filter(entry => entry.span.index >= 0)
-                    .sort((a, b) => a.span.index - b.span.index || b.span.length - a.span.length);
+                const matches = [];
+                for (const pair of candidates(text)) {
+                    const index = text.indexOf(pair.key);
+                    if (index >= 0) matches.push({ pair, index });
+                }
+                matches.sort((a, b) => a.index - b.index || b.pair.key.length - a.pair.key.length);
                 let end = -1;
-                const selected = matches.filter(({ span }) => {
-                    if (span.index < end) return false;
-                    end = span.index + span.length;
+                const selected = matches.filter(({ pair, index }) => {
+                    if (index < end) return false;
+                    end = index + pair.key.length;
                     return true;
                 });
                 if (selected.length) {

@@ -82,11 +82,11 @@ function findEndDirectiveLine(document) {
  * @returns {'error'|'warning'|'hint'|'off'}
  */
 function normalizeUnknownKeywordSeverity(value) {
-    const mode = String(value || 'error').toLowerCase();
+    const mode = String(value || 'warning').toLowerCase();
     if (mode === 'warning' || mode === 'hint' || mode === 'off' || mode === 'error') {
         return mode;
     }
-    return 'error';
+    return 'warning';
 }
 
 /**
@@ -120,8 +120,8 @@ function collectKeywordValidationDiagnostics(document, shouldSkipAutomaticDocume
     const customValidKeywords = new Set(customValidKeywordsConfig.map(normalizeKeyword));
     const unknownSeverity = resolveUnknownKeywordSeverity(
         config && typeof config.get === 'function'
-            ? config.get('unknownKeywordSeverity', 'error')
-            : 'error'
+            ? config.get('unknownKeywordSeverity', 'warning')
+            : 'warning'
     );
     // LS-DYNA is case-insensitive for keywords, so lowercase (e.g. *node) is legal.
     // Some pre-processors emit lowercase decks; only warn when a team opts in to an

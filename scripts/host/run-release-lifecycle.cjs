@@ -31,9 +31,14 @@ async function main() {
         if (phase === 'upgrade') {
             const previous = path.join(root, 'previous.vsix');
             const url = `https://github.com/hqyyqh/vscode-lsdyna/releases/download/v${PREVIOUS.version}/dynasense-${PREVIOUS.version}.vsix`;
-            const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
-            assert.ok(response.ok, `Previous release download: ${response.status}`);
-            const bytes = Buffer.from(await response.arrayBuffer());
+            let bytes;
+            if (process.env.LSDYNA_PREVIOUS_RELEASE_VSIX) {
+                bytes = fs.readFileSync(process.env.LSDYNA_PREVIOUS_RELEASE_VSIX);
+            } else {
+                const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+                assert.ok(response.ok, `Previous release download: ${response.status}`);
+                bytes = Buffer.from(await response.arrayBuffer());
+            }
             assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), PREVIOUS.sha256);
             fs.writeFileSync(previous, bytes);
             const expectedCandidateHash = process.env.LSDYNA_TEST_VSIX_SHA256;

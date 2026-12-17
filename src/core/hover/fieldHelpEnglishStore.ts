@@ -7,7 +7,7 @@
 
 import { randomBytes } from 'crypto';
 
-export const FIELD_HELP_ENGLISH_STORE_MAX = 32;
+export const FIELD_HELP_ENGLISH_STORE_MAX = 128;
 
 type Entry = {
     text: string;
@@ -37,6 +37,12 @@ function evictIfNeeded(): void {
  */
 export function stashFieldHelpEnglish(text: string): string {
     const body = String(text ?? '');
+    for (const [existingId, entry] of store) {
+        if (entry.text === body) {
+            entry.ts = ++seq;
+            return existingId;
+        }
+    }
     const id = randomBytes(8).toString('hex');
     seq += 1;
     store.set(id, { text: body, ts: seq });

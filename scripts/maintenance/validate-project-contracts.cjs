@@ -6,6 +6,8 @@ const childProcess = require('child_process');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const ts = require('typescript');
+const { decodeUtf8Strict, collectFiles, setDifference } = require('./contract-files.cjs');
+const { flatJsonKeysWithoutDuplicates, validateParallelMessages, validateRuntimeLocalization, validateManifestLocalization } = require('./localization-contracts.cjs');
 
 const PINNED_PYDYNA_COMMIT = '367fea6c13ca7c8d2e28bd290d943395d84e77a3';
 
@@ -107,10 +109,6 @@ const GENERATION_TOOL_PATHS = [
 const INTERNAL_COMMANDS = new Set([
     'lsdyna.enterIncludeDirectory',
     'extension.openLsdynaLocation',
-    // Existing include-tree display controls have no Command Palette contributions.
-    'extension.includeTree.sortByName',
-    'extension.includeTree.sortBySize',
-    'extension.includeTree.sortByTree',
     'extension.includeTree.toggleSize',
     'extension.keywordOptions.apply',
     'extension.keywordOptions.openEvidence',
@@ -140,10 +138,6 @@ const INTERNAL_COMMANDS = new Set([
     'type',
 ]);
 
-function decodeUtf8Strict(filePath) {
-    return new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(filePath));
-}
-
 function sha256File(filePath) {
     return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
@@ -151,205 +145,6 @@ function sha256File(filePath) {
 function sha256CanonicalTextFile(filePath) {
     const text = decodeUtf8Strict(filePath).replace(/\r\n?/g, '\n');
     return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-}
-
-function collectFiles(rootDir, predicate) {
-    const result = [];
-    if (!fs.existsSync(rootDir)) return result;
-    const stack = [rootDir];
-    while (stack.length > 0) {
-        const current = stack.pop();
-        for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-            if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.worktrees') continue;
-            const fullPath = path.join(current, entry.name);
-            if (entry.isDirectory()) stack.push(fullPath);
-            else if (predicate(fullPath)) result.push(fullPath);
-        }
-    }
-    return result.sort();
-}
-
-function flatJsonKeysWithoutDuplicates(filePath) {
-    const text = decodeUtf8Strict(filePath);
-    const keys = [...text.matchAll(/^\s*"([^"]+)"\s*:/gm)].map(match => match[1]);
-    const seen = new Set();
-    const duplicates = new Set();
-    for (const key of keys) {
-        if (seen.has(key)) duplicates.add(key);
-        seen.add(key);
-    }
-    return { text, values: JSON.parse(text), keys: seen, duplicates: [...duplicates].sort() };
-}
-
-function propertyName(node, sourceFile) {
-    if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node)) return node.text;
-    return node.getText(sourceFile);
-}
-
-function unwrapExpression(node) {
-    let current = node;
-    while (
-        current && (
-            ts.isAsExpression(current) ||
-            ts.isTypeAssertionExpression(current) ||
-            ts.isParenthesizedExpression(current) ||
-            (typeof ts.isSatisfiesExpression === 'function' && ts.isSatisfiesExpression(current))
-        )
-    ) {
-        current = current.expression;
-    }
-    return current;
-}
-
-function objectEntries(node, sourceFile) {
-    const entries = new Map();
-    const duplicates = new Set();
-    for (const property of node.properties) {
-        if (!ts.isPropertyAssignment(property)) continue;
-        const key = propertyName(property.name, sourceFile);
-        if (entries.has(key)) duplicates.add(key);
-        entries.set(key, property.initializer);
-    }
-    return { entries, duplicates: [...duplicates].sort() };
-}
-
-function objectVariable(filePath, variableName) {
-    const text = decodeUtf8Strict(filePath);
-    const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    let result;
-    function visit(node) {
-        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === variableName) {
-            const initializer = unwrapExpression(node.initializer);
-            if (initializer && ts.isObjectLiteralExpression(initializer)) result = initializer;
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(sourceFile);
-    if (!result) throw new Error(`${path.basename(filePath)} is missing object variable ${variableName}`);
-    return { text, sourceFile, node: result };
-}
-
-function stringObject(node, sourceFile, label, errors) {
-    if (!node || !ts.isObjectLiteralExpression(node)) {
-        errors.push(`${label} is not an object literal`);
-        return new Map();
-    }
-    const { entries, duplicates } = objectEntries(node, sourceFile);
-    for (const key of duplicates) errors.push(`${label} contains duplicate key ${key}`);
-    const values = new Map();
-    for (const [key, value] of entries) {
-        if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) values.set(key, value.text);
-        else errors.push(`${label}.${key} must be a static string`);
-    }
-    return values;
-}
-
-function literalObjectEntries(node, sourceFile, label, errors) {
-    if (!node || !ts.isObjectLiteralExpression(node)) {
-        errors.push(`${label} is not an object literal`);
-        return { entries: new Map(), duplicates: [] };
-    }
-    return objectEntries(node, sourceFile);
-}
-
-function placeholderSignature(value) {
-    return [...String(value).matchAll(/\{(\d+|[A-Za-z_][A-Za-z0-9_]*)\}/g)]
-        .map(match => match[1])
-        .sort()
-        .join(',');
-}
-
-function validateParallelMessages(left, right, leftLabel, rightLabel, errors) {
-    for (const key of setDifference(new Set(left.keys()), new Set(right.keys()))) {
-        errors.push(`${rightLabel} is missing key ${key}`);
-    }
-    for (const key of setDifference(new Set(right.keys()), new Set(left.keys()))) {
-        errors.push(`${leftLabel} is missing key ${key}`);
-    }
-    for (const [key, leftValue] of left) {
-        if (!right.has(key)) continue;
-        const leftSignature = placeholderSignature(leftValue);
-        const rightSignature = placeholderSignature(right.get(key));
-        if (leftSignature !== rightSignature) {
-            errors.push(`${leftLabel}.${key} placeholders (${leftSignature}) differ from ${rightLabel} (${rightSignature})`);
-        }
-    }
-}
-
-function validateRuntimeLocalization(root, errors) {
-    const i18nPath = path.join(root, 'src', 'core', 'i18n.ts');
-    const runtime = objectVariable(i18nPath, 'LOCALES');
-    const runtimeLocales = objectEntries(runtime.node, runtime.sourceFile);
-    for (const key of runtimeLocales.duplicates) errors.push(`LOCALES contains duplicate locale ${key}`);
-    const localeObjects = runtimeLocales.entries;
-    const zh = stringObject(localeObjects.get('zh-cn'), runtime.sourceFile, 'LOCALES.zh-cn', errors);
-    const en = stringObject(localeObjects.get('en'), runtime.sourceFile, 'LOCALES.en', errors);
-    validateParallelMessages(en, zh, 'LOCALES.en', 'LOCALES.zh-cn', errors);
-
-    const referencedKeys = new Set();
-    for (const filePath of collectFiles(path.join(root, 'src'), file => file.endsWith('.ts') || file.endsWith('.tsx'))) {
-        const text = decodeUtf8Strict(filePath);
-        for (const match of text.matchAll(/i18n\.get\(\s*['"]([^'"]+)['"]/g)) referencedKeys.add(match[1]);
-    }
-    for (const key of referencedKeys) {
-        if (!en.has(key)) errors.push(`LOCALES is missing referenced key ${key}`);
-    }
-
-    const readerPath = path.join(root, 'webview', 'manual-reader', 'src', 'readerI18n.ts');
-    const reader = objectVariable(readerPath, 'messages');
-    const readerLocaleObjects = objectEntries(reader.node, reader.sourceFile);
-    for (const key of readerLocaleObjects.duplicates) errors.push(`reader messages contains duplicate locale ${key}`);
-    const readerLocales = readerLocaleObjects.entries;
-    const readerEn = literalObjectEntries(readerLocales.get('en'), reader.sourceFile, 'reader messages.en', errors);
-    const readerZh = literalObjectEntries(readerLocales.get('zh'), reader.sourceFile, 'reader messages.zh', errors);
-    for (const key of readerEn.duplicates) errors.push(`reader messages.en contains duplicate key ${key}`);
-    for (const key of readerZh.duplicates) errors.push(`reader messages.zh contains duplicate key ${key}`);
-    for (const key of setDifference(new Set(readerEn.entries.keys()), new Set(readerZh.entries.keys()))) {
-        errors.push(`reader messages.zh is missing key ${key}`);
-    }
-    for (const key of setDifference(new Set(readerZh.entries.keys()), new Set(readerEn.entries.keys()))) {
-        errors.push(`reader messages.en is missing key ${key}`);
-    }
-}
-
-function validateManifestLocalization(manifest, errors) {
-    const isLocalized = value => typeof value === 'string' && /^%[^%]+%$/.test(value);
-    const requireLocalized = (value, location) => {
-        if (!isLocalized(value)) errors.push(`manifest user-facing text is not localized: ${location}`);
-    };
-
-    requireLocalized(manifest.description, 'description');
-    for (const [index, command] of (manifest.contributes.commands || []).entries()) {
-        requireLocalized(command.title, `contributes.commands[${index}].title`);
-    }
-    for (const [index, container] of (manifest.contributes.viewsContainers?.activitybar || []).entries()) {
-        requireLocalized(container.title, `contributes.viewsContainers.activitybar[${index}].title`);
-    }
-    for (const [viewGroup, views] of Object.entries(manifest.contributes.views || {})) {
-        for (const [index, view] of views.entries()) {
-            requireLocalized(view.name, `contributes.views.${viewGroup}[${index}].name`);
-        }
-    }
-    for (const [index, welcome] of (manifest.contributes.viewsWelcome || []).entries()) {
-        requireLocalized(welcome.contents, `contributes.viewsWelcome[${index}].contents`);
-    }
-    for (const group of [manifest.contributes.configuration].flat().filter(Boolean)) {
-        if (group.title !== undefined) requireLocalized(group.title, 'contributes.configuration.title');
-    }
-    for (const [name, property] of Object.entries(Object.assign({}, ...[manifest.contributes.configuration].flat().map(group => group?.properties)))) {
-        if (property.description !== undefined) requireLocalized(property.description, `${name}.description`);
-        if (property.markdownDescription !== undefined) requireLocalized(property.markdownDescription, `${name}.markdownDescription`);
-        for (const [index, description] of (property.enumDescriptions || []).entries()) {
-            requireLocalized(description, `${name}.enumDescriptions[${index}]`);
-        }
-    }
-    for (const [name, color] of Object.entries(manifest.contributes.colors || {})) {
-        requireLocalized(color.description, `contributes.colors.${name}.description`);
-    }
-}
-
-function setDifference(left, right) {
-    return [...left].filter(value => !right.has(value)).sort();
 }
 
 function extractReadmeSettings(text) {
@@ -644,7 +439,8 @@ function validateFieldHelpPackaging(root, manifest, errors) {
         errors.push('package.json build:field-help-runtime must use the deterministic sharded generator');
     }
 
-    const schemaSource = decodeUtf8Strict(path.join(root, 'src', 'core', 'keywordSchema.ts'));
+    const schemaSource = ['keywordSchema.ts', 'keywordSchemaCatalog.ts']
+        .map(name => decodeUtf8Strict(path.join(root, 'src', 'core', name))).join('\n');
     if (schemaSource.includes('field_data_zh.json')) {
         errors.push('keywordSchema runtime must not load the full field_data_zh.json authoring source');
     }

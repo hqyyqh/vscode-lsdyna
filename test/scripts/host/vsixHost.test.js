@@ -174,7 +174,7 @@ it('resolves a renamed macOS executable from the bundle declaration and rejects 
 });
 
 it('uses macOS Command shortcuts without changing Control-Space', async () => {
-    const source = fs.readFileSync(path.join(repo, 'test/host/editor-safety/extension-host/index.js'), 'utf8');
+    const source = fs.readFileSync(path.join(repo, 'test/host/editor-safety/extension-host/renderer.js'), 'utf8');
     const start = source.indexOf('async function dispatchRendererKey(');
     const body = source.slice(start, source.indexOf('\n}', start) + 2);
     for (const platform of ['win32', 'linux', 'darwin']) {
@@ -190,7 +190,7 @@ it('uses macOS Command shortcuts without changing Control-Space', async () => {
 });
 
 it('case-sensitive host acceptance rejects invented fixes and document mutations', async () => {
-    const source = fs.readFileSync(path.join(repo, 'test/host/editor-safety/extension-host/index.js'), 'utf8');
+    const source = fs.readFileSync(path.join(repo, 'test/host/editor-safety/extension-host/includeCase.js'), 'utf8');
     const start = source.indexOf('async function assertCaseSensitiveIncludeRemainsUnresolved()');
     const body = source.slice(start, source.indexOf('\n}', start) + 2);
     for (const failure of [null, 'resolved', 'diagnostic', 'action', 'mutation']) {

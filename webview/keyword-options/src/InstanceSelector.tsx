@@ -51,13 +51,16 @@ export function InstanceSelector({ state, transport, busy, onSelect, onReload }:
             .map(entry => entry.item);
     }, [order, state.instances]);
     const lineLabel = (item: KeywordManagerInstanceState) => format(labels.selectorLine, item.line + 1);
-    const details = (item: KeywordManagerInstanceState) => [lineLabel(item),
-        item.recordStartIndex !== undefined ? format(labels.selectorRecord, item.recordStartIndex + 1) : '',
-        ...(item.summary || []).map(field => `${field.field} ${field.value}`),
+    const showRecords = state.instances.some(item => (item.recordStartIndex ?? 0) > 0);
+    const details = (item: KeywordManagerInstanceState, searching = false) => [item.identity || item.title ? lineLabel(item) : '',
+        (showRecords || searching) && item.recordStartIndex !== undefined ? format(labels.selectorRecord, item.recordStartIndex + 1) : '',
+        ...(item.summary || [])
+            .filter(field => field.field !== item.identity?.field || field.value !== item.identity.value)
+            .map(field => `${field.field} ${field.value}`),
         item.readonly ? labels.readonly : ''].filter(Boolean).join(' · ');
     const primary = (item: KeywordManagerInstanceState) => [item.identity ? `${item.identity.field} ${item.identity.value}` : '',
         item.title || ''].filter(Boolean).join(' · ') || lineLabel(item);
-    const visible = ordered.filter(item => !query.trim() || `${primary(item)} ${details(item)}`.toLocaleUpperCase()
+    const visible = ordered.filter(item => !query.trim() || `${primary(item)} ${details(item, true)}`.toLocaleUpperCase()
         .includes(query.trim().toLocaleUpperCase()));
     const index = ordered.findIndex(item => item.instanceId === state.selectedInstanceId);
     const unavailable = busy || state.status === 'stale' || state.directoryStatus === 'loading' || state.directoryStatus === 'error';
@@ -152,7 +155,9 @@ export function InstanceSelector({ state, transport, busy, onSelect, onReload }:
             {status && <p role="status">{status}{state.directoryStatus === 'error' && <button onClick={() => void onReload()}>{labels.selectorReload}</button>}</p>}
             {current && !visible.includes(current) && <p className="instanceNotice">{labels.selectorOutside}</p>}
             <div className="instanceList">
-                {visible.map((item, rowIndex) => <button key={item.instanceId} ref={node => { if (node) rows.current.set(item.instanceId, node); else rows.current.delete(item.instanceId); }}
+                {visible.map((item, rowIndex) => {
+                    const detail = details(item);
+                    return <button key={item.instanceId} ref={node => { if (node) rows.current.set(item.instanceId, node); else rows.current.delete(item.instanceId); }}
                     disabled={unavailable} aria-current={item.instanceId === state.selectedInstanceId ? 'true' : undefined}
                     className={item.instanceId === state.selectedInstanceId ? 'selected' : ''} onClick={() => void choose(item)}
                     onKeyDown={event => {
@@ -164,8 +169,9 @@ export function InstanceSelector({ state, transport, busy, onSelect, onReload }:
                         if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
                     }}>
                     <span>{item.instanceId === state.selectedInstanceId && <b className="instanceCurrent"><ManagerIcon name="check" /> {labels.selectorCurrent} </b>}{primary(item)}</span>
-                    <small>{details(item)}</small>
-                </button>)}
+                    {detail && <small>{detail}</small>}
+                </button>;
+                })}
                 {!visible.length && <p className="emptyList">{ordered.length ? labels.selectorNoMatch : labels.selectorEmpty}</p>}
             </div>
         </div>, document.body)}

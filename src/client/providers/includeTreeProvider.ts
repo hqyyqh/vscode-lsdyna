@@ -11,6 +11,7 @@
  * Role in System: Client-side VS Code Tree View UI provider.
  */
 
+import { directoryHints } from '../../shared/displayPathLabels';
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
@@ -127,6 +128,8 @@ function applyVividDescription(item, relDir, showSize = true) {
         statusText = i18n.get('circular');
     } else if (desc === 'scan failed' || desc === i18n.get('scanFailed')) {
         statusText = i18n.get('scanFailed');
+    } else if (item.scanFailed) {
+        statusText = i18n.get('scanStructureIncomplete');
     } else if (item.fileSizeVal !== undefined && showSize) {
         statusText = '• ' + formatVividBytes(item.fileSizeVal);
     } else if (showSize && !item.hasProjectMetadata) {
@@ -134,11 +137,12 @@ function applyVividDescription(item, relDir, showSize = true) {
     }
 
     item.relDir = relDir || '';
-    if (statusText) {
-        item.description = statusText;
-    } else {
-        item.description = '';
-    }
+    item.description = statusText;
+}
+
+function withDirectory(description: string, folder: string) {
+    return description?.startsWith('• ') ? folder + ' ' + description
+        : [description, folder].filter(Boolean).join(' · ');
 }
 
 /**
@@ -282,11 +286,11 @@ function isLsdynaUri(uri) {
     if (!uri) return false;
     const ext = path.extname(uri.fsPath).toLowerCase();
     const configExtensions = getLsdynaConfigurationValue('additionalExtensions', ['.k', '.key', '.dyna']) || ['.k', '.key', '.dyna'];
-    const normalizedExtensions = configExtensions.map(e => {
+    const normalizedExtensions = new Set(['.k', '.key', '.dyna', '.asc', ...configExtensions.map(e => {
         const trimmed = e.trim().toLowerCase();
         return trimmed.startsWith('.') ? trimmed : '.' + trimmed;
-    });
-    return normalizedExtensions.includes(ext);
+    })]);
+    return normalizedExtensions.has(ext);
 }
 
 /**
@@ -319,6 +323,7 @@ class LsdynaIncludeTreeProvider {
     root: IncludeItem | null;
     resolvedPaths: Map<string, string>;
     missingPaths: Set<string>;
+    _flatItemsByPath?: Map<string, any>;
 
     /**
      * Creates an instance of LsdynaIncludeTreeProvider.
@@ -397,7 +402,9 @@ class LsdynaIncludeTreeProvider {
     updateAllDescriptions() {
         if (!this.root) return;
         const walk = (node) => {
-            applyVividDescription(node, node.relDir, this.showSize);
+            if (!node.pending && !['waiting', 'scanning'].includes(node.scanState)) {
+                applyVividDescription(node, node.relDir, this.showSize);
+            }
             if (node.children) node.children.forEach(walk);
         };
         walk(this.root);
@@ -724,7 +731,7 @@ class LsdynaIncludeTreeProvider {
         }
         if (node.scanState === 'failed') {
             item.scanFailed = true;
-            item.description = `${item.description || ''} · ${i18n.get('scanStructureIncomplete')}`;
+            item.description = i18n.get('scanStructureIncomplete');
             item.iconPath = new vscode.ThemeIcon('warning');
         }
 
@@ -929,37 +936,24 @@ class LsdynaIncludeTreeProvider {
         return item;
     }
 
-    /**
-     * Simple node identity resolver.
-     * 
-     * @param {IncludeItem} element - Element to fetch.
-     * @returns {IncludeItem} Input element.
-     */
-    getTreeItem(element) { return element; }
-
-    /**
-     * Parent resolver required by TreeView.reveal for nested include nodes.
-     *
-     * @param {IncludeItem} element
-     * @returns {IncludeItem|null}
-     */
-    getParent(element) {
-        return element && element.parent ? element.parent : null;
+    getTreeItem(element) {
+        if (!element.directoryHint) return element;
+        return { ...element, description: withDirectory(element.description, element.directoryHint) };
     }
 
-    /**
-     * Fetches nested child items for a node.
-     * 
-     * @param {IncludeItem} [element] - Target element.
-     * @returns {IncludeItem[]} Nested children list.
-     */
-        getChildren(element) {
+    getParent(element) {
+        return element?.parent || null;
+    }
+
+    getChildren(element) {
         if (!this.root) return [];
         if (this.sortMode === 'tree') {
-            return element ? element.children : [this.root];
+            if (!element) return [this.root];
+            const hints = directoryHints(element.children.map(child => child.filePath));
+            for (const child of element.children) child.directoryHint = hints.get(child.filePath);
+            return element.children;
         }
-        // Flat mode
-        if (element) return []; // no children for flat list items
+        if (element) return [];
 
         // Flatten
         const flatMap = new Map();
@@ -974,24 +968,25 @@ class LsdynaIncludeTreeProvider {
                 clone.fileSizeVal = node.fileSizeVal;
                 clone.relDir = node.relDir || (this.root?.filePath && node !== this.root ? path.dirname(path.relative(path.dirname(this.root.filePath), node.filePath)).replace(/^\.$/, '') : '');
                 clone.collapsibleState = vscode.TreeItemCollapsibleState.None;
+                if (!clone.description) applyVividDescription(clone, clone.relDir, this.showSize);
                 if (node === this.root) {
                     clone.iconPath = vscode.Uri.file(path.join(__dirname, '..', '..', '..', 'images', 'ls.svg'));
+                    const main = i18n.getLanguage() === 'zh-cn' ? '主文件' : 'Main deck';
+                    clone.description = [main, clone.description.replace(/^• /, '')].filter(Boolean).join(' · ');
                 }
-                applyVividDescription(clone, clone.relDir, this.showSize);
-                if (clone.relDir) {
-                    const folder = clone.relDir.replace(/\\/g, '/');
-                    clone.description = clone.description
-                        ? `${folder} ${clone.description.startsWith('•') ? clone.description : '• ' + clone.description}`
-                        : folder;
-                }
-                if (node === this.root) clone.description = [i18n.getLanguage() === 'zh-cn' ? '主文件' : 'Main deck', clone.description].filter(Boolean).join(' · ');
                 flatMap.set(node.filePath, clone);
             }
             if (node.children) node.children.forEach(walk);
         };
         walk(this.root);
 
+        const hints = directoryHints([...flatMap.keys()]);
+        for (const [file, folder] of hints) {
+            const item = flatMap.get(file);
+            item.description = withDirectory(item.description, folder);
+        }
         const arr = Array.from(flatMap.values());
+        this._flatItemsByPath = flatMap;
         const collator = new Intl.Collator('zh-Hans-u-co-pinyin', { numeric: true, sensitivity: 'base' });
         const byPath = (a, b) => collator.compare(a.filePath, b.filePath) ||
             (a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0);
@@ -1026,8 +1021,9 @@ class LsdynaIncludeTreeProvider {
                     filePath: item.filePath,
                     label: path.basename(item.filePath),
                     description: item.relDir || '',
+                    main: item === this.root,
                     missing: isMissingIncludeItem(item),
-                    treeItem: item,
+                    treeItem: this.sortMode !== 'tree' && this._flatItemsByPath?.get(item.filePath) || item,
                 });
             }
             for (const child of item.children || []) {

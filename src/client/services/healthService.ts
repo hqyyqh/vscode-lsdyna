@@ -206,6 +206,9 @@ function createHealthService({
 }: HealthServiceOptions = {}) {
     let cachedKey = '';
     let cachedReport: HealthReport | null = null;
+    let cachedManualKey = '';
+    let cachedManualCandidates: string[] = [];
+    let cachedManualState: { resolvedDir: string | null; pdfCount: number; sumatraPath: string | null } | null = null;
 
     function buildCacheKey(input: HealthReportInput = {}): string {
         const workspaceRoots = (input.workspaceFolders || [])
@@ -239,33 +242,25 @@ function createHealthService({
         const manualFilesCount = safeCall(getManualFilesCount, 0);
         const keywordDatabaseReady = safeCall(getKeywordDatabaseReady, false);
         const projectToolsReady = safeCall(getProjectToolsReady, false);
-        const manualCandidates = resolveManualDirectoryCandidates({
-            manualsDir,
-            workspaceFolders,
-            cwd,
-            execPath,
-            appRoot,
-            extensionPath,
-            pathModule,
-        });
-        const preferredRoot = resolveManualsRoot({
-            manualsDir,
-            workspaceFolders,
-            cwd,
-            execPath,
-            appRoot,
-            extensionPath,
-            pathModule,
-            fs,
-        });
-        const manualState = inspectManualDirectories({
-            fs,
-            pathModule,
-            candidates: manualCandidates,
-            resolvedDir: preferredRoot,
-        });
+        const workspaceRoots = workspaceFolders.map(folder => folder && folder.uri && folder.uri.fsPath).filter(Boolean).join(';');
+        const manualCacheKey = `${manualsDir}\0${workspaceRoots}`;
+        if (!cachedManualState || cachedManualKey !== manualCacheKey) {
+            cachedManualCandidates = resolveManualDirectoryCandidates({
+                manualsDir, workspaceFolders, cwd, execPath, appRoot, extensionPath, pathModule,
+            });
+            const preferredRoot = resolveManualsRoot({
+                manualsDir, workspaceFolders, cwd, execPath, appRoot, extensionPath, pathModule, fs,
+            });
+            cachedManualState = inspectManualDirectories({
+                fs, pathModule, candidates: cachedManualCandidates, resolvedDir: preferredRoot,
+            });
+            cachedManualKey = manualCacheKey;
+        }
+        const manualCandidates = cachedManualCandidates;
+        const manualState = cachedManualState;
         const workspaceReady = isDocumentInWorkspace(filePath, workspaceFolders, pathModule);
         const needsSumatra = platform === 'win32';
+        const hasManualDir = Boolean(manualState.resolvedDir);
 
         const items: HealthItem[] = [
             item('language', isLsdyna ? 'ready' : 'warning', undefined, {
@@ -275,19 +270,19 @@ function createHealthService({
                 filePath,
                 workspaceRoot: workspaceFolders[0] && workspaceFolders[0].uri && workspaceFolders[0].uri.fsPath,
             }),
-            item('manualsDir', manualState.resolvedDir ? 'ready' : 'warning', 'configureManuals', {
+            item('manualsDir', hasManualDir ? 'ready' : 'warning', 'configureManuals', {
                 manualsDir,
                 candidates: manualCandidates,
                 resolvedDir: manualState.resolvedDir,
             }),
-            item('pdfFiles', manualState.pdfCount > 0 ? 'ready' : 'warning', 'configureManuals', {
+            item('pdfFiles', manualState.pdfCount > 0 ? 'ready' : (hasManualDir ? 'warning' : 'info'), 'configureManuals', {
                 pdfCount: manualState.pdfCount,
                 resolvedDir: manualState.resolvedDir,
             }),
-            item('manualIndex', manualFilesCount > 0 ? 'ready' : 'warning', 'configureManuals', {
+            item('manualIndex', manualFilesCount > 0 ? 'ready' : (hasManualDir ? 'warning' : 'info'), 'configureManuals', {
                 indexedPdfCount: manualFilesCount,
             }),
-            item('sumatra', !needsSumatra || manualState.sumatraPath ? 'ready' : 'warning', 'configureManuals', {
+            item('sumatra', !needsSumatra ? 'info' : (manualState.sumatraPath ? 'ready' : (hasManualDir ? 'warning' : 'info')), 'configureManuals', {
                 platform,
                 sumatraPath: manualState.sumatraPath,
                 required: needsSumatra,
@@ -315,6 +310,9 @@ function createHealthService({
     function invalidate(): void {
         cachedKey = '';
         cachedReport = null;
+        cachedManualKey = '';
+        cachedManualCandidates = [];
+        cachedManualState = null;
     }
 
     return {

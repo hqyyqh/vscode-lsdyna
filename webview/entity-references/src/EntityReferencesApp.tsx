@@ -7,6 +7,16 @@ import type { EntityReferencesTransport } from './transport';
 import { ReferenceIcon } from './ReferenceIcon';
 import { mergeEntityReferencePage } from './mergeEntityReferencePage';
 
+function FileLocation({ item }: { item: EntityReferenceLocationItem }) {
+    if (!item.fileLabel || item.line === undefined) return <span className="result-file">{item.description}</span>;
+    const split = item.fileLabel.lastIndexOf('/');
+    return <>
+        <span className="result-file">{item.fileLabel.slice(split + 1)}</span>
+        <span className="result-line">:{item.line}</span>
+        {split >= 0 && <span className="result-directory">· {item.fileLabel.slice(0, split) || '/'}</span>}
+    </>;
+}
+
 export function EntityReferencesApp({ transport }: { transport: EntityReferencesTransport }) {
     const [state, setState] = useState<EntityReferencesViewState | null>(null);
     const [actionError, setActionError] = useState<{ revision: number; message: string } | null>(null);
@@ -34,12 +44,19 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
         return () => { live = false; mounted.current = false; clearTimeout(timer); stopState(); stopFocus(); };
     }, [transport, attempt]);
 
+    useEffect(() => {
+        if (!state?.locale) return;
+        const previous = document.documentElement.lang;
+        document.documentElement.lang = state.locale === 'zh' ? 'zh-CN' : 'en';
+        return () => { document.documentElement.lang = previous; };
+    }, [state?.locale]);
+
     const error = actionError?.revision === state?.revision ? actionError?.message : '';
     const zh = state?.locale === 'zh' || (!state && document.documentElement.lang.startsWith('zh'));
     const failed = zh ? '操作未完成，请重试。' : 'The operation did not complete. Please try again.';
     if (!state) return <div className="loading" role={initialError ? 'alert' : 'status'}>
         {initialError ? failed : zh ? '正在加载…' : 'Loading…'}
-        {initialError && <button onClick={() => setAttempt(value => value + 1)}>{zh ? '重试' : 'Retry'}</button>}
+        {initialError && <button type="button" className="primary" onClick={() => setAttempt(value => value + 1)}>{zh ? '重试' : 'Retry'}</button>}
     </div>;
 
     const busy = refreshPending || state.status === 'loading';
@@ -85,7 +102,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
                 </div>}
                 {targetDefinition ? <button className="target-keyword definition-link" disabled={!navigable}
                     title={targetDefinition.detail} onClick={() => void run(() => transport.open(state.revision, targetDefinition.locationId, false), '', false)}>
-                    {[target.keyword, targetDefinition.description].filter(Boolean).join(' · ')}</button>
+                    {target.keyword && `${target.keyword} · `}<FileLocation item={targetDefinition} /></button>
                     : target.keyword && <span className="target-keyword">{target.keyword}</span>}
             </div>}
             {target?.entityName && <div className="target-name" title={target.entityName}>{target.entityName}</div>}
@@ -94,18 +111,22 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             </div>}
         </section>}
 
-        <div className="status-row" role="status" aria-label={state.labels.follow}>
-            {state.following ? target?.pinned
+        <div className="status-row follow-row" role="status" aria-label={state.labels.follow}>
+            {state.following && target?.pinned
                 ? (zh ? '结果已固定，跟随光标已暂停' : 'Results are pinned. Cursor following is paused.')
-                : (zh ? '跟随光标已开启' : 'Cursor following is on')
-                : (zh ? '跟随光标已关闭' : 'Cursor following is off')}
+                : <button type="button" className="follow-toggle" disabled={busy}
+                    onClick={() => void run(() => transport.toggleFollow(state.revision), '', false)}>
+                    {state.following ? (zh ? '跟随光标已开启' : 'Cursor following is on') : (zh ? '跟随光标已关闭' : 'Cursor following is off')}
+                </button>}
         </div>
             {state.pinnedSessions.length > 0 && <details className="pinned">
                 <summary>{state.labels.pinned} ({state.pinnedSessions.length})</summary>
                 {state.pinnedSessions.map(session => <div className="pinned-row" key={session.key}>
-                    <button type="button" className="pinned-select"
-                        disabled={busy} onClick={() => void run(() => transport.selectSession(state.revision, session.key))} title={session.scopePath}>{session.label}
-                        {session.scopePath && <small>{session.scopeLabel} · {session.scopePath}</small>}
+                    <button type="button" className={`pinned-select${session.active ? ' active' : ''}`}
+                        aria-current={session.active ? 'true' : undefined}
+                        disabled={busy} onClick={() => void run(() => transport.selectSession(state.revision, session.key))} title={session.scopePath} aria-description={session.scopePath}>{session.label}
+                        {session.scopePath && <small data-path={session.scopePath}>{session.scopeLabel} · {session.scopePath.split(/[\\/]/).pop()}
+                            {session.scopeDirectory && ' · ' + session.scopeDirectory}</small>}
                     </button>
                     <button type="button" className="icon-button" title={state.labels.remove}
                         aria-label={state.labels.remove}
@@ -119,8 +140,14 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             {!error && statusMessage && statusMessage !== state.message && (!state.message || state.status !== 'empty') && <div className="status-row" role="status">
                 <span>{statusMessage}</span>
             </div>}
+            {!state.message && !state.activeSession && state.status === 'empty' && !busy && <div className="empty-actions">
+                <button type="button" className="primary" onClick={() => void run(() => transport.search(state.revision), '', false)}>{state.labels.search}</button>
+                {!state.following && <button type="button" className="secondary-btn" onClick={() => void run(() => transport.toggleFollow(state.revision), '', false)}>
+                    {zh ? '开启跟随光标' : 'Turn on cursor following'}
+                </button>}
+            </div>}
             {target && ['stale', 'needs-refresh', 'incomplete'].includes(state.status) &&
-                <button disabled={busy} onClick={() => void run(() => transport.refresh(state.revision))}>
+                <button type="button" className="secondary-btn" disabled={busy} onClick={() => void run(() => transport.refresh(state.revision))}>
                     {zh ? '重新查询' : 'Run query again'}</button>}
             {!state.scanning && !!state.reasonDetails?.length && <details className="coverage-details">
                 <summary>{state.labels.details}</summary>
@@ -128,17 +155,16 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             </details>}
             {state.largeFileOffer && <section className="large-file-offer" role="status">
                 <strong>{state.largeFileOffer.fileName}</strong>
+                {state.largeFileOffer.reason && <p>{state.largeFileOffer.reason}</p>}
                 <button type="button" className="primary"
                     title={state.largeFileOffer.reason} disabled={busy} onClick={() => void run(() => transport.openLargeFile(state.revision, state.largeFileOffer!.token))}>
                     {state.labels.openLargeFile}
                 </button>
             </section>}
 
-
-
-
             {state.activeSession && state.status !== 'missing' && <>
-                {!targetDefinition && <ResultGroup title={state.ambiguous ? `${state.labels.definitions} · ${zh ? '候选' : 'Candidates'}` : state.labels.definitions} items={state.definitions}
+                {!targetDefinition && <ResultGroup title={state.ambiguous ? `${state.labels.definitions} · ${zh ? '候选' : 'Candidates'}` : state.labels.definitions}
+                    headingTitle={state.ambiguous ? state.labels.ambiguous : undefined} items={state.definitions}
                     navigable={navigable} partial={state.status === 'partial'} complete={state.status === 'ready'}
                     total={state.activeSession.definitionCount}
                     hasMore={state.hasMoreDefinitions} loadMore={() => run(() => transport.loadMore(state.revision, 'definition'))}
@@ -149,6 +175,9 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
                     total={state.activeSession.referenceCount}
                     hasMore={state.hasMoreReferences} loadMore={() => run(() => transport.loadMore(state.revision, 'reference'))}
                     open={(locationId, side) => run(() => transport.open(state.revision, locationId, side), '', false)} labels={state.labels} />
+                {state.status === 'ready' && !state.scanning && state.references.length === 0 && !state.hasMoreReferences && state.labels.noReferences && (
+                    <p className="no-references">{state.labels.noReferences}</p>
+                )}
             </>}
 
 
@@ -156,8 +185,9 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
     </main>;
 }
 
-function ResultGroup({ title, items, total, hasMore, loadMore, open, labels, navigable, partial, complete, grouped = false, groupCounts }: {
+function ResultGroup({ title, headingTitle, items, total, hasMore, loadMore, open, labels, navigable, partial, complete, grouped = false, groupCounts }: {
     title: string;
+    headingTitle?: string;
     items: EntityReferenceLocationItem[];
     total: number;
     hasMore: boolean;
@@ -180,7 +210,7 @@ function ResultGroup({ title, items, total, hasMore, loadMore, open, labels, nav
         groups.get(key)!.push(item);
     }
     return <section className={navigable ? 'results' : 'results unavailable'}>
-        {(!grouped || items.length === 0) && <h3 className="entity-group-heading">
+        {(!grouped || items.length === 0) && <h3 className="entity-group-heading" title={headingTitle}>
             <span>{title}</span>{' '}
             {complete && <span className="count">{total}</span>}
         </h3>}
@@ -210,8 +240,7 @@ function ResultGroup({ title, items, total, hasMore, loadMore, open, labels, nav
                 </span>
                 <span className="result-location" title={item.detail}>
                     <ReferenceIcon name="file" />
-                    <span className="result-file">{item.fileLabel || item.description}</span>
-                    {item.line !== undefined && <span className="result-line">:{item.line}</span>}
+                    <FileLocation item={item} />
                 </span>
             </button>
                 <button type="button" className="icon-button side" title={`${labels.openSide}\n${item.detail}`}

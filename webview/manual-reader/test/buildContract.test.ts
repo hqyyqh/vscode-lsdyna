@@ -63,8 +63,8 @@ describe('manual reader build and package contract', () => {
         expect(css).toMatch(/prefers-reduced-motion[\s\S]*scroll-behavior:\s*auto/);
         expect(css).toMatch(/@media\s*\(max-width:\s*760px\)/);
         expect(css).toMatch(/@media\s*\(max-width:\s*480px\)/);
-        expect(css).toMatch(/\.reader-search-input-wrap input\s*\{[^}]*padding-right:\s*84px/s);
-        expect(css).toMatch(/\.reader-search-mode-toggle\s*\{[^}]*width:\s*76px/s);
+        expect(css).toMatch(/\.reader-search-input-wrap input\s*\{[^}]*grid-column:\s*1 \/ -1/s);
+        expect(css).toMatch(/\.reader-search-mode-toggle\s*\{[^}]*flex:\s*none/s);
         // Full-bleed reading column: track panel width (pad only, no 880px cap).
         expect(css).toContain('--reader-content-pad-inline');
         expect(css).not.toMatch(/--reader-content-width/);

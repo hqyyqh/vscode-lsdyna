@@ -111,7 +111,8 @@ export function buildOfficialFieldChoiceQuickPickItems(
         }
     }
 
-    return (plan.choices || []).map(choice => {
+    const sharedDetail = [summaryText, evidenceDetail].filter(Boolean).join(' · ');
+    return (plan.choices || []).map((choice, index) => {
         const current = choice.valueText === plan.currentRawValue;
         const buttons: any[] = evidence.map(({ item, presentation }) => ({
             iconPath: deps.vscode?.ThemeIcon ? new deps.vscode.ThemeIcon('book') : undefined,
@@ -131,7 +132,7 @@ export function buildOfficialFieldChoiceQuickPickItems(
                             : 'Enum'}`),
                 current ? deps.translate('officialFieldChoiceCurrentValue') : '',
             ].filter(Boolean).join(' · '),
-            detail: [summaryText, evidenceDetail].filter(Boolean).join(' · '),
+            detail: index === 0 ? sharedDetail : '',
             alwaysShow: true,
             choiceId: choice.id,
             ...(buttons.length > 0 ? { buttons } : {}),
@@ -146,12 +147,20 @@ async function showNativeOfficialFieldChoiceQuickPick(
 ): Promise<string | null> {
     const window = deps.vscode?.window;
     if (!window) return null;
+    const summary = items[0]?.detail;
+    let title = plan.domainKind === 'closed'
+        ? deps.translate('officialFieldChoiceClosedTitle', plan.fieldName)
+        : deps.translate('officialFieldChoiceMixedTitle', plan.fieldName);
+    if (summary && title.length + summary.length <= 36 && !summary.includes('\n')) {
+        title += ' · ' + summary;
+        items[0].detail = '';
+    } else if (summary) {
+        items[0].detail = plan.fieldName + ' · ' + summary;
+    }
     if (typeof window.createQuickPick !== 'function') {
         if (typeof window.showQuickPick !== 'function') return null;
         const picked = await window.showQuickPick(items, {
-            title: plan.domainKind === 'closed'
-                ? deps.translate('officialFieldChoiceClosedTitle', plan.fieldName)
-                : deps.translate('officialFieldChoiceMixedTitle', plan.fieldName),
+            title,
             placeHolder: plan.domainKind === 'closed'
                 ? deps.translate('officialFieldChoiceClosedPlaceholder')
                 : deps.translate('officialFieldChoiceMixedPlaceholder'),
@@ -182,43 +191,27 @@ async function showNativeOfficialFieldChoiceQuickPick(
             resolve(choiceId);
         };
         try {
-            quickPick.title = plan.domainKind === 'closed'
-                ? deps.translate('officialFieldChoiceClosedTitle', plan.fieldName)
-                : deps.translate('officialFieldChoiceMixedTitle', plan.fieldName);
-            quickPick.placeholder = plan.domainKind === 'closed'
-                ? deps.translate('officialFieldChoiceClosedPlaceholder')
-                : deps.translate('officialFieldChoiceMixedPlaceholder');
-            quickPick.items = items;
-            quickPick.matchOnDescription = true;
-            quickPick.matchOnDetail = true;
-            quickPick.ignoreFocusOut = false;
-            quickPick.canSelectMany = false;
-            const currentItem = items.find(item =>
-                plan.choices.find(choice => choice.id === item.choiceId)?.valueText === plan.currentRawValue
-            );
+            const headerButtons = typeof quickPick.onDidTriggerButton === 'function' && items[0]?.buttons?.length ? items[0].buttons : [];
+            const displayItems = headerButtons.length ? items.map(({ buttons: _b, ...rest }) => rest) : items;
+            quickPick.title = title;
+            if (headerButtons.length) quickPick.buttons = headerButtons;
+            quickPick.placeholder = deps.translate(plan.domainKind === 'closed' ? 'officialFieldChoiceClosedPlaceholder' : 'officialFieldChoiceMixedPlaceholder');
+            quickPick.items = displayItems;
+            quickPick.matchOnDescription = true; quickPick.matchOnDetail = true;
+            quickPick.ignoreFocusOut = false; quickPick.canSelectMany = false;
+            const currentItem = displayItems.find(item => plan.choices.find(choice => choice.id === item.choiceId)?.valueText === plan.currentRawValue);
             if (currentItem) quickPick.activeItems = [currentItem];
-            disposables.push(
-                quickPick.onDidAccept(() => {
-                    const item = quickPick.selectedItems?.[0] || quickPick.activeItems?.[0];
-                    settle(item?.choiceId || null);
-                }),
-            );
+            const triggerEvidence = async (button: any) => {
+                try {
+                    const evidence = button?.evidence;
+                    if (evidence?.evidenceId && deps.openEvidence) await deps.openEvidence({ keyword: plan.catalogKeyword, ruleId: plan.ruleId, evidenceId: evidence.evidenceId });
+                } catch (_error) { /* Help requests do not change the selected value or apply an edit. */ }
+            };
+            disposables.push(quickPick.onDidAccept(() =>
+                settle((quickPick.selectedItems?.[0] || quickPick.activeItems?.[0])?.choiceId || null)));
             disposables.push(quickPick.onDidHide(() => settle(null, false)));
-            if (typeof quickPick.onDidTriggerItemButton === 'function') {
-                disposables.push(quickPick.onDidTriggerItemButton(async (event: any) => {
-                    try {
-                        const evidence = event?.button?.evidence;
-                        if (!evidence?.evidenceId || !deps.openEvidence) return;
-                        await deps.openEvidence({
-                            keyword: plan.catalogKeyword,
-                            ruleId: plan.ruleId,
-                            evidenceId: evidence.evidenceId,
-                        });
-                    } catch (_error) {
-                        // Help requests do not change the selected value or apply an edit.
-                    }
-                }));
-            }
+            if (typeof quickPick.onDidTriggerButton === 'function') disposables.push(quickPick.onDidTriggerButton((b: any) => void triggerEvidence(b)));
+            if (typeof quickPick.onDidTriggerItemButton === 'function') disposables.push(quickPick.onDidTriggerItemButton((e: any) => void triggerEvidence(e?.button)));
             quickPick.show();
         } catch (error) {
             dispose();

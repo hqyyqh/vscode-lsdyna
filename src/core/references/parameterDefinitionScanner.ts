@@ -159,7 +159,8 @@ async function scanParameterEventsFromFileIndex(
         throwIfCancellationRequested(options.cancellationToken);
         const normalized = normalizeKeyword(block.keyword);
         if (normalized === '*KEYWORD') {
-            const headerText = await readKeywordBlockText(block);
+            // The header may be followed by millions of comments before the next keyword.
+            const headerText = block.rawKeyword || await readKeywordBlockText(block);
             throwIfCancellationRequested(options.cancellationToken);
             const firstLine = String(headerText || '').split(/\r?\n/)[0];
             globalInputFormat = globalInputFormatFromKeywordLine(firstLine, globalInputFormat);

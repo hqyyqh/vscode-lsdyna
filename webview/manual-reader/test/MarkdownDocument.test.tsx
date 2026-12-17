@@ -290,6 +290,26 @@ $fenced$ and $$
 });
 
 describe('bilingual block layout', () => {
+    it('keeps anchors, preview and ambiguous table labels consistent across large chapters and mode changes', () => {
+        const sentencePairs = [
+            ...Array.from({ length: 300 }, (_, i) => ({ primary: 'unused-' + i, secondary: 'translation-' + i })),
+            { primary: '压力:零', secondary: 'Zero pressure', unitId: 'pressure' },
+            { primary: '默认', secondary: 'Default' },
+            { primary: '默认', secondary: 'Automatic' },
+        ];
+        const props = { markdown: '压力：零\n\n<table><tr><td>默认</td><td>压力：零</td></tr></table>',
+            sentencePairs, chunkBaseUri: '', onOpenLink: vi.fn() };
+        const { container, rerender } = render(<MarkdownDocument {...props} />);
+        expect(container.querySelector('#reader-unit-pressure')).toHaveTextContent('压力：零');
+        expect(container.querySelector('.bilingual-text')).toHaveAttribute('data-translation', 'Zero pressure');
+        rerender(<MarkdownDocument {...props} comparison />);
+        expect(container.querySelectorAll('#reader-unit-pressure')).toHaveLength(1);
+        expect(container.querySelectorAll('.bilingual-secondary')).toHaveLength(2);
+        expect(container.querySelector('td')?.querySelector('.bilingual-secondary')).toBeNull();
+        rerender(<MarkdownDocument {...props} sentencePairs={[]} />);
+        expect(container.querySelector('[data-unit-id], .bilingual-text, .bilingual-secondary')).toBeNull();
+    });
+
     it('pairs formatted paragraphs and table descriptions, retaining one list, table and formula', () => {
         const { container } = render(<MarkdownDocument comparison markdown={'静**摩擦**系数。\n\n- 可选卡片。\n\n| 字段 | 说明 |\n| --- | --- |\n| FS | 静摩擦系数。 |\n\n$$\nx=1\n$$\n\n未对齐内容。'}
             chunkBaseUri="vscode-resource:/pack/" onOpenLink={vi.fn()} sentencePairs={[

@@ -34,7 +34,12 @@ export function ImageLightbox({
 
     useEffect(() => {
         closeRef.current?.focus();
-        const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') { onClose(); return; }
+            if (event.key === '+' || event.key === '=') { event.preventDefault(); setZoomRef.current(v => boundedZoom(v + .25)); }
+            else if (event.key === '-') { event.preventDefault(); setZoomRef.current(v => boundedZoom(v - .25)); }
+            else if (event.key === '0') { event.preventDefault(); setZoomRef.current(1); setPan({ x: 0, y: 0 }); }
+        };
         window.addEventListener('keydown', onKeyDown);
 
         // React's onWheel is passive in modern engines, so preventDefault there is a no-op and
@@ -67,6 +72,7 @@ export function ImageLightbox({
     }, [onClose]);
 
     const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
+    useEffect(() => { if (zoom <= 1) setPan({ x: 0, y: 0 }); }, [zoom]);
     const trapFocus = (event: React.KeyboardEvent) => {
         if (event.key !== 'Tab') return;
         const controls = [...(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') || [])];
@@ -112,6 +118,7 @@ export function ImageLightbox({
                     draggable={false}
                     style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
                     onPointerDown={event => {
+                        if (zoom <= 1) return;
                         drag.current = { pointerId: event.pointerId, origin: { x: event.clientX, y: event.clientY }, pan };
                         event.currentTarget.setPointerCapture?.(event.pointerId);
                     }}
@@ -121,6 +128,10 @@ export function ImageLightbox({
                         setPan({ x: active.pan.x + event.clientX - active.origin.x, y: active.pan.y + event.clientY - active.origin.y });
                     }}
                     onPointerUp={event => {
+                        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+                        event.currentTarget.releasePointerCapture?.(event.pointerId);
+                    }}
+                    onPointerCancel={event => {
                         if (drag.current?.pointerId === event.pointerId) drag.current = null;
                         event.currentTarget.releasePointerCapture?.(event.pointerId);
                     }}

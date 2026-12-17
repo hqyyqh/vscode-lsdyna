@@ -2,7 +2,6 @@ import {
     Fragment,
     useEffect,
     useLayoutEffect,
-    useMemo,
     useRef,
     useState,
     type CSSProperties,
@@ -56,12 +55,14 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
     const [state, setState] = useState<LargeFileViewerState | null>(null);
     const [displayLine, setDisplayLine] = useState(0);
     const [lineTarget, setLineTarget] = useState<number | null>(null);
+    const [dismissedEditError, setDismissedEditError] = useState<string | null>(null);
     const displayLineRef = useRef(0);
     const [gotoLine, setGotoLine] = useState('1');
     const [searchMode, setSearchMode] = useState<'text' | 'keyword'>('keyword');
     const [searchText, setSearchText] = useState('');
     const [viewportSize, setViewportSize] = useState({ height: 300, lineHeight: 20 });
     const viewport = useRef<HTMLDivElement>(null);
+    const gotoInput = useRef<HTMLInputElement>(null);
     const searchInput = useRef<HTMLInputElement>(null);
     const desiredLine = useRef<number | null>(null);
     const assignedScrollTop = useRef<number | null>(null);
@@ -188,13 +189,14 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
             wheelPixels.current -= rows * viewportSize.lineHeight;
             if (rows) navigate((desiredLine.current ?? displayLineRef.current) + rows, true);
             const position = desiredLine.current ?? displayLineRef.current;
-            setPixelOffset(position > 0 && position < (current.lineCount || 1) - 1 ? wheelPixels.current : 0);
+            setPixelOffset(position > 0 && position < lastLine ? wheelPixels.current : 0);
         };
         element.addEventListener('wheel', wheel, { passive: false });
         return () => element.removeEventListener('wheel', wheel);
     }, [!!state, scrollHeight, lastLine, viewportSize.height, viewportSize.lineHeight]);
 
-    const digits = useMemo(() => String(Math.max(1, state?.lineCount || 1)).length, [state?.lineCount]);
+    const digits = String(Math.max(999, state?.lineCount || 0, state?.availableLineCount || 0,
+        (state?.lines.at(-1)?.lineNumber ?? 0) + 1, (state?.navigationTarget?.line ?? 0) + 1)).length;
     const zh = state?.locale === 'zh' || (!state?.locale && document.documentElement.lang.toLowerCase().startsWith('zh'));
     const failed = zh ? '\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5\u3002' : 'The operation did not complete. Please try again.';
     if (!state) return <div className="loading" role={initialError ? 'alert' : 'status'}>
@@ -322,35 +324,46 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
     const shownLines = state.lines.filter(line => line.lineNumber >= displayLine - (includePrevious ? 1 : 0)).slice(0, visibleRows + 2);
     const translation = pixelOffset < 0 ? includePrevious ? viewportSize.lineHeight + pixelOffset : 0 : pixelOffset;
     const precedingKeyword = state.lines.filter(line => line.lineNumber <= displayLine && line.keyword).at(-1)?.text.trim() || state.currentKeyword;
-    const targetText = state.navigationTarget && state.lines.find(line => line.lineNumber === state.navigationTarget?.line)?.text
+    const targetText = state.navigationTarget && shownLines.find(line => line.lineNumber === state.navigationTarget?.line)?.text
         .slice(state.navigationTarget.startColumn, state.navigationTarget.endColumn).trim();
-    return <main lang={state.locale} onKeyDown={event => {
+    const showTarget = lineTarget === null && !state.stale && targetText && !targetText.startsWith('*');
+    const statusLine = (showTarget && state.navigationTarget ? state.navigationTarget.line : displayLine) + 1;
+    return <main lang={state.locale} className={state.columnGuidesEnabled === false ? 'no-column-guides' : undefined} onKeyDown={event => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
             event.preventDefault(); event.stopPropagation();
             setSearchMode('text'); searchInput.current?.focus(); searchInput.current?.select();
+        } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g') {
+            event.preventDefault(); event.stopPropagation();
+            gotoInput.current?.focus(); gotoInput.current?.select();
         } else if (event.key === 'Escape') {
             event.preventDefault(); event.stopPropagation(); viewport.current?.focus();
         }
     }}>
-        <div className={`status ${state.stale || state.indexing === 'error' || retryAction ? 'warning' : ''}`} role="status">
-            {state.editError && <span role="alert">{state.editError}</span>}
+        <div className={`status ${state.stale || state.indexing === 'error' || retryAction || (state.editError && dismissedEditError !== `${state.revision}:${state.editError}`) ? 'warning' : ''}`} role="status">
+            {state.editError && dismissedEditError !== `${state.revision}:${state.editError}` && <div className="action-error" role="alert">
+                <span>{state.editError}</span>
+                <button type="button" aria-label={state.labels.clear || 'Dismiss'} onClick={() => setDismissedEditError(`${state.revision}:${state.editError}`)}>{'\u00d7'}</button>
+            </div>}
             {retryAction && <div className="action-error" role="alert">{state.labels.failed || failed} <button type="button"
                 onClick={() => void run(retryAction)}>{state.labels.retry}</button></div>}
             {precedingKeyword && <span className="sticky-header" title={precedingKeyword}>{precedingKeyword}</span>}
-            {state.stale || state.indexing === 'error' ? <>{state.stale ? state.labels.stale : state.indexingMessage} <button type="button"
-                onClick={() => jump(next => transport.reload(next.revision))}>{state.labels.reload}</button></>
+            {state.stale || state.indexing === 'error' ? <>
+                <span className="position">{state.labels.line} {statusLine}</span>
+                <div className="index-error"><span>{state.stale ? state.labels.stale : state.indexingMessage}</span> <button type="button"
+                onClick={() => jump(next => transport.reload(next.revision))}>{state.labels.reload}</button></div></>
                 : state.indexing === 'loading' ? <span className="index-progress" title={`${state.labels.indexingHint} · ${formatBytes(state.scannedBytes || 0)} / ${formatBytes(state.fileSize)}`}>
                     <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />{' '}
                     {state.scannedBytes === state.fileSize ? state.labels.indexingFinishing
                         : `${state.labels.indexing} ${(state.scannedBytes || 0) > 0 && (state.scannedBytes || 0) < state.fileSize / 100 ? '<1' : Math.floor((state.scannedBytes || 0) / Math.max(1, state.fileSize) * 100)}%`}
                 </span>
-                    : <><span className="position" title={`${state.labels.line} ${displayLine + 1} / ${state.lineCount || '\u2014'}`} aria-label={`${state.labels.line} ${displayLine + 1} / ${state.lineCount || '\u2014'}`}>{state.labels.line} {displayLine + 1}<span className="line-total"> / {state.lineCount || '\u2014'}</span></span>
-                            {state.search.loading && <span>{state.labels.search}{'\u2026'}</span>}
-                            {state.search.message && <span>{state.search.message}</span>}</>}
-            {lineTarget === null && state.navigationTarget && !state.stale && targetText && !targetText.startsWith('*') && <span className="navigation-position" title={`${state.labels.navigationTarget} · ${state.labels.line} ${state.navigationTarget.line + 1}${targetText ? ` · ID ${targetText}` : ''}`}>
-                {targetText ? `ID ${targetText}` : `${state.labels.line} ${state.navigationTarget.line + 1}`}
+                    : <><span className="position" title={`${state.labels.line} ${statusLine} / ${state.lineCount || '\u2014'}`} aria-label={`${state.labels.line} ${statusLine} / ${state.lineCount || '\u2014'}`}>{state.labels.line} {statusLine}<span className="line-total"> / {state.lineCount || '\u2014'}</span></span>
+                            {state.search.loading && <span>{state.labels.searching || `${state.labels.search}\u2026`}</span>}
+                            {state.search.message && <span className="search-message">{state.search.message}</span>}</>}
+            {showTarget && state.navigationTarget && <span className="navigation-position" title={`${state.labels.navigationTarget} · ${state.labels.line} ${state.navigationTarget.line + 1} · ID ${targetText}`}>
+                ID {targetText}
             </span>}
-            <span title={formatBytes(state.fileSize)}>{state.dirty ? state.labels.recovery : formatBytes(state.fileSize)}</span>
+            {!state.dirty && (state.labels.readOnlyShort || state.labels.readOnly) && <span className="read-only" title={state.labels.readOnly}>{state.labels.readOnlyShort || state.labels.readOnly}</span>}
+            <span className={state.dirty ? 'recovery' : 'file-size'} title={formatBytes(state.fileSize)}>{state.dirty ? state.labels.recovery : formatBytes(state.fileSize)}</span>
         </div>
         <header className="titlebar">
             <button type="button" className="open-native" title={state.labels.openNative} aria-label={state.labels.openNative}
@@ -369,7 +382,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
                 }, false)}><span className="codicon codicon-edit" aria-hidden="true" /></button>
             <form className="goto" onSubmit={submitGoto}>
                 <label htmlFor="goto-line">{state.labels.line}</label>
-                <input id="goto-line" title={state.labels.gotoHint} value={gotoLine} inputMode="numeric" onFocus={() => { gotoFocused.current = true; }}
+                <input ref={gotoInput} id="goto-line" title={state.labels.gotoHint} value={gotoLine} inputMode="numeric" onFocus={() => { gotoFocused.current = true; }}
                     onBlur={event => {
                         gotoFocused.current = false;
                         if (!event.currentTarget.form?.contains(event.relatedTarget as Node | null))
@@ -409,7 +422,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
             <button type="submit" title={searchMode === 'text' ? state.labels.searchHint : state.labels.keywordHint}
                 aria-label={searchMode === 'text' ? state.labels.search : state.labels.nextKeyword} disabled={state.stale || state.indexing !== 'ready' || state.search.loading}>
                 <span className={`codicon codicon-${state.search.loading ? 'loading codicon-modifier-spin' : 'arrow-down'}`} aria-hidden="true" /></button>
-            <button type="button" disabled={!searchText && !state.search.query} title={state.labels.clearSearch} aria-label={state.labels.clearSearch}
+            <button type="button" disabled={!searchText && !state.search.query && !state.keywordSearch} title={state.labels.clearSearch} aria-label={state.labels.clearSearch}
                 onClick={() => { setSearchText(''); jump(next => transport.search(next.revision, '')); searchInput.current?.focus(); }}>
                 <span className="codicon codicon-close" aria-hidden="true" /></button>
         </form>
@@ -425,10 +438,16 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
         }}>
             <div className="scroll-space" style={{ height: scrollHeight + viewportSize.height }}>
             <div className="deck" style={{ '--line-digits': digits, transform: `translateY(${-translation}px)` } as CSSProperties}>
-                {shownLines.map(line => <LineRow key={line.lineNumber} line={line} state={lineTarget === null ? state : { ...state, search: { ...state.search, currentLine: undefined }, navigationTarget: { line: lineTarget, startColumn: 0, endColumn: 0 } }}
-                    point={target => { setCursor(target); setLineTarget(target.line); }}
-                    select={field => { setCursor({ line: line.lineNumber, field }); if (!state.stale) void run(next => transport.selectField(next.revision, field.token)); }}
-                    query={token => { if (!state.stale) void run(next => transport.queryField(next.revision, token)); }} />)}
+                {(() => {
+                    let rowKeyword = precedingKeyword;
+                    return shownLines.map(line => {
+                        if (line.keyword) rowKeyword = line.text.trim();
+                        return <LineRow key={line.lineNumber} line={line} activeKeyword={rowKeyword} state={lineTarget === null ? state : { ...state, search: { ...state.search, currentLine: undefined }, navigationTarget: { line: lineTarget, startColumn: 0, endColumn: 0 } }}
+                            point={target => { setCursor(target); setLineTarget(target.line); }}
+                            select={field => { setLineTarget(null); setCursor({ line: line.lineNumber, field }); if (!state.stale) void run(next => transport.selectField(next.revision, field.token)); }}
+                            query={token => { if (!state.stale) void run(next => transport.queryField(next.revision, token)); }} />;
+                    });
+                })()}
             </div>
             </div>
         </div>
@@ -437,21 +456,39 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
     </main>;
 }
 
-function LineRow({ line, state, select, query, point }: {
+function LineRow({ line, activeKeyword, state, select, query, point }: {
     point: (target: { line: number }) => void;
     line: LargeFileViewerLine;
+    activeKeyword: string;
     state: LargeFileViewerState;
     select: (field: LargeFileFieldSpan) => void;
     query: (token: string) => void;
 }) {
     const fields = [...line.fields].sort((left, right) => left.startColumn - right.startColumn);
     const content: ReactNode[] = [];
-    const matchStart = !state.stale && !state.search.loading && state.search.currentLine === line.lineNumber && state.search.query
-        ? line.text.toLocaleLowerCase().indexOf(state.search.query.toLocaleLowerCase()) : -1;
+    const matchRanges: Array<[number, number]> = [];
+    if (!state.stale && !state.search.loading && state.search.currentLine === line.lineNumber && state.search.query) {
+        const hay = line.text.toLowerCase(), needle = state.search.query.toLowerCase();
+        for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) matchRanges.push([at, at + needle.length]);
+    }
+    const isComment = line.text.trimStart().startsWith('$');
+    const fixed10 = !line.keyword && !isComment && fields.length === 0 && !line.text.includes(',') &&
+        !/^\*(?:NODE|ELEMENT)\b/i.test(activeKeyword) && line.text.trim().length > 0;
     const renderText = (text: string, offset: number) => {
-        const start = Math.max(0, matchStart - offset), end = Math.min(text.length, matchStart + state.search.query.length - offset);
-        const render = (value: string) => line.keyword || line.text.trimStart().startsWith('$') ? value : syntaxText(value);
-        return matchStart >= 0 && start < end ? <Fragment key={`match-${offset}`}>{render(text.slice(0, start))}<mark className="search-match">{render(text.slice(start, end))}</mark>{render(text.slice(end))}</Fragment> : render(text);
+        const render = (value: string) => line.keyword || isComment ? value : syntaxText(value);
+        if (!matchRanges.length) return render(text);
+        const out: ReactNode[] = [];
+        let pos = 0;
+        for (const [mStart, mEnd] of matchRanges) {
+            const s = Math.max(pos, mStart - offset), e = Math.min(text.length, mEnd - offset);
+            if (s < e) {
+                if (s > pos) out.push(<Fragment key={`t-${offset}-${pos}`}>{render(text.slice(pos, s))}</Fragment>);
+                out.push(<mark className="search-match" key={`m-${offset}-${s}`}>{render(text.slice(s, e))}</mark>);
+                pos = e;
+            }
+        }
+        if (pos < text.length) out.push(<Fragment key={`t-${offset}-${pos}`}>{render(text.slice(pos))}</Fragment>);
+        return out.length ? out : render(text);
     };
     let cursor = 0;
     fields.forEach((field, index) => {
@@ -473,7 +510,7 @@ function LineRow({ line, state, select, query, point }: {
         else content.push(renderText(line.text, 0));
     }
     return <div data-vscode-context={JSON.stringify({ webviewSection: "largeFileRecord", viewer: state.viewer, revision: state.revision, line: line.lineNumber, largeFileCanCopy: !state.stale && !line.truncated, largeFileField: false, preventDefaultContextMenuItems: true })}
-        onClick={event => { if (!(event.target as HTMLElement).closest('.field')) point({ line: line.lineNumber }); }} className={`line ${line.keyword ? 'keyword-line' : line.text.trimStart().startsWith('$') ? 'comment-line' : ''} ${!state.stale && state.navigationTarget?.line === line.lineNumber || matchStart >= 0 ? 'navigation-line' : ''}`}>
+        onClick={event => { if (!(event.target as HTMLElement).closest('.field')) point({ line: line.lineNumber }); }} className={`line ${line.keyword ? 'keyword-line' : isComment ? 'comment-line' : fixed10 ? 'fixed-10ch' : ''} ${!state.stale && state.navigationTarget?.line === line.lineNumber || matchRanges.length > 0 ? 'navigation-line' : ''}`}>
         <span className="line-number">{line.lineNumber + 1}</span>
         <span className="line-text">{content}</span>{line.truncated && <span className="truncated" title={state.labels.truncatedLine}>{'\u2026'}</span>}
     </div>;

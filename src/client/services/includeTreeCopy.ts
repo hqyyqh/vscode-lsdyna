@@ -99,7 +99,18 @@ export function truncateForToast(text: string, maxLen = 80): string {
     return `${s.slice(0, keep)}...${s.slice(s.length - keep)}`;
 }
 
+/** Keep the root and the nearest complete components in the narrow picker. */
+export function copyPreview({ id, value }: IncludeCopyChoice): string {
+    if (id === 'basename' || value.length <= 26) return value;
+    const root = path.parse(value).root;
+    const parts = value.slice(root.length).split(/[\\/]/);
+    if (parts.length <= 3) return value;
+    const separator = value.includes('\\') ? '\\' : '/';
+    return root + ['…', ...parts.slice(-3)].join(separator);
+}
+
 module.exports = {
+    copyPreview,
     buildIncludeCopyChoices,
     truncateForToast,
 };

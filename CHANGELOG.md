@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed / 改进
+
+- Manual search groups results by volume and distinguishes exact keyword matches, related entries and excerpts. Narrow panes keep the keyword and the matching text in view.
+  手册搜索结果按卷分组，区分精确匹配的关键词、相关条目和正文摘录。侧栏较窄时仍能看清关键词和命中内容。
+- Long bilingual chapters open faster. The reader reuses prepared text and narrows the list of possible translations before matching each passage.
+  双语手册长章节打开更快。阅读器复用已处理的文本，在逐段匹配前先筛选候选译文。
+- Navigation lists give filenames, keywords and line numbers more room. When paths share a filename, the lists show the directories needed to tell them apart.
+  导航列表优先显示文件名、关键词和行号。同名文件会显示便于区分的上级目录。
+- Unknown keywords now produce warnings by default. You can still choose the diagnostic severity in Settings.
+  未知关键词默认显示为警告。仍可在设置中调整诊断严重程度。
+
+### Fixed / 修复
+
+- Back and Forward now restore the reading position even after a quick chapter switch. Changing the reading language, text size or pane width keeps the same passage in view when a matching paragraph is available.
+  快速切换手册章节后，使用“后退”或“前进”可回到离开时的阅读位置。切换阅读语言、调整字号或改变窗格宽度时，若能找到对应段落，阅读器会尽量保持该段落在原来的位置。
+- Fixed an editing issue where switching editors during an input method operation could cause Redo to run in the wrong editor.
+  修复了使用输入法编辑时切换编辑器，可能在另一个编辑器中误执行“重做”的问题。
+- Fixed clipped text in the large file viewer and restored support for previously saved preferences that turn off setup reminders.
+  修复了大文件查看器中文字显示不全的问题，并恢复对旧版“关闭设置提醒”偏好的支持。
+
 ## [3.3.0] - 2026-12-08
 
 ### Changed / 改进

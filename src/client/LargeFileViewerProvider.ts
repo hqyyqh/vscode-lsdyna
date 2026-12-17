@@ -4,7 +4,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { LargeFileEditDocument } from '../core/edit/largeFileEditDocument';
+import { LargeFileDocument, keyForUri, hasDirtyText, editError } from './largeFileDocument';
 import * as vscode from 'vscode';
 import { globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from '../core/parser/inputFormat';
 import { shortEntityKindLabel } from './entityKindLabels';
@@ -101,24 +101,6 @@ type ViewerSession = {
     indexCancellation: vscode.CancellationTokenSource | null;
 };
 
-class LargeFileDocument implements vscode.CustomDocument {
-    readonly edits: LargeFileEditDocument;
-    constructor(readonly uri: vscode.Uri, storage: string) { this.edits = new LargeFileEditDocument(uri.fsPath, storage); }
-    dispose(): void { void this.edits.dispose().catch(console.error); }
-}
-
-function keyForUri(uri: vscode.Uri): string {
-    const value = path.resolve(uri.fsPath);
-    return process.platform === 'win32' ? value.toLocaleLowerCase() : value;
-}
-
-function hasDirtyText(uri: vscode.Uri): boolean {
-    return vscode.workspace.textDocuments.some(doc => doc.isDirty && keyForUri(doc.uri) === keyForUri(uri)) ||
-        !!vscode.window.tabGroups?.all?.some(group => group.tabs.some(tab => tab.isDirty &&
-            typeof vscode.TabInputText === 'function' && tab.input instanceof vscode.TabInputText &&
-            keyForUri(tab.input.uri) === keyForUri(uri)));
-}
-
 function signatureFromStat(stat: fs.Stats): LargeFileSignature {
     return { size: stat.size, mtimeMs: stat.mtimeMs };
 }
@@ -208,53 +190,26 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         private readonly editStorage = path.join(os.tmpdir(), 'dynasense-record-edits'),
     ) {}
 
-    async openCustomDocument(uri: vscode.Uri, context?: vscode.CustomDocumentOpenContext): Promise<LargeFileDocument> {
-        const document = new LargeFileDocument(uri, this.editStorage);
-        try {
-            if (context?.backupId) {
-                const pending = await document.edits.restore(context.backupId);
-                if (pending !== undefined) {
-                    if (!pending || !Number.isSafeInteger(pending.firstLine) || !Number.isSafeInteger(pending.lastLine) || typeof pending.text !== 'string')
-                        throw new Error(i18n.get('largeFileEditConflict'));
-                    const record = await document.edits.prepare(pending.firstLine, pending.lastLine);
-                    await document.edits.apply(record, pending.text);
-                }
-            }
-            return document;
-        } catch (error) { await document.edits.dispose(); throw error; }
+    openCustomDocument(uri: vscode.Uri, context?: vscode.CustomDocumentOpenContext): Promise<LargeFileDocument> {
+        return LargeFileDocument.open(uri, this.editStorage, context);
     }
 
-    private assertWritableDocument(document: LargeFileDocument) {
-        if (hasDirtyText(document.uri))
-            throw new Error(i18n.get('largeFileUnsavedText'));
+    saveCustomDocument(document: LargeFileDocument): Promise<void> {
+        return document.save();
     }
-    async saveCustomDocument(document: LargeFileDocument): Promise<void> {
-        // Restored unapplied drafts must not overwrite the source through auto-save.
-        if (document.edits.dirty) throw new Error(i18n.get('largeFileRecoverySaveAs'));
+
+    saveCustomDocumentAs(document: LargeFileDocument, destination: vscode.Uri, token: vscode.CancellationToken): Promise<void> {
+        return document.saveAs(destination, token);
     }
-    async saveCustomDocumentAs(document: LargeFileDocument, destination: vscode.Uri, token: vscode.CancellationToken): Promise<void> {
-        try {
-            if (keyForUri(destination) === keyForUri(document.uri)) {
-                if (document.edits.dirty) throw new Error('largeFileRecoverySaveAs');
-                this.assertWritableDocument(document);
-            }
-            if (destination.scheme !== 'file' || hasDirtyText(destination)) throw new Error('largeFileEditConflict');
-            await document.edits.save(destination.fsPath, () => token.isCancellationRequested);
-        } catch (error) { throw this.editError(error); }
-    }
+
     async revertCustomDocument(document: LargeFileDocument): Promise<void> {
         try { await document.edits.revert(); await this.refreshEdited(document); }
-        catch (error) { throw this.editError(error); }
+        catch (error) { throw editError(error); }
     }
     async backupCustomDocument(document: LargeFileDocument, context: vscode.CustomDocumentBackupContext): Promise<vscode.CustomDocumentBackup> {
         return document.edits.backup(context.destination.fsPath);
     }
 
-    private editError(error: unknown): Error {
-        const key = error instanceof Error ? error.message : '';
-        if (!/^largeFile(?:Edit[A-Za-z]+|RecoverySaveAs)$/.test(key)) console.error('[lsdyna] Large-file edit operation failed:', error);
-        return new Error(/^largeFile(?:Edit[A-Za-z]+|RecoverySaveAs)$/.test(key) ? i18n.get(key) : i18n.get('largeFileEditFailed'));
-    }
     async copy(request: { viewer?: string; revision?: number; line?: number; token?: string } | undefined, fieldOnly: boolean): Promise<boolean> {
         const session = [...this.sessions.values()].find(value => value.state.viewer === request?.viewer);
         const row = session?.state.lines.find(value => value.lineNumber === request?.line);
@@ -289,7 +244,11 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                 if (!destination) return true;
                 // Keep the recovery document and its backup until the user explicitly saves or discards it.
                 if (keyForUri(destination) === keyForUri(uri)) throw new Error('largeFileEditConflict');
-                await this.saveCustomDocumentAs(session.document, destination, { isCancellationRequested: false } as vscode.CancellationToken);
+                const runSave = (token: vscode.CancellationToken) => this.saveCustomDocumentAs(session.document, destination, token).then(() => token.isCancellationRequested);
+                const cancelled = typeof vscode.window.withProgress === 'function'
+                    ? await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: save, cancellable: true }, (_p, token) => runSave(token))
+                    : await runSave({ isCancellationRequested: false } as vscode.CancellationToken);
+                if (cancelled) return true;
                 uri = destination;
             }
             if (hasDirtyText(uri))
@@ -313,7 +272,6 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         if (session) await this.reload(session, true);
     }
 
-
     async resolveCustomEditor(
         document: LargeFileDocument,
         panel: vscode.WebviewPanel,
@@ -329,6 +287,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const initialLine = this.consumeInitialLine(document.uri, saved);
         const state: LargeFileViewerState = {
             revision: 0,
+            columnGuidesEnabled: vscode.workspace.getConfiguration('lsdyna').get<boolean>('columnGuides.enabled', true) !== false,
             viewer: crypto.randomUUID(),
             locale: i18n.getLanguage() === 'zh-cn' ? 'zh' : 'en',
             fileName: path.basename(document.uri.fsPath),
@@ -447,6 +406,13 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         }
     }
 
+    getActiveKeyword(): string {
+        const input: any = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
+        const uri = input?.viewType === LARGE_FILE_VIEW_TYPE ? input.uri : undefined;
+        const session = uri ? this.sessions.get(keyForUri(uri)) : [...this.sessions.values()].find(s => s.panel.active);
+        return session?.state.selectedField?.keyword || session?.state.currentKeyword || '';
+    }
+
     selectedQueryTarget(uri: vscode.Uri): FieldBinding['target'] {
         const session = this.sessions.get(keyForUri(uri));
         const token = session?.state.selectedField?.token;
@@ -544,11 +510,12 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                 this.publish(session);
             }
             const positionEpoch = session.navigationEpoch;
-            await this.loadWindow(session, target);
+            await this.loadWindow(session, target, !!selected);
             const restored = session.state.lines?.find(row => row.lineNumber === selectedRow?.lineNumber)?.fields
                 .find(field => field.startColumn === selectedColumn);
             if (restored && this.isLive(session, generation) && positionEpoch === session.navigationEpoch &&
-                !session.state.selectedField) await this.selectField(session, restored.token);
+                (!session.state.selectedField || session.state.selectedField.token === selected?.token)) await this.selectField(session, restored.token);
+            else if (selected && session.state.selectedField?.token === selected.token) { session.state = { ...session.state, selectedField: null }; this.publish(session); }
         } catch (error) {
             if (!this.isLive(session, generation)) return;
             this.actions.releaseFileIndex?.(session.index);
@@ -597,7 +564,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             this.messenger.onRequest(LargeFileSelectFieldRequest, request =>
                 this.accepts(session, request.revision) && this.selectField(session, request.token), sender),
             this.messenger.onRequest(LargeFileQueryFieldRequest, request =>
-                this.queryField(session, request.token), sender),
+                this.accepts(session, request.revision) && this.queryField(session, request.token), sender),
             this.messenger.onRequest(LargeFileReloadRequest, request =>
                 this.acceptsRevision(session, request.revision) && this.reload(session), sender),
         ];
@@ -622,6 +589,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             ...session.state.selectedField!, object: { ...object, kindLabel: shortEntityKindLabel(object.kind) },
         } };
         session.state = { ...session.state, revision: session.state.revision + (advanceRevision ? 1 : 0),
+            columnGuidesEnabled: vscode.workspace.getConfiguration('lsdyna').get<boolean>('columnGuides.enabled', true) !== false,
             locale: i18n.getLanguage() === 'zh-cn' ? 'zh' : 'en', labels: labels() };
         this.messenger.sendNotification(LargeFileStateChangedNotification, session.participant, session.state);
     }
@@ -660,23 +628,10 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         session.helpThroughLine = undefined;
         session.windowCacheBytes = 0;
         session.searchMatches = [];
-        session.state = {
-            ...session.state,
-            fileSize: stat.size,
-            stale: false,
-            indexing: 'loading',
-            indexingMessage: i18n.get('largeFileIndexing'),
-            navigationTarget: undefined,
-            lines: [],
-            currentKeyword: '',
-            lineCount: undefined,
-            availableLineCount: undefined,
-            confirmedLineCount: undefined,
-            scannedBytes: undefined,
-            selectedField: null,
-            keywordSearch: undefined,
-            search: { query: '', loading: false, count: 0, currentIndex: -1, truncated: false, message: '' },
-        };
+        session.state = { ...session.state, fileSize: stat.size, stale: false, editError: undefined, indexing: 'loading', indexingMessage: i18n.get('largeFileIndexing'),
+            navigationTarget: undefined, lines: [], currentKeyword: '', lineCount: undefined, availableLineCount: undefined,
+            confirmedLineCount: undefined, scannedBytes: undefined, selectedField: null, keywordSearch: undefined,
+            search: { query: '', loading: false, count: 0, currentIndex: -1, truncated: false, message: '' } };
         this.publish(session);
         void this.initialize(session, session.state.anchorLine);
         return true;
@@ -691,7 +646,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         finally { if (session.pendingLine === line) session.pendingLine = undefined; }
     }
 
-    private async loadWindow(session: ViewerSession, line: number): Promise<void | false> {
+    private async loadWindow(session: ViewerSession, line: number, preserveSelection = false): Promise<void | false> {
         const request = ++session.requestGeneration;
         session.windowLoading = true;
         try {
@@ -801,7 +756,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                 lineCount: raw.lineCount ?? session.state.lineCount,
                 lines,
                 currentKeyword: this.keywordAt(session.index?.keywordBlocks || [], raw.anchorLine),
-                selectedField: null,
+                selectedField: preserveSelection ? session.state.selectedField : null,
             };
             this.rememberAnchor(session);
             this.publish(session);
@@ -915,8 +870,6 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                         {
                             keywordLine: 0,
                             dataLineOrdinal: ordinals[localLine],
-
-
                             observedDataLines,
                             globalInputFormat: session.fieldInputFormat,
                         },

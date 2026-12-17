@@ -437,7 +437,7 @@ describe('EntityReferencesWebviewProvider', () => {
             type('1001');
             const order = ['curve', 'material', 'part', 'node-set', 'contact', 'hourglass'];
             assert.deepEqual(picker.items.map(item => item.targetKind), order);
-            assert.ok(picker.items.every(item => item.label === '1001'), 'native label sorting must not reorder types');
+            assert.ok(picker.title.includes('ID 1001') && picker.items.every(item => item.label !== '1001' && item.id === '1001'));
             assert.ok(picker.items.find(item => item.targetKind === 'material').description.includes('*MAT'));
             assert.equal(picker.activeItems[0].targetKind, 'material');
             picker.activeItems = [picker.items.find(item => item.targetKind === 'part')];

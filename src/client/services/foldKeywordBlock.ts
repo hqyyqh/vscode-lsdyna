@@ -136,7 +136,7 @@ async function foldKeywordBlock(item, all = false, atCursor = false) {
                     await vscode.commands.executeCommand('editor.fold', { direction: 'up', levels: Number.MAX_SAFE_INTEGER });
                 }
             }
-            if (all && !options.cancellationToken.isCancellationRequested) await vscode.commands.executeCommand('vscode.openWith', uri, 'default', {
+            if (all && !synchronized && !options.cancellationToken.isCancellationRequested) await vscode.commands.executeCommand('vscode.openWith', uri, 'default', {
                 selection: new vscode.Range(0, 0, 0, 0),
             });
         });

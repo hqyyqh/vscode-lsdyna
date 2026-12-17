@@ -206,7 +206,9 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
         const viewport = cardViewport.current;
         if (!viewport || !element) return;
         const outer = viewport.getBoundingClientRect(), inner = element.getBoundingClientRect();
-        if (inner.left < outer.left) viewport.scrollLeft += inner.left - outer.left;
+        // A full-width title would otherwise scroll the first data columns out of view.
+        if (inner.width >= outer.width && inner.left >= outer.left && inner.left < outer.right) return;
+        if (inner.width >= outer.width || inner.left < outer.left) viewport.scrollLeft += inner.left - outer.left;
         else if (inner.right > outer.right) viewport.scrollLeft += inner.right - outer.right;
     };
     const applicationPending = useRef(false);
@@ -231,6 +233,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
         if (detailTopic === 'field' && detailBody.current) detailBody.current.scrollTop = 0;
     }, [selectedFieldId, detailTopic, help.contextKey]);
     useLayoutEffect(() => {
+        setDetailTopic('field');
         if (detailBody.current) detailBody.current.scrollTop = 0;
     }, [state?.selectedInstanceId]);
     const switchPending = useRef(false);
@@ -248,8 +251,8 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
         setStartupFailed(false);
         setState(next);
     }, []);
-    const mutate = useCallback(async (operation: () => ReturnType<KeywordOptionsTransport['apply']>) => {
-        setPendingMutations(count => count + 1);
+    const mutate = useCallback(async (operation: () => ReturnType<KeywordOptionsTransport['apply']>, lockUi = true) => {
+        if (lockUi) setPendingMutations(count => count + 1);
         try {
             const result = await operation();
             update(result.state);
@@ -262,7 +265,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
             setInteractionMessage(locale === 'zh' ? '操作未完成，请重试。' : 'The operation was not completed. Please retry.');
             return false;
         } finally {
-            setPendingMutations(count => Math.max(0, count - 1));
+            if (lockUi) setPendingMutations(count => Math.max(0, count - 1));
         }
     }, [update]);
     useEffect(() => {
@@ -313,7 +316,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
         const active = fieldSubmissions.current.get(fieldId);
         if (active) return active.value === value ? active.result : Promise.resolve(false);
         const instanceId = stateRef.current?.selectedInstanceId ?? null;
-        const result = mutate(() => transport.updateField(stateRef.current?.revision ?? state.revision, fieldId, value))
+        const result = mutate(() => transport.updateField(stateRef.current?.revision ?? state.revision, fieldId, value), false)
             .then(accepted => {
                 if (!accepted || !instanceIsCurrent(instanceId)) return false;
                 if (localFieldDrafts.current.get(fieldId)?.value === value) {
@@ -403,6 +406,9 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
     const selectedField = fields.find(field => field.fieldId === selectedFieldId);
     const instancesList = state.instances || [];
     const selectedInstance = instancesList.find(instance => instance.instanceId === state.selectedInstanceId);
+    const id = selectedInstance?.identity;
+    const identity = id ? `${id.field} ${id.value}` : '';
+    const name = selectedInstance?.title || selectedInstance?.displayName;
     const visibleCards = cards.filter(card => (card.fields || []).length > 0);
     const isZh = state.locale === 'zh';
     const hasEnglish = isZh && !!selectedField && help.fieldId === selectedField.fieldId && help.status === 'ready' && !!help.localized && !!help.english && help.english !== help.localized;
@@ -421,7 +427,12 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
             <div className="headerIdentity">
                 <span className="keyword" title={state.currentKeyword}>{state.currentKeyword
                     ? state.currentKeyword.split('_').map((part, index) => <Fragment key={index}>{index > 0 && <>_<wbr /></>}{part}</Fragment>) : '-'}</span>
-                {selectedInstance?.displayName && <span className="instanceIdentity" title={selectedInstance.displayName}>{selectedInstance.displayName}</span>}
+                {state.targetKeyword && state.targetKeyword !== state.currentKeyword && <span className="keywordDelta" title={`${state.currentKeyword} → ${state.targetKeyword}`}>→ {state.targetKeyword}</span>}
+                {identity && <strong className="instanceId">{identity}</strong>}
+                {name && name !== identity && <span className="instanceIdentity" tabIndex={0} title={name}>{name}</span>}
+                {selectedInstance && !identity && !name && <span className="instanceIdentity">
+                    {state.labels.selectorLine.replace('{0}', String(selectedInstance.line + 1))}
+                </span>}
             </div>
             
             <div className="headerActions">
@@ -431,7 +442,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                 <div className="toolbarDivider" aria-hidden="true">|</div>
                 
                 <InstanceSelector state={state} transport={transport} busy={busy} onSelect={selectInstance} onReload={async () => { if (await flushLocalFields()) await reset(); }} />
-                <button className="iconButton" title={isZh ? '重新读取当前实例' : 'Reload this instance'}
+                <button className="iconButton" title={isZh ? '重新读取当前实例' : 'Reload this instance'} aria-label={isZh ? '重新读取当前实例' : 'Reload this instance'}
                     disabled={busy || state.hasDrafts || localDraftCount > 0} onClick={() => void reset()}>
                     <ManagerIcon name="reset" />
                 </button>
@@ -590,7 +601,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                             <div className="cardScroller">
                                 <div className="fieldGrid">
                                     {visibleFields.map(field => <label
-                                        className={`field${!field.editable ? ' disabled' : ''}${field.fieldId === selectedFieldId ? ' helpSelected' : ''}`}
+                                        className={`field${field.width >= 80 ? ' fullCard' : ''}${!field.editable ? ' disabled' : ''}${field.fieldId === selectedFieldId ? ' helpSelected' : ''}`}
                                         data-field-id={field.fieldId}
                                         style={{
                                             gridColumn: `${field.position + 1} / span ${field.width}`,
@@ -622,6 +633,20 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
             <h3>{isZh ? '核对修改' : 'Review changes'}</h3>
             <ul>{state.preview!.sharedByteChanges!.map((change, index) => <li key={index}>{change}</li>)}</ul>
         </section>}
+        {state.preview && state.preview.reviewLevel && state.preview.reviewLevel !== 'none' && !state.preview.sharedByteChanges?.length && (
+            <details className={`changePreview${state.preview.reviewLevel === 'destructive' ? ' destructive' : ''}`} open={state.preview.reviewLevel === 'destructive'}>
+                <summary>
+                    {isZh ? '修改预览' : 'Change preview'}
+                    {' · '}
+                    {[
+                        state.preview.changedFields > 0 && (isZh ? `${state.preview.changedFields} 项字段修改` : `${state.preview.changedFields} field(s) changed`),
+                        state.preview.added > 0 && (isZh ? `新增 ${state.preview.added} 项` : `${state.preview.added} added`),
+                        state.preview.discarded > 0 && (isZh ? `丢弃 ${state.preview.discarded} 项` : `${state.preview.discarded} discarded`),
+                    ].filter(Boolean).join(' · ') || (state.targetKeyword !== state.currentKeyword ? `${state.currentKeyword} → ${state.targetKeyword}` : (isZh ? '结构调整' : 'Structural update'))}
+                </summary>
+                <ul>{[...(state.preview.details?.keyword || []), ...(state.preview.details?.cards || []), ...(state.preview.details?.fields || []), ...(state.preview.details?.discarded || [])].slice(0, 12).map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </details>
+        )}
         <span className="srOnly" aria-live="polite" aria-atomic="true">{selectedField
             ? `${state.locale === 'zh' ? '字段帮助：' : 'Field help: '}${selectedField.name}` : ''}</span>
         {helpSelectionMessage && <p className="message" role="status">{helpSelectionMessage}</p>}

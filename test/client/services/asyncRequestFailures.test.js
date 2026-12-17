@@ -10,7 +10,7 @@ async function main() {
     const name = process.argv[2], failure = Error('fixture async request failed');
     const fail = () => name.endsWith('-throw') ? (() => { throw failure; })() : Promise.reject(failure);
     if (name.startsWith('invalidation-')) {
-        const { createManifestDrivenInvalidator, createBatchedManifestInvalidator } = require(path.join(root, 'out/extension'))._internals;
+        const { createManifestDrivenInvalidator, createBatchedManifestInvalidator } = require(path.join(root, 'out/client/services/projectRefreshQueue'));
         const roots = ['/project/main.k', '/project/other.k'], attempted = [], errors = [], completed = [];
         const laterFailure = Error('later synchronous invalidation failed');
         let scheduled;

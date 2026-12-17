@@ -7,7 +7,7 @@ const { shouldShowHealthNotice } = require('../../out/client/services/healthServ
 
 describe('simplified settings behavior', () => {
     it('persists notice dismissal across changed setup issues and honors the old opt-out', async () => {
-        const source = fs.readFileSync(path.resolve(__dirname, '../../src/extension.ts'), 'utf8');
+        const source = fs.readFileSync(path.resolve(__dirname, '../../src/client/runtime/registerStatusDashboard.ts'), 'utf8');
         const tree = ts.createSourceFile('extension.ts', source, ts.ScriptTarget.Latest, true);
         let notice;
         const visit = node => {
@@ -52,8 +52,8 @@ describe('simplified settings behavior', () => {
     });
 
     it('does not enable unaudited forms through a retired user setting', () => {
-        const source = fs.readFileSync(path.resolve(__dirname, '../../src/client/services/keywordManager.ts'), 'utf8');
-        const tree = ts.createSourceFile('keywordManager.ts', source, ts.ScriptTarget.Latest, true);
+        const source = fs.readFileSync(path.resolve(__dirname, '../../src/client/services/keywordManagerRules.ts'), 'utf8');
+        const tree = ts.createSourceFile('keywordManagerRules.ts', source, ts.ScriptTarget.Latest, true);
         let gate;
         const visit = node => {
             if (ts.isFunctionDeclaration(node) && node.name?.text === 'isKeywordManagerUnauditedCatalogAllowed') gate = node;

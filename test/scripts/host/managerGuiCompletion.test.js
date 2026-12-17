@@ -72,7 +72,7 @@ describe('manager apply readiness', () => {
 });
 
 describe('drag coordinates after document Undo', () => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../../host/editor-safety/extension-host/index.js'), 'utf8');
+    const source = fs.readFileSync(path.resolve(__dirname, '../../host/editor-safety/extension-host/mouse.js'), 'utf8');
     const offset = source.indexOf('const dragColumns = async');
     const coordinates = source.slice(offset, source.indexOf('await dispatchRendererMouseDrag', offset));
     for (const mode of ['stale-text', 'moving-layout', 'never-painted']) {

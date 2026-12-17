@@ -57,10 +57,12 @@ function imageUri(source: string | undefined, chunkBaseUri: string): string | un
 function overlayPosition(target: HTMLElement): { left: number; top: number } {
     const rect = target.getBoundingClientRect();
     const margin = 12;
+    const toolbar = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--reader-toolbar-height')) || 0;
+    const minTop = Math.max(margin, toolbar + 8);
     const estimatedWidth = Math.min(360, Math.max(180, window.innerWidth - margin * 2));
     const left = Math.min(Math.max(margin, rect.left), Math.max(margin, window.innerWidth - estimatedWidth - margin));
     const below = rect.bottom + 8;
-    const top = below + 150 <= window.innerHeight ? below : Math.max(margin, rect.top - 128);
+    const top = below + 150 <= window.innerHeight ? Math.max(minTop, below) : Math.max(minTop, rect.top - 128);
     return { left: Math.round(left), top: Math.round(top) };
 }
 
@@ -129,14 +131,18 @@ const MarkdownContent = React.memo(function MarkdownContent({
             return <span
                 {...props}
                 className={className}
-                tabIndex={0}
+                tabIndex={-1}
                 title={translationHint}
                 aria-haspopup="dialog"
                 onMouseEnter={event => { onMouseEnter?.(event); onPreview(event.currentTarget, secondary, false); }}
                 onMouseLeave={event => { onMouseLeave?.(event); onPreviewLeave(event.currentTarget); }}
                 onFocus={event => { onFocus?.(event); onPreview(event.currentTarget, secondary, false); }}
                 onBlur={event => { onBlur?.(event); onPreviewLeave(event.currentTarget); }}
-                onClick={event => { onClick?.(event); onPreview(event.currentTarget, secondary, true); }}
+                onClick={event => {
+                    onClick?.(event);
+                    if (window.getSelection?.()?.toString().trim()) return;
+                    onPreview(event.currentTarget, secondary, true);
+                }}
                 onKeyDown={event => {
                     onKeyDown?.(event);
                     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -228,10 +234,21 @@ export function MarkdownDocument({
     useEffect(() => {
         if (!visible) return;
         const update = () => reposition(value => value + 1);
+        const dismissOutside = (event: PointerEvent) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (!preview?.pinned || !target) return;
+            if (target.closest('.reader-translation-overlay') || preview.target.contains(target)) return;
+            setPreview(null);
+        };
         window.addEventListener('resize', update);
         window.addEventListener('scroll', update, { passive: true });
-        return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', update); };
-    }, [visible]);
+        document.addEventListener('pointerdown', dismissOutside, true);
+        return () => {
+            window.removeEventListener('resize', update);
+            window.removeEventListener('scroll', update);
+            document.removeEventListener('pointerdown', dismissOutside, true);
+        };
+    }, [preview, visible]);
 
     const showTranslationChrome = !comparison && sentencePairs.length > 0 && Boolean(translationHint);
     return <div className={`markdown-body${altHeld && showTranslationChrome ? ' translation-peek' : ''}`}>

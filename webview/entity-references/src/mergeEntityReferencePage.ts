@@ -5,7 +5,9 @@ export function mergeEntityReferencePage(previous: EntityReferencesViewState | n
     const update = next.appendPage || next.retainResults;
     if (!update) return next;
     if (!previous || previous.revision !== update.baseRevision ||
-        previous.activeSession?.key !== next.activeSession?.key) return previous;
+        previous.activeSession?.key !== next.activeSession?.key) {
+        return next.retainResults ? { ...next, retainResults: undefined } : previous;
+    }
     const merge = (before: EntityReferenceLocationItem[], after: EntityReferenceLocationItem[]) =>
         [...new Map([...before, ...after].map(row => [row.locationId, row])).values()];
     return { ...next, appendPage: undefined, retainResults: undefined,

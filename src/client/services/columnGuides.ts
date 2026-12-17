@@ -36,7 +36,7 @@ export function createColumnGuideController(boundaries: (document: vscode.TextDo
                         options.push({ range: new vscode.Range(line, column, line, column), renderOptions: {
                             // The glyph's stroke is centred in its cell; align it with the ruler at the cell boundary.
                             before: { contentText: '│', width: '0px', margin: '0 0.5ch 0 -0.5ch',
-                                color: column === 80 ? edge : ordinary },
+                                color: column === 80 || column === 160 ? edge : ordinary },
                         } });
                     }
                 }
@@ -48,7 +48,7 @@ export function createColumnGuideController(boundaries: (document: vscode.TextDo
     const subscriptions = [
         vscode.window.onDidChangeVisibleTextEditors(schedule),
         vscode.window.onDidChangeTextEditorVisibleRanges(schedule),
-        vscode.workspace.onDidChangeTextDocument(schedule),
+        vscode.workspace.onDidChangeTextDocument(event => { if (event.document.languageId === 'lsdyna') schedule(); }),
         vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('lsdyna.columnGuides.enabled')) schedule(); }),
     ];
     schedule();

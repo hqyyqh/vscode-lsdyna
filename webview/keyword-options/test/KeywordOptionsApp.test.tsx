@@ -501,3 +501,22 @@ test('keeps uncertain layout details available without stacking source records a
     expect(screen.getByText('source record', { exact: false })).toBeVisible();
     expect(screen.queryByRole('button', { name: /^应用/ })).not.toBeInTheDocument();
 });
+
+test('shows the exact ID beside the title and avoids repeating the ID or fallback line', async () => {
+    const initial = selectorState();
+    const [first, second] = initial.instances!;
+    first.summary = [first.identity!, { field: 'PID', value: first.identity!.value }];
+    second.recordStartIndex = 0;
+    second.identity = undefined;
+    second.summary = [];
+    const { api } = transport(initial);
+    const { container } = render(<KeywordOptionsApp transport={api} />);
+    await userEvent.click(await screen.findByRole('button', { name: '选择实例，当前第 1 个，共 4 个' }));
+    expect(container.querySelector('.headerIdentity')).toHaveTextContent('MID 9007199254740993');
+    expect(container.querySelector('.headerIdentity')).toHaveTextContent('Large ID');
+    const rows = document.querySelectorAll('.instanceList button');
+    expect(rows[0].textContent?.match(/MID /g)).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('PID 9007199254740993');
+    expect(rows[1].textContent).toBe('行 4');
+    expect(rows[1].querySelector('small')).toBeNull();
+});

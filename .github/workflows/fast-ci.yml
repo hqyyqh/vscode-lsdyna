@@ -46,6 +46,7 @@ jobs:
           npx --no-install mocha --bail --require test/support/register-out.js
           test/core/keywordCardMaintenance.test.js
           "test/core/completion/*.test.js"
+          test/scripts/maintenance/architecture.test.js
           test/scripts/release/publicWorkflow.test.js
       - name: Check official field choice functionality
         run: >-

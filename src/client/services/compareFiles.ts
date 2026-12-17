@@ -1,4 +1,5 @@
-export {};
+import { directoryHints } from '../../shared/displayPathLabels';
+import { pathAction, pickFileLocation } from './pathQuickPick';
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
@@ -6,21 +7,29 @@ const i18n = require('../../core/i18n');
 
 async function compareFiles(contextUri?) {
     const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-    // A diff/custom editor is not an implicit right-hand text file.
+    const isComparableTab = input => input?.uri?.scheme === 'file' && (
+        input instanceof vscode.TabInputText ||
+        (typeof vscode.TabInputCustom === 'function' && input instanceof vscode.TabInputCustom && input.viewType === 'lsdyna.largeFileViewer')
+    );
     const current = contextUri?.scheme === 'file' ? contextUri
-        : active instanceof vscode.TabInputText && active.uri.scheme === 'file' ? active.uri : undefined;
+        : isComparableTab(active) ? active.uri : undefined;
     const key = uri => process.platform === 'win32' ? uri.fsPath.toLowerCase() : uri.fsPath;
     async function pick(title, exclude?) {
         const files = new Map();
         for (const group of vscode.window.tabGroups.all) for (const tab of group.tabs) {
-            if (!(tab.input instanceof vscode.TabInputText) || tab.input.uri.scheme !== 'file') continue;
+            if (!isComparableTab(tab.input)) continue;
             const uri = tab.input.uri;
             if (exclude && key(uri) === key(exclude)) continue;
-            files.set(key(uri), { label: path.basename(uri.fsPath), description: uri.fsPath,
-                detail: tab.isDirty ? i18n.get('compareDirty') : undefined, uri });
+            files.set(key(uri), { label: path.basename(uri.fsPath), ...pathAction(uri.fsPath),
+                description: tab.isDirty ? i18n.get('compareDirty') : undefined, uri });
         }
-        const selected = await vscode.window.showQuickPick([...files.values(), { label: i18n.get('compareBrowse') }],
-            { title, matchOnDescription: true, ignoreFocusOut: true });
+        const items = [...files.values()];
+        const hints = directoryHints(items.map(item => item.filePath));
+        for (const item of items) {
+            item.description = [item.description, hints.get(item.filePath)].filter(Boolean).join(' · ');
+        }
+        const selected = await pickFileLocation([...items, { label: i18n.get('compareBrowse') }],
+            { title, ignoreFocusOut: true });
         if (!selected) return;
         if (selected.uri) return selected.uri;
         let defaultUri;

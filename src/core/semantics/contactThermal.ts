@@ -1,6 +1,6 @@
 import { supplementalTypes } from '../fieldDisplayCatalog';
 import { keywordDataPath } from '../keywordDataPath';
-import { nativeControlResolver, type NativeParameterContext } from './nativeParameterContext';
+import { nativeControlResolver, type NativeParameterContext } from './nativeControlResolver';
 import { readRecordField, detectRecordFormat } from '../edit/keywordRecordSerializer';
 import type { KeywordInputFormatMode } from '../parser/inputFormat';
 

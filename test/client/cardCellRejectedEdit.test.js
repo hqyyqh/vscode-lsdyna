@@ -1,10 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const ts = require('typescript');
-const filename = path.resolve(__dirname, '../../src/extension.ts');
-const source = fs.readFileSync(filename, 'utf8');
+const filename = path.resolve(__dirname, '../../src/client/runtime/editing');
+const source = ['cellEditing', 'compositionEdits', 'editChoices']
+    .map(name => fs.readFileSync(path.join(filename, name + '.ts'), 'utf8')).join('\n');
 const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
-const names = ['handleCardCellDelete', 'finalizeCardCellComposition', 'cancelCardCellComposition', 'startEmptyCellBoundaryTypeChoice', 'handleCardCellTypeWithNavigation'];
+const names = ['undoOrRecoverMergedCellEdit', 'handleCardCellDelete', 'finalizeCardCellComposition', 'cancelCardCellComposition', 'startEmptyCellBoundaryTypeChoice', 'handleCardCellTypeWithNavigation'];
 const declarations = names.map(name => {
     const node = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
     assert.ok(node, `Missing current production handler: ${name}`);
@@ -25,7 +26,7 @@ describe('card cell callers preserve rejected edit state', () => {
             getNav: () => ({ line: 0, fieldIndex: 0 }) };
         const apply = async () => { effects.edits++; return outcome; };
         const compositions = new Map();
-        const context = { module: { exports: {} }, vimOwnsEditorInput: false,
+        const context = { module: { exports: {} }, lineFormattingState: { vimOwnsEditorInput: false },
             vscode: { window: { activeTextEditor: editor }, commands: { executeCommand: async (name, ...args) => {
                 if (name === 'setContext' && args[1] === true) effects.contextTrue++;
             } } },
@@ -99,7 +100,7 @@ describe('composition undo stays with its captured editor', () => {
                 activeDocument.version++;
                 if (command === 'undo') await new Promise(resolve => { releaseUndo = resolve; });
             } } };
-        const context = { module: { exports: {} }, vimOwnsEditorInput: false, vscode, cardCellCompositions: compositions,
+        const context = { module: { exports: {} }, lineFormattingState: { vimOwnsEditorInput: false }, vscode, cardCellCompositions: compositions,
             ensureCardCellEditGuard: () => ({ clearNav() {}, shouldCellEditActive: () => true, markAp() { effects.marks++; } }),
             beginCardCellPostEditBarrier: () => () => { effects.released++; },
             beginCardCellOwnedEdit: () => { effects.owned++; }, endCardCellOwnedEdit: () => { effects.owned--; },
@@ -113,7 +114,7 @@ describe('composition undo stays with its captured editor', () => {
         if (transition === 'inactive-entry') vscode.window.activeTextEditor = otherEditor;
         const pending = context.module.exports[`${flow}CardCellComposition`](document, state);
         const changeOwnership = () => {
-            if (transition.endsWith('vim')) context.vimOwnsEditorInput = true;
+            if (transition.endsWith('vim')) context.lineFormattingState.vimOwnsEditorInput = true;
             if (transition.endsWith('switch-other')) vscode.window.activeTextEditor = otherEditor;
             else if (transition.endsWith('switch-same-document')) vscode.window.activeTextEditor = sameDocumentEditor;
             else if (transition.endsWith('replace-document')) editor.document = otherDocument;
@@ -138,11 +139,11 @@ describe('composition undo stays with its captured editor', () => {
         assert.deepEqual(effects.commands, expected);
         assert.equal(b.index, transition.startsWith('undo-') ? 0 : 1, 'unrelated history position must not move');
         assert.equal(otherDocument.lineAt(0).text, transition.startsWith('undo-') ? 'other-original' : 'other-edited');
-        const applies = flow === 'finalize' && transition === 'normal-restore';
+        const applies = flow === 'finalize' && ['normal-restore', 'normal-redo'].includes(transition);
         assert.equal(effects.edits, applies ? 1 : 0);
-        assert.equal(document.lineAt(0).text, rejectedBeforeUndo || transition === 'normal-redo' ? 'preedit'
+        assert.equal(document.lineAt(0).text, rejectedBeforeUndo || (!applies && transition === 'normal-redo') ? 'preedit'
             : rejectedAfterUndo ? 'prior' : applies ? 'corrected' : 'original');
-        if (rejectedBeforeUndo || rejectedAfterUndo || transition === 'normal-redo') {
+        if (rejectedBeforeUndo || rejectedAfterUndo || (!applies && transition === 'normal-redo')) {
             assert.equal(effects.marks, 0);
             assert.equal(effects.selections, 0);
             assert.equal(effects.contextTrue, 0);

@@ -223,7 +223,7 @@ export async function searchLargeFileLiteral(
     signature: LargeFileSignature;
     stale: boolean;
 }> {
-    const needle = String(query || '').toLocaleLowerCase();
+    const needle = String(query || '').toLowerCase();
     if (!needle) throw new TypeError('search query must not be empty');
     const before = await signature(filePath);
     if (options.expectedSignature && !sameSignature(before, options.expectedSignature)) {
@@ -235,7 +235,7 @@ export async function searchLargeFileLiteral(
     await scanPhysicalLines(filePath, 0, 0, (buffer, lineNumber) => {
         if (options.isCurrent && !options.isCurrent()) return false;
         const text = buffer.toString('utf8');
-        if (!text.toLocaleLowerCase().includes(needle)) return true;
+        if (!text.toLowerCase().includes(needle)) return true;
         if (matches.length >= limit) {
             truncated = true;
             return false;

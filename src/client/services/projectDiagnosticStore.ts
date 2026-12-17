@@ -1,5 +1,6 @@
 const path = require('path');
 const vscode = require('vscode');
+const i18n = require('../../core/i18n');
 
 function normalizePathKey(filePath: string): string {
     const normalized = path.normalize(filePath);
@@ -124,3 +125,71 @@ export function createProjectDiagnosticStore(
 
     return { publish, clear, clearAll, refresh, dispose };
 }
+
+/**
+ * Collects diagnostic warnings and errors (missing files, circular dependencies)
+ * mapped to project snapshot results without mutating a collection.
+ *
+ * @param {import('../../core/project/projectIndexer').ProjectIndexResult} snapshot - snapshot to translate.
+ * @returns {Map<string, import('vscode').Diagnostic[]>} Diagnostics grouped by source file.
+ */
+export function collectProjectDiagnostics(snapshot) {
+    const fileDiagnostics = new Map();
+    if (!snapshot) return fileDiagnostics;
+
+    const addDiag = (filePath, diag) => {
+        if (!fileDiagnostics.has(filePath)) fileDiagnostics.set(filePath, []);
+        fileDiagnostics.get(filePath).push(diag);
+    };
+
+    for (const record of snapshot.missingFiles || []) {
+        if (!record.fromFile) continue;
+        const lineIdx = record.lineIndex !== undefined ? record.lineIndex : 0;
+        const start = record.startChar !== undefined ? record.startChar : 0;
+        const end = record.endChar !== undefined ? record.endChar : 80;
+        const range = new vscode.Range(
+            new vscode.Position(lineIdx, start),
+            new vscode.Position(lineIdx, end)
+        );
+        const diagnostic = new vscode.Diagnostic(
+            range,
+            i18n.get('includedFileNotFound', record.fileName),
+            vscode.DiagnosticSeverity.Warning
+        );
+        diagnostic.source = 'lsdyna';
+        diagnostic.code = 'missing-include';
+        addDiag(record.fromFile, diagnostic);
+    }
+
+    for (const record of snapshot.cycles || []) {
+        if (!record.fromFile) continue;
+        const lineIdx = record.lineIndex !== undefined ? record.lineIndex : 0;
+        const start = record.startChar !== undefined ? record.startChar : 0;
+        const end = record.endChar !== undefined ? record.endChar : 80;
+        const range = new vscode.Range(
+            new vscode.Position(lineIdx, start),
+            new vscode.Position(lineIdx, end)
+        );
+        const cyclePathStr = record.path ? record.path.map(p => path.basename(p)).join(' -> ') : '';
+        const diagnostic = new vscode.Diagnostic(
+            range,
+            i18n.get('circularIncludeDependency', cyclePathStr),
+            vscode.DiagnosticSeverity.Error
+        );
+        diagnostic.source = 'lsdyna';
+        diagnostic.code = 'circular-include';
+        addDiag(record.fromFile, diagnostic);
+    }
+
+    return fileDiagnostics;
+}
+
+export function publishProjectDiagnostics(snapshot, diagnosticsCollection) {
+    if (!snapshot || !snapshot.files) return;
+    const fileDiagnostics = collectProjectDiagnostics(snapshot);
+    for (const filePath of snapshot.files) diagnosticsCollection.delete(vscode.Uri.file(filePath));
+    for (const [filePath, diags] of fileDiagnostics) diagnosticsCollection.set(vscode.Uri.file(filePath), diags);
+}
+
+
+/** Session cache: selected manuals root → Sumatra path (or null after miss). */

@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { displayPathLabels } = require('../../out/client/displayPathLabels');
+const { displayPathLabels } = require('../../out/shared/displayPathLabels');
 const { KeywordOptionsWebviewProvider } = require('../../out/client/KeywordOptionsWebviewProvider');
 
 describe('cached result display paths', () => {

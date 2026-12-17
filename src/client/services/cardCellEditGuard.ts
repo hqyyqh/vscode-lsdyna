@@ -874,13 +874,15 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         // right-aligned previous value and must remain in that previous field.
         if (sel.isEmpty && fieldIndex > 0 && caretCol === card[fieldIndex].p) {
             const previousIndex = fieldIndex - 1;
+            const previousField = card[previousIndex];
             const previousValue = cellModel.readCellValue(lineText, card, previousIndex);
             const currentValue = cellModel.readCellValue(lineText, card, fieldIndex);
             if (
                 previousValue &&
+                previousField.p + previousField.w === card[fieldIndex].p &&
                 cellModel.caretAfterCellValue(lineText, card, previousIndex) === caretCol &&
                 String(text || '').length > 0 &&
-                previousValue.length + String(text || '').length <= card[previousIndex].w &&
+                previousValue.length + String(text || '').length <= previousField.w &&
                 currentValue.length + String(text || '').length <= card[fieldIndex].w
             ) {
                 return {
@@ -896,32 +898,7 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         // Accept any caret inside the current physical cell. The exclusive end
         // of a non-final cell is handled above as the exact shared boundary.
         if (caretCol < field.p || caretCol > field.p + field.w) return null;
-        const result: {
-            lineNum: number;
-            fieldIndex: number;
-            caretCol: number;
-            ambiguousPreviousFieldIndex?: number;
-        } = { lineNum, fieldIndex, caretCol };
-
-        // At a shared boundary an R1 value in the previous field naturally ends
-        // at exactly the next field's start. If that value still has capacity,
-        // both choices preserve valid columns; expose only those two choices.
-        if (sel.isEmpty && fieldIndex > 0 && caretCol === field.p) {
-            const previousIndex = fieldIndex - 1;
-            const previousField = card[previousIndex];
-            const previousValue = cellModel.readCellValue(lineText, card, previousIndex);
-            if (
-                previousValue.length > 0 &&
-                String(text || '').length > 0 &&
-                String(text || '').length <= field.w &&
-                previousValue.length + String(text || '').length <= previousField.w &&
-                previousField.p + previousField.w === field.p &&
-                cellModel.caretAfterCellValue(lineText, card, previousIndex) === caretCol
-            ) {
-                result.ambiguousPreviousFieldIndex = previousIndex;
-            }
-        }
-        return result;
+        return { lineNum, fieldIndex, caretCol };
     }
 
     /**

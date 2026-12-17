@@ -47,7 +47,7 @@ describe('readerChrome', () => {
         });
         assert.equal(chrome.volumeTitle, 'vol-x');
         assert.equal(chrome.chapterKey, '06_boundary');
-        assert.equal(chrome.chapterLabel, 'Node');
+        assert.equal(chrome.chapterLabel, '06 Boundary');
     });
 
     it('returns empty chapter when section is not found', () => {

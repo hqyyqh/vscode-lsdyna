@@ -19,6 +19,7 @@ import {
 import { ManualPackManager, PersistedReaderState } from './ManualPackManager';
 import {
     ReaderNavigateRequestType,
+    ReaderPosition,
     ReaderOpenLinkRequestType,
     ReaderOpenPdfRequest,
     ReaderReadyRequest,
@@ -28,6 +29,8 @@ import {
     ReaderToggleLanguageRequest,
     ReaderViewModel,
 } from './readerProtocol';
+import { compactVolumeLabels, buildCenteredExcerpt } from './manualSidebarTree';
+import { finishDeparture, HistoryEntry, locationKey, positionOf, refreshHistory } from './readerHistory';
 import { readerChromeIdentity } from './readerChrome';
 const i18n = require('../core/i18n');
 
@@ -37,10 +40,6 @@ interface ViteManifestEntry {
     file: string;
     css?: string[];
     isEntry?: boolean;
-}
-
-function locationKey(location: ManualLocation): string {
-    return JSON.stringify([location.manualId, location.sectionId, location.anchorId || '']);
 }
 
 function isLocation(value: unknown): value is ManualLocation {
@@ -65,15 +64,15 @@ export class ManualReaderPanel {
     private readonly panel: vscode.WebviewPanel;
     private readonly messenger = new Messenger();
     private readonly participant: WebviewIdMessageParticipant;
-    private readonly history: ManualLocation[] = [];
+    private readonly history: HistoryEntry[] = [];
     private historyIndex = -1;
     private revision = 0;
     private language: ManualLanguage = 'zh';
     private languagePreference: PersistedReaderState['languagePreference'] = 'auto';
     private comparison = false;
     private location: ManualLocation | undefined;
-    private scrollY = 0;
-    private scrollRatio = 0;
+    private position?: ReaderPosition;
+    private positioning?: ReaderViewModel['positioning'];
     private searchQuery = '';
     private searchScope: ManualSearchScope = 'zh';
     private searchMode: ManualSearchMode = 'keyword';
@@ -125,7 +124,7 @@ export class ManualReaderPanel {
         repository: ManualIndexRepository,
         manager: ManualPackManager,
         location: ManualLocation,
-        restored?: PersistedReaderState,
+        restored?: Partial<PersistedReaderState>,
         onLocationChanged?: (location: ManualLocation) => void,
     ): ManualReaderPanel {
         if (ManualReaderPanel.current && path.resolve(ManualReaderPanel.current.packRoot) !== path.resolve(packRoot)) {
@@ -133,16 +132,18 @@ export class ManualReaderPanel {
         }
         let preserveRestoredScroll = false;
         const previous = ManualReaderPanel.current;
+        const external = previous?.repository === repository;
         if (previous && previous.repository !== repository) {
             const caps = repository.getCapabilities();
             preserveRestoredScroll = Boolean(previous.location && locationKey(previous.location) === locationKey(location));
+            if (previous.position) previous.position = { ...previous.position, layout: undefined, anchorId: null };
             previous.repository = repository;
             previous.chunkCache.clear();
             previous.sentencesWarmScheduled = false;
             if (!caps.canToggleLanguage) previous.language = 'en';
             if (!caps.canToggleLanguage || !caps.features.sentenceMap) previous.comparison = false;
             previous.searchScope = caps.features.searchZh ? 'both' : 'en';
-            previous.searchResults = repository.search(previous.searchQuery, previous.searchScope, 100, previous.searchMode);
+            previous.searchResults = repository.search(previous.searchQuery, previous.searchScope, 101, previous.searchMode);
             const section = repository.getSection(location.manualId, location.sectionId);
             if (section) location = {
                 ...location,
@@ -150,20 +151,7 @@ export class ManualReaderPanel {
                 pdfPage: section.pdfPage ?? null,
                 anchorId: location.anchorId && section.anchors.includes(location.anchorId) ? location.anchorId : section.anchors[0] || null,
             };
-            let historyIndex = -1;
-            const history = previous.history.map((entry, index) => {
-                const section = repository.getSection(entry.manualId, entry.sectionId);
-                if (!section) return null;
-                if (index <= previous.historyIndex) historyIndex++;
-                return {
-                    ...entry,
-                    title: previous.language === 'zh' && section.titleZh ? section.titleZh : section.titleEn,
-                    pdfPage: section.pdfPage ?? null,
-                    anchorId: entry.anchorId && section.anchors.includes(entry.anchorId) ? entry.anchorId : section.anchors[0] || null,
-                };
-            }).filter(Boolean);
-            previous.history.splice(0, previous.history.length, ...history);
-            previous.historyIndex = historyIndex;
+            previous.historyIndex = refreshHistory(previous.history, previous.historyIndex, repository, previous.language);
         }
         if (!ManualReaderPanel.current) {
             ManualReaderPanel.current = new ManualReaderPanel(packRoot, repository, manager, onLocationChanged);
@@ -179,15 +167,17 @@ export class ManualReaderPanel {
             current.searchScope = caps.features.searchZh ? 'both' : 'en';
             if (restored?.location && location.manualId === restored.location.manualId
                 && location.sectionId === restored.location.sectionId) {
-                ManualReaderPanel.current.scrollY = restored.scrollY;
-                ManualReaderPanel.current.scrollRatio = Number.isFinite(restored.scrollRatio) ? Math.min(1, Math.max(0, Number(restored.scrollRatio))) : 0;
+                current.position = positionOf({
+                    anchorId: restored.location.anchorId ?? null, scrollY: restored.scrollY ?? 0,
+                    scrollRatio: restored.scrollRatio ?? 0, layout: restored.layout,
+                });
                 preserveRestoredScroll = true;
             }
         }
         const current = ManualReaderPanel.current;
         current.manager = manager;
         current.onLocationChanged = onLocationChanged;
-        current.open(location, true, !preserveRestoredScroll);
+        current.open(location, preserveRestoredScroll ? 'resume' : external ? 'external' : 'navigate');
         // Stay in the existing editor group. reveal(ViewColumn.Beside) is relative
         // to the *active* group, so every TOC click re-ran split layout and the
         // reader column width kept jumping.
@@ -206,12 +196,13 @@ export class ManualReaderPanel {
         this.messenger.onRequest(ReaderReadyRequest, () => this.viewModel(), sender);
         this.messenger.onRequest(ReaderNavigateRequestType, request => {
             if (!this.accepts(request.revision)) return false;
+            this.position = positionOf(request.position) ?? this.position;
             const target = request.target;
             if (target === 'back') return this.moveHistory(-1);
             if (target === 'forward') return this.moveHistory(1);
             if (target === 'previousSection') return this.openAdjacentSection(-1);
             if (target === 'nextSection') return this.openAdjacentSection(1);
-            return isLocation(target) ? this.open(target, true) : false;
+            return isLocation(target) ? this.open(target) : false;
         }, sender);
         this.messenger.onRequest(ReaderToggleLanguageRequest, request => {
             if (!this.accepts(request.revision)) return false;
@@ -219,13 +210,14 @@ export class ManualReaderPanel {
             if (!this.repository.getCapabilities().canToggleLanguage) return false;
             if (request.mode !== undefined && !['en', 'zh', 'bilingual'].includes(request.mode)) return false;
             if (request.mode === 'bilingual' && !this.repository.getCapabilities().features.sentenceMap) return false;
+            this.position = positionOf(request.position) ?? this.position;
             this.comparison = request.mode === 'bilingual';
             this.language = this.comparison ? 'zh' : request.mode === 'en' || request.mode === 'zh'
                 ? request.mode : this.language === 'zh' ? 'en' : 'zh';
             this.languagePreference = this.comparison ? 'bilingual' : this.language;
             this.searchScope = this.repository.getCapabilities().features.searchZh ? 'both' : 'en';
-            if (this.location && typeof request.anchorId === 'string' && request.anchorId.length < 1024) {
-                this.location = { ...this.location, anchorId: request.anchorId };
+            if (!request.position && typeof request.anchorId === 'string' && request.anchorId.length < 1024) {
+                this.position = { ...this.currentPosition(), anchorId: request.anchorId };
             }
             if (this.location) {
                 const section = this.repository.getSection(this.location.manualId, this.location.sectionId);
@@ -234,10 +226,10 @@ export class ManualReaderPanel {
                         ...this.location,
                         title: this.language === 'zh' && section.titleZh ? section.titleZh : section.titleEn,
                     };
-                    if (this.historyIndex >= 0) this.history[this.historyIndex] = this.location;
+                    if (this.historyIndex >= 0) this.history[this.historyIndex].title = this.location.title;
                 }
             }
-            this.publishState();
+            this.publishNavigation('reflow');
             return true;
         }, sender);
         this.messenger.onRequest(ReaderSearchRequestType, request => {
@@ -251,17 +243,13 @@ export class ManualReaderPanel {
             }
             this.searchScope = scope;
             this.searchMode = request.mode === 'fulltext' ? 'fulltext' : 'keyword';
-            this.searchResults = this.repository.search(
-                this.searchQuery,
-                this.searchScope,
-                100,
-                this.searchMode,
-            );
-            this.publishState();
+            this.searchResults = this.repository.search(this.searchQuery, this.searchScope, 101, this.searchMode);
+            this.publishState(false);
             return true;
         }, sender);
         this.messenger.onRequest(ReaderOpenLinkRequestType, request => {
             if (!this.accepts(request.revision) || typeof request.href !== 'string') return false;
+            this.position = positionOf(request.position) ?? this.position;
             return this.openLink(request.href);
         }, sender);
         this.messenger.onRequest(ReaderOpenPdfRequest, request => {
@@ -269,11 +257,14 @@ export class ManualReaderPanel {
             return this.openPdf();
         }, sender);
         this.messenger.onNotification(ReaderScrollChangedNotification, message => {
-            if (!this.accepts(message.revision) || !this.location || !Number.isFinite(message.scrollY)) return;
-            this.scrollY = Math.max(0, Number(message.scrollY));
-            this.scrollRatio = Number.isFinite(message.scrollRatio) ? Math.min(1, Math.max(0, Number(message.scrollRatio))) : 0;
-            this.location = { ...this.location, anchorId: typeof message.anchorId === 'string' && message.anchorId ? message.anchorId : null };
-            if (this.historyIndex >= 0) this.history[this.historyIndex] = this.location;
+            const position = positionOf(message);
+            if (!position || !this.location) return;
+            if (message.departed) {
+                finishDeparture(this.history, this.historyIndex, message.revision, position);
+                return;
+            }
+            if (!this.accepts(message.revision)) return;
+            this.position = position;
             if (this.scrollSaveTimer) clearTimeout(this.scrollSaveTimer);
             this.scrollSaveTimer = setTimeout(() => this.persistState(), 350);
         }, sender);
@@ -283,7 +274,16 @@ export class ManualReaderPanel {
         return revision === this.revision;
     }
 
-    private open(location: ManualLocation, pushHistory: boolean, resetScroll = true): boolean {
+    private currentPosition(): ReaderPosition {
+        return this.position ?? { anchorId: this.location?.anchorId || null, scrollY: 0, scrollRatio: 0 };
+    }
+
+    private publishNavigation(intent: NonNullable<ReaderViewModel['positioning']>['intent']): void {
+        this.positioning = { id: this.revision + 1, intent };
+        this.publishState();
+    }
+
+    private open(location: ManualLocation, intent: 'navigate' | 'external' | 'resume' = 'navigate'): boolean {
         const section = this.repository.getSection(location.manualId, location.sectionId);
         if (!section) return false;
         this.location = {
@@ -291,19 +291,20 @@ export class ManualReaderPanel {
             title: (this.language === 'zh' && section.titleZh ? section.titleZh : section.titleEn) || location.title,
             pdfPage: location.pdfPage ?? section.pdfPage ?? null,
         };
-        if (pushHistory && (this.historyIndex < 0 || locationKey(this.history[this.historyIndex]) !== locationKey(this.location))) {
+        if (this.historyIndex < 0 || locationKey(this.history[this.historyIndex]) !== locationKey(this.location)) {
+            const previous = this.history[this.historyIndex];
+            if (previous) {
+                previous.position = this.position;
+                previous.departingRevision = intent === 'external' ? this.revision : undefined;
+            }
             this.history.splice(this.historyIndex + 1);
-            this.history.push(this.location);
+            this.history.push({ ...this.location });
             this.historyIndex = this.history.length - 1;
-        } else if (!pushHistory && this.historyIndex >= 0) {
-            this.history[this.historyIndex] = this.location;
+        } else {
+            this.history[this.historyIndex] = { ...this.location };
         }
-        if (resetScroll) {
-            this.scrollY = 0;
-            this.scrollRatio = 0;
-        }
-        this.searchResults = [];
-        this.publishState();
+        if (intent !== 'resume') this.position = undefined;
+        this.publishNavigation(intent);
         this.onLocationChanged?.(this.location);
         this.warmSectionChunks(this.location.manualId, this.location.sectionId);
         this.scheduleSentencesWarm();
@@ -313,12 +314,14 @@ export class ManualReaderPanel {
     private moveHistory(offset: -1 | 1): boolean {
         const nextIndex = this.historyIndex + offset;
         if (nextIndex < 0 || nextIndex >= this.history.length) return false;
+        this.history[this.historyIndex].position = this.position;
         this.historyIndex = nextIndex;
-        this.location = this.history[this.historyIndex];
-        this.scrollY = 0;
-        this.scrollRatio = 0;
-        this.searchResults = [];
-        this.publishState();
+        const entry = this.history[nextIndex];
+        delete entry.departingRevision;
+        const { position, ...location } = entry;
+        this.location = location;
+        this.position = position;
+        this.publishNavigation('history');
         if (this.location) this.onLocationChanged?.(this.location);
         this.warmSectionChunks(this.location.manualId, this.location.sectionId);
         this.scheduleSentencesWarm();
@@ -337,7 +340,7 @@ export class ManualReaderPanel {
             anchorId: target.anchors[0] || null,
             title: this.language === 'zh' && target.titleZh ? target.titleZh : target.titleEn,
             pdfPage: target.pdfPage || null,
-        }, true);
+        });
     }
 
     private openLink(href: string): boolean {
@@ -364,7 +367,7 @@ export class ManualReaderPanel {
         }
         if (!location) return false;
         location.anchorId = fragment || location.anchorId;
-        return this.open(location, true);
+        return this.open(location);
     }
 
     private openPdf(): boolean {
@@ -375,10 +378,7 @@ export class ManualReaderPanel {
         } catch {
             pdfPath = null;
         }
-        if (!pdfPath) {
-            void vscode.window.showInformationMessage(i18n.get('manualReaderPdfNotFound'));
-            return false;
-        }
+        if (!pdfPath) return false;
         // Pack indexes.pdfPage is authoritative for the PDF shipped in this pack
         // (merge remaps bilingual dual-text PDFs from their outline). Hover still
         // uses live bookmarks; reader open uses the document index only.
@@ -485,22 +485,28 @@ export class ManualReaderPanel {
     private viewModel(): ReaderViewModel {
         if (!this.location) throw new Error('Manual reader has no location');
         const chunk = this.loadChunk();
+        const documents = this.repository.listDocuments();
+        const labels = compactVolumeLabels(documents);
         const sections = this.repository.listSections(this.location.manualId);
         const sectionIndex = sections.findIndex(section => section.sectionId === this.location!.sectionId);
         const chunkBaseUri = chunk
             ? `${this.panel.webview.asWebviewUri(vscode.Uri.file(chunk.chunkDirectory)).toString(true).replace(/\/$/, '')}/`
             : '';
         const caps = this.repository.getCapabilities();
+        const uiLocale = readerUiLocale();
+        let hasPdf = false;
+        try { hasPdf = Boolean(this.repository.resolveDocumentPdfPath?.(this.location.manualId)); } catch { hasPdf = false; }
         return {
             revision: this.revision,
             location: this.location,
             language: this.language,
             readingMode: this.comparison ? 'bilingual' : this.language,
             // uiLocale only drives chrome strings (toolbar labels); document language is independent.
-            uiLocale: readerUiLocale(),
+            uiLocale,
             canToggleLanguage: caps.canToggleLanguage,
             canCompareLanguages: caps.canToggleLanguage && caps.features.sentenceMap,
-            chrome: readerChromeIdentity(this.repository.listDocuments(), sections, this.location),
+            hasPdf,
+            chrome: { ...readerChromeIdentity(documents, sections, this.location, uiLocale), volumeLabel: labels.get(this.location.manualId) },
             content: chunk ? {
                 kind: 'document',
                 comparison: this.comparison,
@@ -518,24 +524,27 @@ export class ManualReaderPanel {
                 query: this.searchQuery,
                 scope: this.searchScope,
                 mode: this.searchMode,
-                results: this.searchResults,
+                truncated: this.searchResults.length > 100,
+                results: this.searchResults.slice(0, 100).map(result => ({
+                    ...result,
+                    volumeLabel: labels.get(result.location.manualId),
+                    chapterTitle: this.searchMode === 'fulltext' ? readerChromeIdentity(documents, this.repository.listSections(result.location.manualId), result.location, uiLocale).chapterLabel || undefined : undefined,
+                    preview: this.searchMode === 'fulltext' ? buildCenteredExcerpt(result.preview || '', this.searchQuery, 140, [result.titleEn, result.titleZh || '']) : '',
+                })),
             },
-            restore: {
-                anchorId: this.location.anchorId || null,
-                scrollY: this.scrollY,
-                scrollRatio: this.scrollRatio,
-            },
+            positioning: this.positioning,
+            restore: this.currentPosition(),
         };
     }
 
-    private publishState(): void {
+    private publishState(persist = true): void {
         if (!this.location) return;
         this.revision++;
         this.panel.title = this.location.title
             ? i18n.get('manualReaderPanelSectionTitle', this.location.title)
             : i18n.get('manualReaderPanelTitle');
         this.messenger.sendNotification(ReaderStateChangedNotification, this.participant, this.viewModel());
-        this.schedulePersist();
+        if (persist) this.schedulePersist();
     }
 
     private schedulePersist(): void {
@@ -548,14 +557,15 @@ export class ManualReaderPanel {
 
     private persistState(): void {
         if (!this.location) return;
+        const { anchorId, scrollY, scrollRatio, layout } = this.currentPosition();
         this.manager.saveState(this.packRoot, {
             manifestIdentity: this.repository.getManifestIdentity(),
             languagePreference: this.languagePreference,
-            location: this.location,
+            location: { ...this.location, anchorId },
             language: this.language,
             readingMode: this.comparison ? 'bilingual' : this.language,
-            scrollY: this.scrollY,
-            scrollRatio: this.scrollRatio,
+            scrollY, scrollRatio,
+            ...(layout && { layout }),
         });
     }
 

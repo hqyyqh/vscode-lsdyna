@@ -17,28 +17,40 @@ main { container-type: inline-size; display: grid; grid-template-rows: auto auto
 .field-help { grid-row: 4; }
 
 /* Navigation toolbar */
-.titlebar { align-items: center; border-bottom: 1px solid var(--vscode-panel-border); display: flex; gap: 8px; min-width: 0; padding: 5px 10px; flex-wrap: nowrap; overflow-x: auto; }
-.titlebar .goto { display: flex; align-items: center; gap: 4px; }
+.titlebar { align-items: center; border-bottom: 1px solid var(--vscode-panel-border); display: flex; flex-wrap: wrap; gap: 6px 8px; min-width: 0; padding: 5px 10px; }
+.titlebar button { display: inline-flex; align-items: center; justify-content: center; }
+.open-native { flex: 0 0 auto; background: transparent; color: var(--vscode-icon-foreground); padding: 2px 4px; }
+.titlebar .goto { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
 .goto label { color: var(--vscode-descriptionForeground); }
 .goto input { width: 72px; height: 24px; font-size: .9em; }
 .goto button { min-height: 24px; padding: 2px 8px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .goto button:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
 
 /* Shared keyword navigation and text search. */
-.search-float { background: var(--vscode-editorWidget-background); border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); padding: 5px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.search-float input { flex: 1 1 100px; min-width: 80px; height: 28px; font-size: .9em; }
-.search-float button { min-height: 24px; min-width: 24px; padding: 2px 6px; }
-.search-float button[type=submit] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.search-float button[type=submit]:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
-.search-count { color: var(--vscode-descriptionForeground); font-size: .85em; padding: 0 4px; white-space: nowrap; }
+.titlebar .search-float { display: flex; flex: 1 1 260px; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; border-inline-start: 1px solid var(--vscode-panel-border); padding-inline-start: 8px; }
+.search-float button { flex: 0 0 28px; min-height: 24px; min-width: 24px; padding: 2px 6px; }
+.search-float button[type=submit] { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.search-float button[type=submit]:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
+.search-mode[aria-pressed=true] { background: var(--vscode-inputOption-activeBackground); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
+.search-input { display: flex; align-items: center; flex: 1 1 120px; min-width: 80px; background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: 3px; }
+.search-input:focus-within { outline: 1px solid var(--vscode-focusBorder); }
+.search-input input { flex: 1 1 0; width: 0; min-width: 60px; height: 26px; font-size: .9em; border: 0; }
+.search-input input:focus-visible { outline: none; }
+.search-count { flex: 0 0 auto; color: var(--vscode-descriptionForeground); font-size: .85em; padding: 0 6px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Status bar */
-.status { align-items: center; background: var(--vscode-editorGroupHeader-tabsBackground); border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-descriptionForeground); display: flex; flex-wrap: nowrap; gap: 4px 8px; min-height: 24px; padding: 3px 10px; overflow-wrap: anywhere; font-size: .9em; }
-.status .position { font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 0 auto; }
-.read-only { margin-left: auto; white-space: nowrap; }
+.status { align-items: center; background: var(--vscode-editorGroupHeader-tabsBackground); border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-descriptionForeground); display: flex; flex-wrap: nowrap; gap: 4px 8px; min-height: 28px; padding: 3px 10px; overflow-wrap: anywhere; font-size: .9em; }
+.status .sticky-header { order: 0; flex: 1 1 0; }
+.status .navigation-position { order: 1; flex: 0 1 auto; min-width: 0; max-width: 16ch; }
+.status .position { order: 2; flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status .read-only, .status .file-size, .status .recovery { order: 3; flex: 0 0 auto; white-space: nowrap; }
+.status .read-only { padding: 0 5px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; font-size: .85em; }
 .status.warning { color: var(--vscode-editorWarning-foreground); flex-wrap: wrap; white-space: normal; }
 .status button { min-height: 20px; padding: 1px 6px; }
 .action-error { color: var(--vscode-errorForeground); width: 100%; }
+.status .index-error { order: 4; flex: 1 0 100%; display: flex; align-items: center; gap: 8px; }
+.index-error button { flex: none; margin-left: auto; }
+.status:has(.index-error) .file-size, .status:has(.index-error) .read-only { display: none; }
 
 /* Viewport */
 .viewport { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: none; overflow-anchor: none; }
@@ -96,58 +108,26 @@ body.vscode-high-contrast { --deck-keyword: #569cd6; --deck-comment: #7ca668; --
 .navigation-position { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-inline-start: 2px solid var(--vscode-focusBorder); padding-inline-start: 6px; font-variant-numeric: tabular-nums; }
 
 
-/* Keep controls on one row; narrow panes scroll horizontally instead of stacking toolbars. */
-.titlebar > .goto { flex: 0 0 auto; }
-.titlebar .search-float { border: 0; border-inline-start: 1px solid var(--vscode-panel-border); background: transparent; padding: 0 0 0 8px; flex: 1 1 0; min-width: 230px; flex-wrap: nowrap; }
 .search-match { background: var(--vscode-editor-findMatchBackground, #eaaf77); color: var(--vscode-editor-findMatchForeground, inherit); outline: 1px solid var(--vscode-editor-findMatchBorder, var(--vscode-focusBorder)); }
 .search-match .syntax-number, .search-match .syntax-parameter { color: inherit; }
 
-/* Stable context slots: keyword length and changing counts do not move the toolbar. */
-.status { min-height: 28px; gap: 8px; }
-.status .position { text-align: right; }
-.status .navigation-position { min-width: 0; }
-.status.warning { display: flex; flex-wrap: wrap; }
-.titlebar .search-float input { flex: 1 1 0; width: 0; min-width: 60px; }
-.titlebar .search-float button { flex: 0 0 28px; }
-.search-count { flex: 0 0 auto; text-align: center; font-variant-numeric: tabular-nums; }
-.search-mode[aria-pressed=true] { background: var(--vscode-inputOption-activeBackground); outline: 1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
-.titlebar button { display: inline-flex; align-items: center; justify-content: center; }
 @container (max-width: 600px) {
-    .status .navigation-position { display: none; }
+    .status:has(.navigation-position, .search-message) .file-size,
+    .status:has(.navigation-position, .search-message) .read-only { display: none; }
+    .status:has(.search-message, .recovery) { flex-wrap: wrap; }
+    .status .search-message { order: 4; flex-basis: 100%; }
+    .status .navigation-position { max-width: 48%; }
     .line-total { display: none; }
 }
 
-/* Optional target precedes the fixed position; absence leaves no empty target column. */
-.status { display: flex; flex-wrap: nowrap; }
-.status .sticky-header { order: 0; flex: 1 1 0; }
-.status .navigation-position { order: 1; flex: 0 1 auto; max-width: 16ch; }
-.status .position { order: 2; flex: 0 0 25ch; }
-.status .read-only { order: 3; flex: 0 0 auto; margin-left: 0; }
-@container (max-width: 600px) { .status .position { flex-basis: 12ch; } }
-
-/* Count belongs to the input, not an empty slot between input and navigation. */
-.search-input { display: flex; align-items: center; flex: 1 1 0; min-width: 60px; background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: 3px; }
-.search-input:focus-within { outline: 1px solid var(--vscode-focusBorder); }
-.search-input input { border: 0; }
-.search-input input:focus-visible { outline: none; }
-.search-input .search-count { padding: 0 6px; white-space: nowrap; }
-
-/* Reference columns are not field boundaries or validity indicators. */
-.line-text { position: relative; min-width: 80ch;
+/* Column guides: apply schema field borders or faint 10ch guides on unannotated 10-col data rows only. */
+.line-text { position: relative; min-width: 80ch; }
+main:not(.no-column-guides) .line.fixed-10ch .line-text {
   background-image: linear-gradient(to right, transparent calc(10ch - 1px), var(--vscode-lsdyna-columnGuide, var(--vscode-editorRuler-foreground)) calc(10ch - 1px), var(--vscode-lsdyna-columnGuide, var(--vscode-editorRuler-foreground)) 10ch);
   background-size: 10ch 100%; background-repeat: repeat-x;
 }
-.line-text::after { content: ''; position: absolute; left: 80ch; top: 0; bottom: 0; width: 1px; pointer-events: none; background: var(--vscode-lsdyna-columnGuide80, var(--vscode-descriptionForeground)); }
-.field + .field { box-shadow: inset 1px 0 var(--vscode-lsdyna-columnGuide, var(--vscode-editorRuler-foreground)); }
+main:not(.no-column-guides) .line.fixed-10ch .line-text::after { content: ''; position: absolute; left: 80ch; top: 0; bottom: 0; width: 1px; pointer-events: none; background: var(--vscode-lsdyna-columnGuide80, var(--vscode-descriptionForeground)); }
+main:not(.no-column-guides) .field + .field { box-shadow: inset 1px 0 var(--vscode-lsdyna-columnGuide, var(--vscode-editorRuler-foreground)); }
 
-
-.open-native { flex: 0 0 auto; background: transparent; color: var(--vscode-icon-foreground); padding: 2px 4px; }
-
-/* Navigation wraps independently of the fixed-column source viewport. */
-.titlebar { flex-wrap: wrap; overflow-x: visible; }
-.titlebar .search-float { flex: 1 1 280px; min-width: 0; flex-wrap: wrap; }
-.titlebar .search-input { flex: 1 1 120px; min-width: 80px; }
-.search-float button[type=submit] { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.search-float button[type=submit]:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
 .viewer-hint { grid-row: 4; padding: 6px 10px; color: var(--vscode-descriptionForeground); font-size: .9em; overflow-wrap: anywhere; }
 @container (max-width: 480px) { .titlebar .search-float { flex-basis: 100%; border: 0; padding: 0; } }

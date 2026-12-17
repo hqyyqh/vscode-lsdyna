@@ -164,6 +164,27 @@ describe('ManualPackManager', () => {
     });
 });
 
+it('records validated recent sections in LRU order and preserves them across saveState', () => {
+    const root = createPack();
+    const values = new Map();
+    const manager = new ManualPackManager({
+        globalState: {
+            get: (key, fallback) => values.has(key) ? values.get(key) : fallback,
+            update: (key, value) => { values.set(key, value); return Promise.resolve(); },
+        },
+    });
+    try {
+        const repo = manager.getRepository(root);
+        const first = manager.firstLocation(repo);
+        assert.equal(manager.recordRecentLocation(root, repo, first)[0].sectionId, first.sectionId);
+        manager.saveState(root, { manifestIdentity: repo.getManifestIdentity(), location: first, language: 'en', scrollY: 90, scrollRatio: 0.2 });
+        assert.equal(manager.getRecentLocations(root, repo).length, 1);
+        assert.equal(manager.recordRecentLocation(root, repo, { manualId: 'vol-i', sectionId: 'does-not-exist', anchorId: null }).length, 1);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 it('notifies structural checks when manual authority is loaded or invalidated', () => {
     const root = createPack(); let calls = 0;
     try {

@@ -1,3 +1,4 @@
+import { nativeSpellingBinding, nativeSpellingGap } from './nativeSpellingBindings';
 import { keywordDataPath, buildingKeywordData } from "../keywordDataPath";
 import { ruleTypePlan, typeNativeRule } from '../fieldDisplayCatalog';
 import { isDescriptorIdentity, descriptorIdentityAt } from './descriptorIdentity';
@@ -7,7 +8,15 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import { serialize, deserialize } from 'v8';
 import { contactThermalCatalogKeyword, withContactThermalForm } from './contactThermal';
-import { nativeFormSelectors } from './nativeOptionalCards';
+/** A parser accepting a suffix with no record effect does not establish a GUI option. */
+export function nativeFormSelectors(rule: any): any[] {
+    return (rule.selectors || []).flatMap((selector: any) => {
+        const values = String(rule.ownerDefinitionFile || '').startsWith('native-spelling:')
+            ? (selector.values || []).filter((value: any) => value.cards?.length > 0)
+            : selector.values;
+        return values?.length ? [{ ...selector, values }] : [];
+    });
+}
 
 const DEFAULT_CACHE_BYTES = 64 * 1024 * 1024;
 
@@ -300,8 +309,8 @@ export class CatalogInputFormCatalogV4 {
         let normalized = normalizeKeyword(keyword);
         if (!manifest.keywords[normalized]) {
             const alias = require(keywordDataPath("native-readers/lspp-node-readers.json"))?.bindings?.[normalized]?.aliasOf ||
-                require("./catalogNativeFileLayout").nativeSpellingBinding(normalized)?.referenceKeyword ||
-                require("./catalogNativeFileLayout").nativeSpellingBinding(normalized)?.baseKeyword;
+                nativeSpellingBinding(normalized)?.referenceKeyword ||
+                nativeSpellingBinding(normalized)?.baseKeyword;
             if (alias && manifest.keywords[alias]) normalized = alias;
         }
         if (!manifest.keywords[normalized] && this.rootDir === path.resolve(defaultRuntimeRoot()))
@@ -384,15 +393,15 @@ export class CatalogInputFormCatalogV4 {
         const manifest = this.loadManifest();
         const requested = normalized;
         const composition = composeContactThermal && this.rootDir === path.resolve(defaultRuntimeRoot());
-        if (composition && require("./catalogNativeFileLayout").nativeSpellingGap(requested)?.nativeRejected) return null;
+        if (composition && nativeSpellingGap(requested)?.nativeRejected) return null;
         // The approved composition has its own source-bound base pool. Raw native
         // reads still request composeContactThermal=false and retain exact identity.
         if (composition) normalized = contactThermalCatalogKeyword(requested) || normalized;
         let index = manifest.keywords[normalized];
         if (!index) {
             const alias = require(keywordDataPath("native-readers/lspp-node-readers.json"))?.bindings?.[normalized]?.aliasOf ||
-                require("./catalogNativeFileLayout").nativeSpellingBinding(normalized)?.referenceKeyword ||
-                require("./catalogNativeFileLayout").nativeSpellingBinding(normalized)?.baseKeyword;
+                nativeSpellingBinding(normalized)?.referenceKeyword ||
+                nativeSpellingBinding(normalized)?.baseKeyword;
             if (alias && manifest.keywords[alias]) {
                 normalized = alias;
                 index = manifest.keywords[alias];

@@ -1,5 +1,5 @@
 import { keywordInputFormat, keywordInputFormatOverride, stripKeywordInputFormatMarker, type KeywordInputFormatMode } from '../parser/inputFormat';
-import { nativeControlResolver, type NativeParameterContext } from './nativeParameterContext';
+import { nativeControlResolver, type NativeParameterContext } from './nativeControlResolver';
 import { nativeConditionalBinding, selectConditionalLayout } from './nativeConditionalLayout';
 import { nativeCountedOccurrenceBinding, selectCountedOccurrenceLayout } from './nativeCountedOccurrenceLayout';
 import { nativeReadInputFormat, nativeReadInputFailure } from './nativeInputFormat';

@@ -252,11 +252,10 @@ describe('official field choice picker', () => {
         const items = buildOfficialFieldChoiceQuickPickItems(fakePlan({ summary, localizedSummary }), {
             vscode: vscodeMock, translate: key => key, getLanguage: () => language,
         });
-        for (const item of items) {
-            assert.ok(item.detail.startsWith(language === 'en' ? summary : localizedSummary));
-            assert.ok(!item.detail.includes(language === 'en' ? localizedSummary : summary));
-            assert.ok(item.buttons.every(button => button.evidence && !button.englishOriginal));
-        }
+        assert.ok(items[0].detail.startsWith(language === 'en' ? summary : localizedSummary));
+        assert.ok(items.slice(1).every(item => !item.detail));
+        assert.ok(!items[0].detail.includes(language === 'en' ? localizedSummary : summary));
+        assert.ok(items.every(item => item.buttons.every(button => button.evidence && !button.englishOriginal)));
     });
 
     for (const stage of ['title', 'hide-listener', 'show']) it(`releases the QuickPick and acquired listeners when ${stage} fails`, async () => {

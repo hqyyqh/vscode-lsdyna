@@ -1,0 +1,2127 @@
+{
+  "src/client/EntityReferencesWebviewProvider.ts": {
+    "<file>": [
+      682
+    ],
+    "function viewState": [
+      130
+    ]
+  },
+  "src/client/LargeFileViewerProvider.ts": {
+    "<file>": [
+      1150
+    ],
+    "function loadWindow": [
+      116
+    ],
+    "function annotateLines": [
+      123
+    ]
+  },
+  "src/client/bootstrap.ts": {
+    "function activate": [
+      102
+    ]
+  },
+  "src/client/changeMarks/changeMarksController.ts": {
+    "function createChangeMarksController": [
+      511
+    ]
+  },
+  "src/client/changeMarks/changeMarksRenderer.ts": {
+    "function createChangeMarksRenderer": [
+      172
+    ]
+  },
+  "src/client/changeMarks/changeMarksSession.ts": {
+    "function createChangeMarksSessionStore": [
+      120
+    ]
+  },
+  "src/client/providers/includeTreeProvider.ts": {
+    "<file>": [
+      1067
+    ],
+    "function scan": [
+      129
+    ],
+    "function _buildItem": [
+      113
+    ]
+  },
+  "src/client/providers/keywordIndexProvider.ts": {
+    "<file>": [
+      1335
+    ],
+    "function refreshFromUriOrDocument": [
+      142
+    ],
+    "function scan": [
+      112
+    ]
+  },
+  "src/client/runtime/activation.ts": {
+    "function activate": [
+      419
+    ]
+  },
+  "src/client/runtime/diagnostics/structureAnalysis.ts": {
+    "function analyzeKeywordStructureForDocument": [
+      120
+    ]
+  },
+  "src/client/runtime/editing/cardCommentPlanning.ts": {
+    "function planCardCommentRewriteForDocument": [
+      141
+    ]
+  },
+  "src/client/runtime/editing/cardMaintenance.ts": {
+    "<file>": [
+      651
+    ],
+    "function handleRebuildCardCommentsCommand": [
+      102
+    ]
+  },
+  "src/client/runtime/editing/cellEditing.ts": {
+    "<file>": [
+      656
+    ],
+    "function handleCardCellDelete": [
+      123
+    ],
+    "function handleCardCellType": [
+      120
+    ],
+    "function handleCardCellPostEdit": [
+      208
+    ]
+  },
+  "src/client/runtime/editing/cellNavigation.ts": {
+    "<file>": [
+      638
+    ],
+    "function handleTabAlignment": [
+      242
+    ],
+    "function handleSelectionChange": [
+      172
+    ]
+  },
+  "src/client/runtime/editing/compositionEdits.ts": {
+    "function finalizeCardCellComposition": [
+      105
+    ]
+  },
+  "src/client/runtime/editing/editChoices.ts": {
+    "function startEmptyCellBoundaryTypeChoice": [
+      113
+    ],
+    "function handleCardCellTypeWithNavigation": [
+      103
+    ]
+  },
+  "src/client/runtime/editing/lineComments.ts": {
+    "function handleLineCommentToggle": [
+      138
+    ]
+  },
+  "src/client/runtime/editing/lineFormatting.ts": {
+    "function formatLineIfNeeded": [
+      104
+    ]
+  },
+  "src/client/runtime/editing/registerEditorInput.ts": {
+    "function registerEditorInput": [
+      223
+    ]
+  },
+  "src/client/runtime/hover/completion.ts": {
+    "function provideCompletionItems": [
+      121
+    ]
+  },
+  "src/client/runtime/hover/fieldHover.ts": {
+    "<file>": [
+      709
+    ],
+    "function provideHoverContent": [
+      556
+    ]
+  },
+  "src/client/runtime/hover/manualLinks.ts": {
+    "function appendManualLinks": [
+      109
+    ]
+  },
+  "src/client/runtime/hover/referenceHover.ts": {
+    "function getReferenceIndexForDocument": [
+      103
+    ]
+  },
+  "src/client/runtime/keywordOptions/keywordOptions.ts": {
+    "function chooseKeywordOptionsQuickPickLegacy": [
+      233
+    ]
+  },
+  "src/client/runtime/keywordOptions/registerKeywordManager.ts": {
+    "function registerKeywordManager": [
+      497
+    ]
+  },
+  "src/client/runtime/navigation/entityQueries.ts": {
+    "<file>": [
+      661
+    ],
+    "function handleIndexedEntityIdQueryCommand": [
+      210
+    ],
+    "function operation": [
+      160
+    ]
+  },
+  "src/client/runtime/navigation/referenceNavigation.ts": {
+    "function resolveFieldReferenceNavigation": [
+      101
+    ],
+    "function resolveRegistryReferenceNetwork": [
+      182
+    ]
+  },
+  "src/client/runtime/navigation/registerEntityReferences.ts": {
+    "function registerEntityReferences": [
+      507
+    ]
+  },
+  "src/client/runtime/presentation/registerManualCommands.ts": {
+    "function registerManualCommands": [
+      169
+    ]
+  },
+  "src/client/runtime/project/registerIncludeDecorations.ts": {
+    "function registerIncludeDecorations": [
+      102
+    ]
+  },
+  "src/client/runtime/project/registerProjectCommands.ts": {
+    "function registerProjectCommands": [
+      371
+    ]
+  },
+  "src/client/runtime/project/registerProjectLifecycle.ts": {
+    "function registerProjectLifecycle": [
+      225
+    ]
+  },
+  "src/client/runtime/registerLanguageFeatures.ts": {
+    "function registerLanguageFeatures": [
+      247
+    ]
+  },
+  "src/client/runtime/registerStatusDashboard.ts": {
+    "function registerStatusDashboard": [
+      332
+    ]
+  },
+  "src/client/services/activeFieldChoiceController.ts": {
+    "function createActiveFieldChoiceController": [
+      177
+    ]
+  },
+  "src/client/services/cardCellEditGuard.ts": {
+    "<file>": [
+      1084
+    ],
+    "function createCardCellEditGuard": [
+      999
+    ],
+    "function planPostEditCorrection": [
+      176
+    ],
+    "function planDelete": [
+      255
+    ],
+    "function planType": [
+      127
+    ]
+  },
+  "src/client/services/customValidKeywordsUi.ts": {
+    "function showManageCustomValidKeywordsPick": [
+      182
+    ]
+  },
+  "src/client/services/documentBlockChanges.ts": {
+    "function updateKeywordBlocksAfterDocumentChange": [
+      132
+    ]
+  },
+  "src/client/services/foldKeywordBlock.ts": {
+    "function foldKeywordBlock": [
+      139
+    ]
+  },
+  "src/client/services/formatSelectionCommand.ts": {
+    "function createFormatSelectionCommand": [
+      131
+    ],
+    "function <callback>": [
+      120
+    ]
+  },
+  "src/client/services/healthService.ts": {
+    "function createHealthService": [
+      131
+    ]
+  },
+  "src/client/services/indexClient.ts": {
+    "<file>": [
+      694
+    ],
+    "function createIndexClient": [
+      434
+    ],
+    "function loadProjectSnapshot": [
+      158
+    ]
+  },
+  "src/client/services/jumpPulse.ts": {
+    "function createJumpPulseController": [
+      230
+    ]
+  },
+  "src/client/services/keywordManager.ts": {
+    "function createKeywordManagerServices": [
+      540
+    ],
+    "function buildKeywordOptionViewModelInScope": [
+      400
+    ]
+  },
+  "src/client/services/keywordManagerApply.ts": {
+    "function createKeywordManagerApply": [
+      179
+    ],
+    "function applyKeywordOptionViewModel": [
+      147
+    ]
+  },
+  "src/client/services/keywordManagerDrafts.ts": {
+    "function stageFieldDrafts": [
+      161
+    ]
+  },
+  "src/client/services/keywordManagerFields.ts": {
+    "function createManagerFields": [
+      382
+    ],
+    "function keywordManagerFieldProjection": [
+      174
+    ]
+  },
+  "src/client/services/keywordManagerInstances.ts": {
+    "function createManagerInstances": [
+      347
+    ]
+  },
+  "src/client/services/keywordManagerLayout.ts": {
+    "<file>": [
+      773
+    ],
+    "function createManagerLayout": [
+      761
+    ],
+    "function keywordManagerPrepareCatalogSelectorLayout": [
+      136
+    ],
+    "function keywordManagerPrepareCatalogInputFormLayoutForRule": [
+      518
+    ]
+  },
+  "src/client/services/keywordManagerRecords.ts": {
+    "function createManagerRecords": [
+      258
+    ]
+  },
+  "src/client/services/keywordManagerRules.ts": {
+    "function createManagerRules": [
+      528
+    ]
+  },
+  "src/client/services/keywordManagerSwitch.ts": {
+    "function createManagerSwitch": [
+      396
+    ],
+    "function buildKeywordOptionSwitchPlan": [
+      227
+    ]
+  },
+  "src/client/services/keywordManagerViewState.ts": {
+    "function buildKeywordOptionsViewState": [
+      186
+    ]
+  },
+  "src/client/services/lsdynaFormatting.ts": {
+    "<file>": [
+      621
+    ],
+    "function planLsdynaFormatting": [
+      450
+    ]
+  },
+  "src/client/services/officialFieldChoicePicker.ts": {
+    "function createOfficialFieldChoicePicker": [
+      144
+    ],
+    "function pick": [
+      136
+    ]
+  },
+  "src/client/services/projectDiagnosticStore.ts": {
+    "function createProjectDiagnosticStore": [
+      118
+    ]
+  },
+  "src/client/services/projectSessionClient.ts": {
+    "function followProjectStructure": [
+      106
+    ]
+  },
+  "src/client/services/treeSearchQuickPick.ts": {
+    "function runFilteredQuickPick": [
+      119
+    ],
+    "function showKeywordSearchPick": [
+      105
+    ]
+  },
+  "src/client/statusBar/dashboard.ts": {
+    "<file>": [
+      601
+    ],
+    "function buildDashboardItems": [
+      122
+    ]
+  },
+  "src/core/cache/cacheManifestStore.ts": {
+    "function createCacheManifestStore": [
+      109
+    ]
+  },
+  "src/core/cache/diskSnapshotStore.ts": {
+    "function createDiskSnapshotStore": [
+      468
+    ]
+  },
+  "src/core/cache/fileScanCacheStore.ts": {
+    "function createFileScanCacheStore": [
+      285
+    ]
+  },
+  "src/core/edit/cardLineAlignment.ts": {
+    "function planAlignedLine": [
+      170
+    ]
+  },
+  "src/core/incremental/blockIndex.ts": {
+    "function updateIndex": [
+      124
+    ]
+  },
+  "src/core/incremental/graphUpdater.ts": {
+    "function createGraphUpdater": [
+      231
+    ],
+    "function updateFile": [
+      144
+    ]
+  },
+  "src/core/keywordDisplayIdentity.ts": {
+    "function summarizeKeywordIdentity": [
+      118
+    ]
+  },
+  "src/core/keywordSchemaCatalog.ts": {
+    "<file>": [
+      1787
+    ]
+  },
+  "src/core/manualIndexer.ts": {
+    "function parsePdfContent": [
+      127
+    ],
+    "function initialize": [
+      216
+    ]
+  },
+  "src/core/options/optionSwitchPlanner.ts": {
+    "<file>": [
+      832
+    ],
+    "function planOptionSwitch": [
+      307
+    ],
+    "function planProvisionalOptionSwitch": [
+      248
+    ]
+  },
+  "src/core/parser/fieldContext.ts": {
+    "function readFieldContext": [
+      201
+    ]
+  },
+  "src/core/parser/includeScanner.ts": {
+    "function processIncludeDirectiveLine": [
+      107
+    ]
+  },
+  "src/core/project/mainDeckContextSelection.ts": {
+    "function createMainDeckContextSelector": [
+      105
+    ]
+  },
+  "src/core/project/projectIndexer.ts": {
+    "<file>": [
+      873
+    ],
+    "function createProjectIndexer": [
+      555
+    ],
+    "function buildProjectIndexOnce": [
+      262
+    ]
+  },
+  "src/core/references/curvePlotRenderer.ts": {
+    "function renderTable3dSvgDataUri": [
+      235
+    ]
+  },
+  "src/core/references/curveTableDefinitionScanner.ts": {
+    "function scanCurveTableDefinitionsFromFileIndex": [
+      125
+    ]
+  },
+  "src/core/references/definitionRegistry.ts": {
+    "<file>": [
+      848
+    ],
+    "function validateDefinitionRegistrySteps": [
+      143
+    ],
+    "function validateOperationalDefinitionRegistrySteps": [
+      107
+    ]
+  },
+  "src/core/references/fieldReferenceClassifier.ts": {
+    "<file>": [
+      1733
+    ],
+    "function compileRuntimeSemanticRelationCorrections": [
+      108
+    ],
+    "function compileRuntimeTableCorrections": [
+      251
+    ],
+    "function directSourceFieldSelectionMappings": [
+      103
+    ],
+    "function buildRuntimeTableLayoutIndex": [
+      185
+    ],
+    "function getFieldReferenceInfo": [
+      104
+    ]
+  },
+  "src/core/references/fieldReferenceHover.ts": {
+    "function buildReferenceHoverSection": [
+      104
+    ]
+  },
+  "src/core/references/indexedEntityQuery.ts": {
+    "function queryIndexedEntityId": [
+      202
+    ]
+  },
+  "src/core/references/onDemandDefinitionScanner.ts": {
+    "<file>": [
+      897
+    ],
+    "function queryOnDemandDefinitionAtPosition": [
+      160
+    ],
+    "function scanOnDemandDefinitions": [
+      248
+    ]
+  },
+  "src/core/references/onDemandReferenceScanner.ts": {
+    "function scanOnDemandReferences": [
+      287
+    ]
+  },
+  "src/core/references/parameterExpression.ts": {
+    "function evaluateParameterExpression": [
+      124
+    ]
+  },
+  "src/core/references/parameterNavigation.ts": {
+    "function parameterNavigation": [
+      112
+    ]
+  },
+  "src/core/references/projectReferenceIndex.ts": {
+    "<file>": [
+      1427
+    ],
+    "function buildOccurrenceAwareIndex": [
+      219
+    ],
+    "function visit": [
+      199
+    ],
+    "function resolveReferenceTransformAtLocation": [
+      108
+    ],
+    "function analyzeReference": [
+      180
+    ]
+  },
+  "src/core/references/registryReferenceNetwork.ts": {
+    "function collectRegistryReferenceMatches": [
+      143
+    ]
+  },
+  "src/core/references/registryReferenceScanner.ts": {
+    "<file>": [
+      1088
+    ],
+    "function semanticOccurrence": [
+      157
+    ],
+    "function scanRegistryReferenceOccurrencesFromFileIndex": [
+      172
+    ]
+  },
+  "src/core/references/sqliteReferenceIndex.ts": {
+    "function queryStored": [
+      102
+    ],
+    "function build": [
+      105
+    ]
+  },
+  "src/core/scanner/fileIndexBuilder.ts": {
+    "function buildFileStructure": [
+      125
+    ]
+  },
+  "src/core/scanner/keywordSkeletonScanner.ts": {
+    "function scanKeywordSkeletonFromFile": [
+      180
+    ]
+  },
+  "src/core/semantics/cardEditPlanner.ts": {
+    "function planVerifiedConditionalCards": [
+      241
+    ]
+  },
+  "src/core/semantics/catalogNativeFileLayout.ts": {
+    "<file>": [
+      1760
+    ],
+    "function nativeFileLayoutCards": [
+      139
+    ],
+    "function nativeControlledReferenceRecordReader": [
+      314
+    ],
+    "function next": [
+      253
+    ],
+    "function baseNativeFileLayoutKind": [
+      175
+    ],
+    "function selectNativeFileLayout": [
+      386
+    ],
+    "function layout": [
+      215
+    ]
+  },
+  "src/core/semantics/nativeConditionalLayout.ts": {
+    "function selectConditionalLayout": [
+      282
+    ],
+    "function select": [
+      243
+    ],
+    "function visit": [
+      213
+    ]
+  },
+  "src/core/semantics/nativeFieldDefinitions.ts": {
+    "function nativeFieldDefinitions": [
+      130
+    ]
+  },
+  "src/core/semantics/nativeFieldResolution.ts": {
+    "function resolveUncached": [
+      177
+    ]
+  },
+  "src/core/semantics/nativeFileReadContext.ts": {
+    "function baseNativeFileReadContext": [
+      118
+    ]
+  },
+  "src/core/semantics/officialFieldChoicePlanner.ts": {
+    "function planOfficialFieldChoices": [
+      264
+    ]
+  },
+  "src/core/semantics/semanticDocumentContext.ts": {
+    "function buildSemanticDocumentContext": [
+      108
+    ]
+  },
+  "src/core/structure/grammarExpander.ts": {
+    "function expandNode": [
+      161
+    ]
+  },
+  "src/core/structure/structureAnalyzer.ts": {
+    "function analyzeGrammarStructure": [
+      172
+    ]
+  },
+  "src/core/structure/structureCatalog.ts": {
+    "function loadManifest": [
+      101
+    ]
+  },
+  "src/manual/ManualIndexRepository.ts": {
+    "<file>": [
+      685
+    ],
+    "function search": [
+      104
+    ]
+  },
+  "src/manual/ManualSidebarProvider.ts": {
+    "<file>": [
+      655
+    ],
+    "function page": [
+      333
+    ]
+  },
+  "src/worker/entityQueryWorker.ts": {
+    "function sourceAnalysis": [
+      141
+    ]
+  },
+  "src/worker/projectIndexLoader.ts": {
+    "function createProjectIndexLoader": [
+      174
+    ]
+  },
+  "src/worker/projectSessions.ts": {
+    "<file>": [
+      672
+    ],
+    "function open": [
+      158
+    ],
+    "function <callback>": [
+      113
+    ]
+  },
+  "src/worker/workerPool.ts": {
+    "function createWorkerPool": [
+      286
+    ]
+  },
+  "test/client/changeMarks/changeMarksController.test.js": {
+    "function createMockVscode": [
+      104
+    ],
+    "function changeMarksController": [
+      518
+    ]
+  },
+  "test/client/changeMarks/changeMarksDiff.test.js": {
+    "function changeMarksDiff": [
+      257
+    ]
+  },
+  "test/client/changeMarks/changeMarksRenderer.test.js": {
+    "function changeMarksRenderer": [
+      149
+    ]
+  },
+  "test/client/changeMarks/changeMarksTheme.test.js": {
+    "function changeMarksTheme": [
+      127
+    ]
+  },
+  "test/client/entityReferencesWebviewProvider.test.js": {
+    "function EntityReferencesWebviewProvider": [
+      651
+    ]
+  },
+  "test/client/hover/fieldDisplayType.test.js": {
+    "function engineering field type presentation": [
+      133
+    ]
+  },
+  "test/client/hover/nativeContactMppTailHover.test.js": {
+    "function shared native seven-card CONTACT MPP tail": [
+      200
+    ]
+  },
+  "test/client/hover/nativeCountedOccurrenceHover.test.js": {
+    "function native counted occurrence hover": [
+      124
+    ]
+  },
+  "test/client/hover/nativeFieldHover.test.js": {
+    "function native file field hover without GUI": [
+      351
+    ]
+  },
+  "test/client/hover/nativeSharedWindowHover.test.js": {
+    "function native shared file windows": [
+      254
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerCatalogWriteAuthority.test.js": {
+    "function manager catalog write authority": [
+      284
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerConditionalCards.test.js": {
+    "function published conditional manager cards": [
+      165
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerContactThermal.test.js": {
+    "function CONTACT thermal composition across consumers": [
+      318
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerIncompleteTemplate.test.js": {
+    "function incomplete native templates": [
+      125
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerNativeDatabase.test.js": {
+    "function published native DATABASE descriptor records": [
+      110
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerNativeFileLayout.test.js": {
+    "function native file-reader dynamic layouts": [
+      366
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerNativeSuffixWrite.test.js": {
+    "function native suffix fixed-field writing": [
+      748
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerNativeVolume.test.js": {
+    "function native VOLUME prefix plus one GEOM record": [
+      184
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerOptionalCards.test.js": {
+    "function native optional-card controls": [
+      106
+    ]
+  },
+  "test/client/keyword-manager/keywordManagerStandardRepeat.test.js": {
+    "function native repeated records and format boundaries": [
+      167
+    ]
+  },
+  "test/client/keyword-options/optionsBranches.js": {
+    "function branch-aware keyword manager help": [
+      194
+    ]
+  },
+  "test/client/keyword-options/optionsCatalog.js": {
+    "function registerCatalog": [
+      433
+    ]
+  },
+  "test/client/keyword-options/optionsContact.js": {
+    "function registerContact": [
+      278
+    ]
+  },
+  "test/client/keyword-options/optionsHelp.js": {
+    "function registerHelp": [
+      143
+    ],
+    "function keywordManagerHelpState optional and base card field resolution": [
+      141
+    ]
+  },
+  "test/client/keyword-options/optionsMaterials.js": {
+    "function registerMaterials": [
+      646
+    ]
+  },
+  "test/client/keyword-options/optionsNative.js": {
+    "function keyword catalog native ALE TRIM record selection": [
+      162
+    ]
+  },
+  "test/client/keyword-options/optionsSpellings.js": {
+    "function registerSpellings": [
+      191
+    ]
+  },
+  "test/client/keywordOptionsWebviewProvider.test.js": {
+    "function KeywordOptionsWebviewProvider panel host": [
+      212
+    ]
+  },
+  "test/client/largeFileViewerEdits.test.js": {
+    "function large viewer recovery and native editing": [
+      148
+    ]
+  },
+  "test/client/largeFileViewerIndexContract.test.js": {
+    "function large-file viewer scanner contract": [
+      537
+    ]
+  },
+  "test/client/providers/advancedCommands.js": {
+    "function registerCommands": [
+      540
+    ],
+    "function adjacent field merge choice": [
+      189
+    ],
+    "function empty fixed-width field typing": [
+      189
+    ],
+    "function explicit LS-DYNA formatting command": [
+      158
+    ]
+  },
+  "test/client/providers/advancedConfiguration.js": {
+    "function registerConfiguration": [
+      175
+    ],
+    "function extension.configureManualsDir command": [
+      115
+    ]
+  },
+  "test/client/providers/advancedEditing.js": {
+    "function registerEditing": [
+      291
+    ],
+    "function handleEnterIndentationRemoval": [
+      129
+    ],
+    "function alignLineText": [
+      159
+    ]
+  },
+  "test/client/providers/advancedPaths.js": {
+    "function registerPaths": [
+      440
+    ],
+    "function formatPathEntryIfNeeded": [
+      169
+    ],
+    "function formatLineIfNeeded integration": [
+      236
+    ]
+  },
+  "test/client/providers/advancedProviders.js": {
+    "function registerProviders": [
+      493
+    ],
+    "function LsdynaIncludeTreeProvider Markers": [
+      104
+    ],
+    "function LsdynaKeywordIndexProvider Folding": [
+      123
+    ],
+    "function LsdynaFieldCompletionProvider": [
+      192
+    ]
+  },
+  "test/client/providers/advancedSelection.js": {
+    "function registerSelection": [
+      378
+    ],
+    "function Selection context key setting": [
+      376
+    ]
+  },
+  "test/client/providers/advancedTab.js": {
+    "function registerTab": [
+      773
+    ],
+    "function handleTabAlignment": [
+      771
+    ]
+  },
+  "test/client/providers/entityReferenceProvider.test.js": {
+    "function LsdynaEntityReferenceProvider": [
+      235
+    ]
+  },
+  "test/client/providers/fileScanFailures.test.js": {
+    "function file scan failure publication": [
+      194
+    ]
+  },
+  "test/client/providers/keywordIndexModes.test.js": {
+    "function keyword index layouts and cursor following": [
+      614
+    ],
+    "function keyword sidebar on-demand work": [
+      206
+    ]
+  },
+  "test/client/providers/projectScanLifecycle.test.js": {
+    "function progressive project sidebars": [
+      194
+    ]
+  },
+  "test/client/services/activeFieldChoiceController.test.js": {
+    "function active field choice controller": [
+      299
+    ]
+  },
+  "test/client/services/cardCellEditGuard.test.js": {
+    "<file>": [
+      1338
+    ],
+    "function cardCellEditGuard": [
+      1295
+    ]
+  },
+  "test/client/services/cardCellNavigationIdentity.test.js": {
+    "function card cell navigation document identity": [
+      104
+    ]
+  },
+  "test/client/services/customValidKeywords.test.js": {
+    "function customValidKeywords service": [
+      250
+    ],
+    "function add/remove/replace": [
+      106
+    ],
+    "function inspect and helpers": [
+      111
+    ]
+  },
+  "test/client/services/foldKeywordBlock.test.js": {
+    "function foldKeywordBlock": [
+      288
+    ]
+  },
+  "test/client/services/healthService.test.js": {
+    "function createHealthService": [
+      283
+    ]
+  },
+  "test/client/services/includePathSuggestTrigger.test.js": {
+    "function includePathSuggestTrigger": [
+      153
+    ],
+    "function createIncludePathSuggestTrigger": [
+      121
+    ]
+  },
+  "test/client/services/indexClient.test.js": {
+    "function createIndexClient": [
+      810
+    ]
+  },
+  "test/client/services/jumpPulse.test.js": {
+    "function jumpPulse": [
+      168
+    ]
+  },
+  "test/client/services/keywordManagerApplyGuard.test.js": {
+    "function manager transition answers stay with the prompted proposal": [
+      144
+    ],
+    "function run": [
+      112
+    ]
+  },
+  "test/client/services/keywordManagerIdleRegistration.test.js": {
+    "function closed keyword manager event work": [
+      118
+    ]
+  },
+  "test/client/services/lsdynaFormatting.test.js": {
+    "function bounded LS-DYNA formatting planner": [
+      372
+    ],
+    "function data-only batch formatting": [
+      146
+    ]
+  },
+  "test/client/services/officialFieldChoicePicker.test.js": {
+    "function official field choice picker": [
+      349
+    ]
+  },
+  "test/client/services/projectDiagnosticStore.test.js": {
+    "function createProjectDiagnosticStore": [
+      110
+    ]
+  },
+  "test/client/services/projectRefreshQueue.test.js": {
+    "function createBatchedManifestInvalidator": [
+      269
+    ],
+    "function createProjectSnapshotRefreshQueue": [
+      156
+    ]
+  },
+  "test/client/services/treeSearchQuickPick.test.js": {
+    "function treeSearchQuickPick": [
+      460
+    ],
+    "function showIncludeSearchPick": [
+      201
+    ],
+    "function showKeywordSearchPick": [
+      126
+    ]
+  },
+  "test/client/statusBarDashboard.test.js": {
+    "function DynaSense status bar dashboard": [
+      396
+    ],
+    "function LsdynaStatusBarDashboard": [
+      123
+    ]
+  },
+  "test/client/theme/themeContracts.test.js": {
+    "function theme contracts": [
+      117
+    ]
+  },
+  "test/core/cache/diskSnapshotStore.test.js": {
+    "function createDiskSnapshotStore": [
+      386
+    ]
+  },
+  "test/core/cache/entityIndexStore.test.js": {
+    "function SQLite entity index generations": [
+      381
+    ]
+  },
+  "test/core/cache/fileScanCacheStore.test.js": {
+    "function createFileScanCacheStore": [
+      428
+    ]
+  },
+  "test/core/cache/snapshotSerializer.test.js": {
+    "function snapshotSerializer": [
+      160
+    ]
+  },
+  "test/core/compactHover.test.js": {
+    "function compact native hover": [
+      137
+    ]
+  },
+  "test/core/completion/includePathCompletion.test.js": {
+    "function includePathCompletion": [
+      405
+    ],
+    "function listBrowseLevel / listSearchByName (temp fs)": [
+      127
+    ],
+    "function isIncludeFilenameLineContext": [
+      211
+    ]
+  },
+  "test/core/edit/cardCellModel.test.js": {
+    "function cardCellModel": [
+      516
+    ],
+    "function in-cell edit": [
+      196
+    ]
+  },
+  "test/core/edit/cardLayoutDangerousInput.test.js": {
+    "function editor safety: card-layout dangerous-input fail-closed (469 layouts)": [
+      106
+    ]
+  },
+  "test/core/edit/cardLayoutSafety.test.js": {
+    "function editor safety: complete card-layout inventory": [
+      101
+    ]
+  },
+  "test/core/edit/keywordSharedByteEditing.test.js": {
+    "function EXE-backed shared byte editing": [
+      188
+    ]
+  },
+  "test/core/edit/lineComment.test.js": {
+    "function LS-DYNA line comment toggle planner": [
+      388
+    ]
+  },
+  "test/core/fs/pathCaseFidelity.test.js": {
+    "function pathCaseFidelity": [
+      200
+    ]
+  },
+  "test/core/hoverLocalization.test.js": {
+    "function hover language presentation": [
+      126
+    ]
+  },
+  "test/core/incremental/blockIndex.test.js": {
+    "function BlockIndex": [
+      395
+    ]
+  },
+  "test/core/incremental/graphUpdater.test.js": {
+    "function createGraphUpdater": [
+      504
+    ]
+  },
+  "test/core/keywordCardMaintenance.test.js": {
+    "function keyword card maintenance": [
+      303
+    ]
+  },
+  "test/core/keywordDefaults.test.js": {
+    "function keyword aliases and default valid keywords": [
+      393
+    ]
+  },
+  "test/core/keywordDisplayIdentity.test.js": {
+    "function keyword display identity": [
+      252
+    ]
+  },
+  "test/core/keywordIndexPerformance.test.js": {
+    "function keyword index large-deck performance": [
+      113
+    ]
+  },
+  "test/core/keywordRecognition.test.js": {
+    "function shared keyword recognition": [
+      172
+    ]
+  },
+  "test/core/keywordSchema.test.js": {
+    "function keywordSchema resolver": [
+      826
+    ]
+  },
+  "test/core/keywordSchemaLocalization.test.js": {
+    "function keyword schema field-help localization": [
+      320
+    ]
+  },
+  "test/core/manualIndexer.test.js": {
+    "function manualIndexer": [
+      739
+    ],
+    "function parsePdf & parsePdfContent": [
+      176
+    ],
+    "function initialize & getManualLocations": [
+      470
+    ]
+  },
+  "test/core/options/keywordOptionGrammarCatalog.test.js": {
+    "function official keyword option grammar catalog": [
+      114
+    ]
+  },
+  "test/core/options/optionSwitchPlanner.test.js": {
+    "function official option switch planner": [
+      214
+    ]
+  },
+  "test/core/parser/fieldContext.test.js": {
+    "function data-only bounded field resolution": [
+      105
+    ]
+  },
+  "test/core/parser/includeScanner.test.js": {
+    "function includeScanner": [
+      348
+    ]
+  },
+  "test/core/parser/parameterScanner.test.js": {
+    "function parameterScanner": [
+      283
+    ]
+  },
+  "test/core/project/effectiveSearchPathLookup.test.js": {
+    "function effectiveSearchPathLookup": [
+      121
+    ]
+  },
+  "test/core/project/projectIndexer.test.js": {
+    "function projectIndexer": [
+      653
+    ]
+  },
+  "test/core/references/classificationAliases.js": {
+    "function registerAliases": [
+      298
+    ],
+    "function classifies every source projection with a deterministic blocker reason": [
+      130
+    ]
+  },
+  "test/core/references/classificationCorrections.js": {
+    "function registerCorrections": [
+      362
+    ],
+    "function suppresses scalar prose contamination without changing PART_MOVE layout": [
+      102
+    ]
+  },
+  "test/core/references/classificationDefinitions.js": {
+    "function registerDefinitions": [
+      276
+    ],
+    "function partitions every cross-type projection without treating type drift as an option": [
+      117
+    ]
+  },
+  "test/core/references/classificationLayouts.js": {
+    "function registerLayouts": [
+      394
+    ],
+    "function selects exact direct source fields and closes every enumerated target binding": [
+      116
+    ]
+  },
+  "test/core/references/classificationNamespaces.js": {
+    "function registerNamespaces": [
+      436
+    ]
+  },
+  "test/core/references/classificationOptions.js": {
+    "function registerOptions": [
+      460
+    ],
+    "function separates option-card shifts from independent field-name drift without stale identity merges": [
+      134
+    ],
+    "function separates option-caused card and slot shifts from independent table drift": [
+      198
+    ]
+  },
+  "test/core/references/classificationRemaps.js": {
+    "function registerRemaps": [
+      358
+    ],
+    "function audits the source-locked physical layout remap inventory": [
+      113
+    ],
+    "function applies only the source-locked complete-table corrections and concrete family scope": [
+      242
+    ]
+  },
+  "test/core/references/curvePlotRenderer.test.js": {
+    "function curvePlotRenderer": [
+      193
+    ]
+  },
+  "test/core/references/curveTableDefinitionScanner.test.js": {
+    "function scanCurveTableDefinitionsFromFileIndex": [
+      566
+    ]
+  },
+  "test/core/references/definitionRegistry.test.js": {
+    "function Definition Registry runtime": [
+      184
+    ]
+  },
+  "test/core/references/fieldReferenceHover.test.js": {
+    "function fieldReferenceHover": [
+      929
+    ]
+  },
+  "test/core/references/fieldReferenceIndex.test.js": {
+    "function field reference index": [
+      111
+    ]
+  },
+  "test/core/references/indexedEntityQuery.test.js": {
+    "function indexedEntityQuery": [
+      349
+    ]
+  },
+  "test/core/references/lsppReferenceScanner.test.js": {
+    "function keyword catalog reference scanner": [
+      495
+    ]
+  },
+  "test/core/references/nativeConditionalFileReferences.test.js": {
+    "function native conditional file references": [
+      900
+    ]
+  },
+  "test/core/references/nativeContactOriginalReferences.test.js": {
+    "function original CONTACT reference owners": [
+      171
+    ]
+  },
+  "test/core/references/nativeCrossCardController.test.js": {
+    "function native cross-card reference discriminators": [
+      198
+    ]
+  },
+  "test/core/references/nativeIncludeOffsets.test.js": {
+    "function native INCLUDE_TRANSFORM namespace offsets": [
+      127
+    ]
+  },
+  "test/core/references/nativeMultiTargetClosure.test.js": {
+    "function native ordered target namespaces": [
+      103
+    ]
+  },
+  "test/core/references/onDemandDefinitionScanner.test.js": {
+    "<file>": [
+      1018
+    ],
+    "function onDemandDefinitionScanner": [
+      979
+    ],
+    "function occurrence coverage from disk": [
+      462
+    ]
+  },
+  "test/core/references/onDemandReferenceScanner.test.js": {
+    "function on-demand reference scanner": [
+      438
+    ]
+  },
+  "test/core/references/parameterDefinitionScanner.test.js": {
+    "function parameterDefinitionScanner": [
+      178
+    ]
+  },
+  "test/core/references/parameterExpression.test.js": {
+    "function bounded parameter expressions": [
+      122
+    ]
+  },
+  "test/core/references/parameterNavigation.test.js": {
+    "function parameter references by name and definitions by effective binding": [
+      171
+    ]
+  },
+  "test/core/references/projectReferenceIndex.test.js": {
+    "<file>": [
+      1105
+    ],
+    "function projectReferenceIndex": [
+      1085
+    ]
+  },
+  "test/core/references/referenceNavigation.test.js": {
+    "function referenceNavigation": [
+      116
+    ]
+  },
+  "test/core/references/referencePresentation.test.js": {
+    "function referencePresentation": [
+      103
+    ]
+  },
+  "test/core/references/referenceSemanticsFixtures.test.js": {
+    "function official reference-semantics fixtures": [
+      164
+    ]
+  },
+  "test/core/references/registryReferenceNetwork.test.js": {
+    "function registryReferenceNetwork": [
+      798
+    ]
+  },
+  "test/core/references/registryReferenceScanner.test.js": {
+    "<file>": [
+      1078
+    ],
+    "function registryReferenceScanner": [
+      822
+    ]
+  },
+  "test/core/references/sqliteDefinitionShard.test.js": {
+    "function SQLite streaming definition shards": [
+      104
+    ]
+  },
+  "test/core/references/sqliteReferenceIndex.test.js": {
+    "function SQLite reference candidates": [
+      206
+    ]
+  },
+  "test/core/scanner/fileIndexBuilder.test.js": {
+    "function buildFileIndex": [
+      183
+    ]
+  },
+  "test/core/scanner/keywordSkeletonScanner.test.js": {
+    "function scanKeywordSkeletonFromFile": [
+      144
+    ]
+  },
+  "test/core/scanner/largeFileWindowReader.test.js": {
+    "function largeFileWindowReader": [
+      157
+    ]
+  },
+  "test/core/search/lsdynaTextMatch.test.js": {
+    "function lsdynaTextMatch": [
+      137
+    ]
+  },
+  "test/core/semantics/cardEditPlanner.test.js": {
+    "function verified conditional-card planner": [
+      307
+    ]
+  },
+  "test/core/semantics/lsppInputFormCatalogV4.test.js": {
+    "function keyword catalog Input Form catalog v4": [
+      375
+    ]
+  },
+  "test/core/semantics/manualSemanticAdvisor.test.js": {
+    "function manual semantic advisor": [
+      250
+    ]
+  },
+  "test/core/semantics/manualSemanticCatalog.test.js": {
+    "function manual semantic catalog": [
+      136
+    ]
+  },
+  "test/core/semantics/nativeCaseCosimFatigueClosure.test.js": {
+    "function Category CASE, COSIM and FATIGUE Native Reader Closure": [
+      211
+    ]
+  },
+  "test/core/semantics/nativeDeformableChangeClosure.test.js": {
+    "function Category DEFORMABLE and CHANGE Native Reader Closure": [
+      150
+    ]
+  },
+  "test/core/semantics/nativeEfvClosure.test.js": {
+    "function Category EFV Native Reader 100% Full Closure": [
+      117
+    ]
+  },
+  "test/core/semantics/nativeElementReaders.test.js": {
+    "function native ELEMENT instance readers": [
+      127
+    ]
+  },
+  "test/core/semantics/nativeEosSpecialReader.test.js": {
+    "function native EOS special readers": [
+      102
+    ]
+  },
+  "test/core/semantics/nativeKeywordTemplates.test.js": {
+    "function shared native keyword templates": [
+      122
+    ]
+  },
+  "test/core/semantics/nativePartCompositeReaders.test.js": {
+    "function native PART_COMPOSITE instance readers": [
+      127
+    ]
+  },
+  "test/core/semantics/nativePartStandaloneReaders.test.js": {
+    "function native PART and NODE standalone readers": [
+      122
+    ]
+  },
+  "test/core/semantics/officialFieldChoicePlanner.test.js": {
+    "function official field choice planner": [
+      340
+    ]
+  },
+  "test/core/semantics/relaxedModelEvidenceV1.test.js": {
+    "function isolated relaxed-model evidence v1 catalog": [
+      117
+    ]
+  },
+  "test/core/semantics/semanticDocumentContext.test.js": {
+    "function bounded semantic document context": [
+      172
+    ]
+  },
+  "test/core/semantics/semanticEvidencePresentation.test.js": {
+    "function semantic evidence presentation": [
+      151
+    ]
+  },
+  "test/core/semantics/semanticEvidenceResolver.test.js": {
+    "function semantic evidence resolver": [
+      259
+    ]
+  },
+  "test/core/semantics/semanticRuntimeV2.test.js": {
+    "function semantic runtime catalog v2": [
+      147
+    ]
+  },
+  "test/core/structure/predicateAndGrammarExpander.test.js": {
+    "function three-state predicates and generic grammar expansion": [
+      162
+    ]
+  },
+  "test/core/structure/recordObservationAndMatcher.test.js": {
+    "function keyword structure record observation and geometry matching": [
+      123
+    ]
+  },
+  "test/core/structure/structureAnalyzer.test.js": {
+    "function generic keyword structure analyzer": [
+      384
+    ]
+  },
+  "test/core/structure/structureCatalog.test.js": {
+    "function KeywordStructureCatalog": [
+      170
+    ]
+  },
+  "test/host/editor-safety/extension-host/fieldActions.js": {
+    "function assertOfficialFieldChoiceMouseFlowIsDiscoverableAndUndoable": [
+      103
+    ],
+    "function assertFieldCommentsAreDiscoverableAndUndoable": [
+      107
+    ],
+    "function assertKeywordStructureRepairMouseFlowIsRevalidatedAndUndoable": [
+      117
+    ]
+  },
+  "test/host/editor-safety/extension-host/formatting.js": {
+    "function assertOnBlurFormattingUsesCurrentExternalVersion": [
+      104
+    ]
+  },
+  "test/host/editor-safety/extension-host/ime.js": {
+    "function assertRendererImeCompositionIsLocalAndUndoable": [
+      113
+    ]
+  },
+  "test/host/editor-safety/extension-host/index.js": {
+    "function runScenarios": [
+      416
+    ]
+  },
+  "test/host/editor-safety/extension-host/keywordOptions.js": {
+    "function assertVerifiedKeywordAliasIsTransactional": [
+      204
+    ]
+  },
+  "test/host/editor-safety/extension-host/mouse.js": {
+    "function assertRendererContextMenuPasteAndCutAreScopedAndUndoable": [
+      157
+    ]
+  },
+  "test/host/editor-safety/extension-host/multiCursor.js": {
+    "function assertRendererMultiCursorKeysStayNativeAndUndoable": [
+      252
+    ]
+  },
+  "test/host/editor-safety/extension-host/parameters.js": {
+    "function assertParameterRenameRendererCancelAndAcceptAreScoped": [
+      123
+    ]
+  },
+  "test/host/editor-safety/extension-host/paste.js": {
+    "function assertOfficialFormatCorpusFailsClosedInRealHost": [
+      104
+    ],
+    "function runPasteIntoSelectedCellAssertions": [
+      306
+    ]
+  },
+  "test/host/editor-safety/extension-host/responsiveness.js": {
+    "function assertInteractiveLatencyBaseline": [
+      165
+    ],
+    "function assertFunctionalHoverMatrix": [
+      112
+    ]
+  },
+  "test/host/editor-safety/extension-host/semantics.js": {
+    "function assertSemanticEvidenceGatesInTheActualHost": [
+      131
+    ],
+    "function assertCustomKeywordOwnershipInTheActualHost": [
+      186
+    ]
+  },
+  "test/host/editor-safety/extension-host/viewers.js": {
+    "function assertCellNavigationBelongsToTheOpenDocument": [
+      127
+    ]
+  },
+  "test/host/editor-safety/large-file-extension-host/index.js": {
+    "function run": [
+      159
+    ]
+  },
+  "test/host/editor-safety/large-file-viewer-host.cjs": {
+    "function <callback>": [
+      138
+    ]
+  },
+  "test/host/keyword-manager/extension-host.cjs": {
+    "function run": [
+      373
+    ],
+    "function <callback>": [
+      115
+    ]
+  },
+  "test/host/keyword-manager/instance-selector-gui.cjs": {
+    "function checkSelectorGui": [
+      227
+    ]
+  },
+  "test/host/keyword-manager/instance-selector-host.cjs": {
+    "function checkInstanceSelector": [
+      202
+    ]
+  },
+  "test/host/keyword-manager/repeated-host.cjs": {
+    "function <callback>": [
+      106
+    ]
+  },
+  "test/host/keyword-manager/thermal-host.cjs": {
+    "function <callback>": [
+      105
+    ]
+  },
+  "test/host/release/field-navigation.cjs": {
+    "function <callback>": [
+      176
+    ]
+  },
+  "test/host/release/header-actions.cjs": {
+    "function <callback>": [
+      141
+    ]
+  },
+  "test/host/release/host.cjs": {
+    "function <callback>": [
+      324
+    ]
+  },
+  "test/host/release/lifecycle.cjs": {
+    "function <callback>": [
+      122
+    ]
+  },
+  "test/host/release/parameter-symbols.cjs": {
+    "function <callback>": [
+      141
+    ]
+  },
+  "test/host/release/parameters.cjs": {
+    "function <callback>": [
+      148
+    ]
+  },
+  "test/host/release/project-sidebars.cjs": {
+    "function <callback>": [
+      136
+    ]
+  },
+  "test/host/release/scan-acceleration.cjs": {
+    "function <callback>": [
+      169
+    ]
+  },
+  "test/host/vim-compat.cjs": {
+    "function <callback>": [
+      147
+    ]
+  },
+  "test/integration/extension.activation.js": {
+    "function activate": [
+      217
+    ],
+    "function createProjectIndexLoader": [
+      164
+    ]
+  },
+  "test/integration/extension.cacheControls.js": {
+    "function project index cache controls": [
+      211
+    ]
+  },
+  "test/integration/extension.cardActions.js": {
+    "function verified conditional-card hover and command": [
+      292
+    ],
+    "function official field value completions": [
+      274
+    ]
+  },
+  "test/integration/extension.diagnostics.js": {
+    "function updateDocumentDiagnostics": [
+      280
+    ]
+  },
+  "test/integration/extension.documentGuards.js": {
+    "function large document guards": [
+      445
+    ]
+  },
+  "test/integration/extension.entityQueries.js": {
+    "function indexed entity ID query command": [
+      760
+    ]
+  },
+  "test/integration/extension.fieldHover.js": {
+    "<file>": [
+      2619
+    ],
+    "function LsdynaFieldHoverProvider expanded details": [
+      2563
+    ],
+    "function does not borrow definitions from an arbitrary main deck for a shared child file": [
+      105
+    ],
+    "function blocks comment rewrites and applies one generic verified-full blank-suffix edit": [
+      110
+    ]
+  },
+  "test/integration/extension.fieldReferences.js": {
+    "<file>": [
+      1953
+    ],
+    "function LsdynaDefinitionProvider field references": [
+      1931
+    ],
+    "function builds a complete native reverse-reference result from a Registry source": [
+      101
+    ],
+    "function provides approved F12 and Shift+F12 for a proved family definition": [
+      105
+    ],
+    "function overlays dirty reference data but fails closed for incomplete or dirty-Include snapshots": [
+      118
+    ]
+  },
+  "test/integration/extension.fileFeatures.js": {
+    "function LsdynaIncludeCompletionProvider": [
+      250
+    ],
+    "function browses one level on / and inserts full relative paths": [
+      145
+    ]
+  },
+  "test/integration/extension.includePaths.js": {
+    "function getSearchPath": [
+      169
+    ]
+  },
+  "test/integration/extension.keywordOptions.js": {
+    "function LS-DYNA keyword option interactions": [
+      646
+    ]
+  },
+  "test/integration/extension.manualChapters.js": {
+    "function structured manual chapter actions": [
+      207
+    ],
+    "function pickManualLocation": [
+      113
+    ]
+  },
+  "test/integration/extension.manualCommand.js": {
+    "function extension.openManual command": [
+      641
+    ]
+  },
+  "test/integration/extension.parameters.js": {
+    "function parameter navigation and rename providers": [
+      368
+    ]
+  },
+  "test/integration/extension.referenceSearch.js": {
+    "function manual workspace reference text search": [
+      290
+    ]
+  },
+  "test/integration/extension.tablePreview.js": {
+    "function 3D table preview viewpoints": [
+      139
+    ]
+  },
+  "test/integration/extension.trees.js": {
+    "function LsdynaIncludeTreeProvider": [
+      292
+    ]
+  },
+  "test/manual/manualIndexRepository.test.js": {
+    "function createFixturePack": [
+      119
+    ],
+    "function ManualIndexRepository": [
+      355
+    ]
+  },
+  "test/manual/manualReaderPanel.test.js": {
+    "function ManualReaderPanel React host": [
+      605
+    ]
+  },
+  "test/manual/manualSidebarProvider.test.js": {
+    "function ManualSidebarProvider": [
+      362
+    ]
+  },
+  "test/manual/manualsDirResolve.test.js": {
+    "function manualsDirResolve (portable Code.exe-first)": [
+      105
+    ]
+  },
+  "test/public-behavior/conditionalLayoutSafety.test.js": {
+    "function conditional layout reading, editing and uncertainty boundaries": [
+      449
+    ]
+  },
+  "test/scripts/build/generateFieldHelpRuntime.test.js": {
+    "function generate-field-help-runtime": [
+      174
+    ]
+  },
+  "test/scripts/build/generateFieldHelpZhDelta.test.js": {
+    "function field-help Chinese delta generator": [
+      105
+    ]
+  },
+  "test/scripts/build/generateFieldReferenceIndex.test.js": {
+    "function generate field reference index": [
+      212
+    ]
+  },
+  "test/scripts/host/hostBenchmark.test.js": {
+    "function host benchmark evidence contracts": [
+      126
+    ]
+  },
+  "test/scripts/host/installedAcceptance.test.js": {
+    "function installed acceptance executable and measured version": [
+      237
+    ]
+  },
+  "test/scripts/host/vsixHost.test.js": {
+    "function installed host diagnostic failure propagation": [
+      136
+    ]
+  },
+  "test/scripts/maintenance/projectContracts.test.js": {
+    "function project contracts": [
+      135
+    ]
+  },
+  "test/scripts/release/compactInputForm.test.js": {
+    "function <callback>": [
+      102
+    ]
+  },
+  "test/scripts/release/publicWorkflow.test.js": {
+    "function platform release workflow dependency closure": [
+      248
+    ]
+  },
+  "test/scripts/release/releaseAcceptanceGate.test.js": {
+    "function immutable release acceptance gate": [
+      110
+    ]
+  },
+  "test/scripts/release/validatePackageContents.test.js": {
+    "function VSIX content contract": [
+      346
+    ]
+  },
+  "test/server/lspBridge.test.js": {
+    "function LSP server-client bridge": [
+      286
+    ]
+  },
+  "test/server/snapshotTransfer.test.js": {
+    "function request-scoped project reference transfer": [
+      129
+    ]
+  },
+  "test/support/editor-safety/createOfficialCorpus.js": {
+    "function createOfficialEdgeCaseCorpus": [
+      115
+    ]
+  },
+  "test/support/keyword-manager/host-safety.cjs": {
+    "function checkSafety": [
+      175
+    ]
+  },
+  "test/worker/entityQueryWorker.test.js": {
+    "function Background entity query pages": [
+      243
+    ]
+  },
+  "test/worker/liveFileSource.test.js": {
+    "function versioned live document source": [
+      104
+    ]
+  },
+  "test/worker/progressiveEntityQueries.test.js": {
+    "function progressive entity queries": [
+      411
+    ]
+  },
+  "test/worker/projectScanAcceleration.test.js": {
+    "function resource-aware project scan scheduling": [
+      125
+    ]
+  },
+  "test/worker/projectSessions.test.js": {
+    "function bounded project sessions": [
+      516
+    ]
+  },
+  "test/worker/workerPool.test.js": {
+    "function createWorkerPool": [
+      405
+    ]
+  },
+  "test/worker/workerTermination.test.js": {
+    "function confirmed worker termination": [
+      232
+    ]
+  },
+  "scripts/benchmark/benchmark-keyword-manager-webview.cjs": {
+    "function main": [
+      216
+    ]
+  },
+  "scripts/build/compile-field-display-types.cjs": {
+    "function compile": [
+      125
+    ]
+  },
+  "scripts/build/generate-definition-registry.cjs": {
+    "function readVerifiedHandoff": [
+      123
+    ]
+  },
+  "scripts/build/generate-field-reference-index.cjs": {
+    "function buildIndex": [
+      528
+    ]
+  },
+  "scripts/build/generate-keyword-category-crosswalk.cjs": {
+    "function buildArtifacts": [
+      148
+    ]
+  },
+  "scripts/build/generate-manual-semantic-runtime.cjs": {
+    "<file>": [
+      1004
+    ],
+    "function validateAuthorityLock": [
+      111
+    ],
+    "function validateCardEditLayout": [
+      114
+    ],
+    "function compileRuntime": [
+      148
+    ]
+  },
+  "scripts/build/generate-semantic-runtime-v2.cjs": {
+    "function buildOptionGrammars": [
+      179
+    ],
+    "function buildInto": [
+      114
+    ]
+  },
+  "scripts/build/keywords/data.cjs": {
+    "function rebuild": [
+      294
+    ]
+  },
+  "scripts/host/run-editor-safety-close-dialog.cjs": {
+    "function main": [
+      185
+    ]
+  },
+  "scripts/host/run-editor-safety-extension-host.cjs": {
+    "function createFixtureWorkspace": [
+      483
+    ]
+  },
+  "scripts/host/run-editor-safety-vehicle-host.cjs": {
+    "function main": [
+      118
+    ]
+  },
+  "scripts/host/run-keyword-manager-gui.cjs": {
+    "function main": [
+      611
+    ]
+  },
+  "scripts/host/run-large-file-viewer-host.cjs": {
+    "function main": [
+      513
+    ]
+  },
+  "scripts/host/run-manual-reader-host.cjs": {
+    "function main": [
+      115
+    ]
+  },
+  "scripts/host/test-release-manual-renderer.cjs": {
+    "function main": [
+      114
+    ]
+  },
+  "scripts/host/vsix-host.cjs": {
+    "function runTests": [
+      132
+    ]
+  },
+  "scripts/maintenance/validate-project-contracts.cjs": {
+    "<file>": [
+      1065
+    ]
+  },
+  "scripts/release/package-hover-release.cjs": {
+    "function main": [
+      116
+    ]
+  },
+  "scripts/release/validate-package-contents.cjs": {
+    "function validateStaticRuntimeDependencies": [
+      141
+    ]
+  }
+}

@@ -34,7 +34,7 @@ function section(partial) {
     };
 }
 
-describe('ManualSidebarProvider', () => {
+describe('ManualSidebarProvider pack states', () => {
     it('distinguishes pack load failures from absent packs and relocalizes both states', () => {
         const originalGetConfiguration = vscode.workspace.getConfiguration;
         let language = 'en';
@@ -66,6 +66,9 @@ describe('ManualSidebarProvider', () => {
         }
     });
 
+});
+
+describe('ManualSidebarProvider', () => {
     const sections = [
         section({
             manualId: 'vol-i',
@@ -126,7 +129,7 @@ describe('ManualSidebarProvider', () => {
             : [],
     };
 
-    it('renders a collapsed volume/chapter tree, expands the reading path, and keeps English-only titles', () => {
+    it('renders a collapsed volume/chapter tree, flat single-section leaves, and expands the reading path', () => {
         const opened = [];
         const provider = new ManualSidebarProvider(location => opened.push(location));
         const view = createView();
@@ -134,33 +137,19 @@ describe('ManualSidebarProvider', () => {
         view.webview.postMessage = message => { posts.push(message); return Promise.resolve(true); };
         provider.resolveWebviewView(view);
 
-        // No location: volumes present but not forced open.
+        // No location: volumes present but not forced open; single-section chapter (*CONTROL) is a flat leaf.
         provider.refresh(repository);
         const closedHtml = view.webview.html;
-        assert.ok(closedHtml.includes('class="volume"'));
-        assert.ok(closedHtml.includes('data-chapter-key="12_contact"'));
-        assert.ok(closedHtml.includes('data-chapter-key="13_control"'));
-        assert.ok(closedHtml.includes('*CONTACT'));
-        assert.ok(!closedHtml.includes(' class="volume" open') && !closedHtml.includes('class="volume" open'),
-            'volumes should start collapsed without a current location');
-        // Leaf content is in the DOM but under closed details.
-        assert.ok(closedHtml.includes('Mandatory Card 2'));
-        assert.ok(closedHtml.includes('id="sidebar-search"'));
-        assert.ok(closedHtml.includes('id="sidebar-search-mode"'));
-        assert.ok(closedHtml.includes('search-modes'));
-        assert.ok(closedHtml.includes('mode = searchMode'), 'sidebar search must send mode with query');
-        assert.ok(!closedHtml.includes('中文标题'), 'sidebar must not show Chinese titles');
-        assert.ok(closedHtml.includes('setActiveLocation'), 'incremental active-location path for click updates');
-        assert.ok(closedHtml.includes('revealIfNeeded'));
-        // Webview script is embedded in a TS template literal — must still parse as JS.
+        assert.ok(closedHtml.includes('class="volume"') && closedHtml.includes('data-chapter-key="12_contact"'));
+        assert.ok(!closedHtml.includes('data-chapter-key="13_control"') && closedHtml.includes('data-section-id="control-home"'));
+        assert.ok(closedHtml.includes('*CONTACT') && !closedHtml.includes('class="volume" open'));
+        assert.ok(closedHtml.includes('data-lazy="1"') && closedHtml.includes('Mandatory Card 2'));
+        assert.ok(closedHtml.includes('id="sidebar-search"') && closedHtml.includes('id="sidebar-search-mode"'));
+        assert.ok(closedHtml.includes('mode = searchMode') && closedHtml.includes('setActiveLocation') && closedHtml.includes('revealIfNeeded'));
         const scriptMatch = closedHtml.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/);
-        assert.ok(scriptMatch, 'sidebar page must include a script block');
-        assert.doesNotThrow(() => {
-            // eslint-disable-next-line no-new-func
-            new Function(scriptMatch[1]);
-        }, 'embedded webview script must be valid JavaScript (template-literal escaping)');
-        assert.ok(closedHtml.includes('dataset.manualId'), 'active location uses dataset matching, not CSS attr selectors');
-        assert.ok(!scriptMatch[1].includes('cssAttrEscape'), 'must not embed cssAttrEscape (template-string backslash trap)');
+        assert.ok(scriptMatch);
+        assert.doesNotThrow(() => new Function(scriptMatch[1]));
+        assert.ok(closedHtml.includes('dataset.manualId') && !scriptMatch[1].includes('cssAttrEscape'));
 
         // Same pack + live TOC: location changes postMessage only (preserve webview scroll).
         const htmlStable = view.webview.html;
@@ -168,20 +157,19 @@ describe('ManualSidebarProvider', () => {
         provider.refresh(repository, { manualId: 'vol-i', sectionId: 'node', anchorId: 'node' });
         assert.strictEqual(view.webview.html, htmlStable, 'same-pack location updates must not rebuild webview HTML');
         assert.ok(posts.length > postsBefore);
-        const activeMsg = posts[posts.length - 1];
+        const activeMsg = posts.find(p => p.type === 'setActiveLocation');
         assert.equal(activeMsg.type, 'setActiveLocation');
         assert.equal(activeMsg.manualId, 'vol-i');
         assert.equal(activeMsg.sectionId, 'node');
         assert.equal(activeMsg.chapterKey, '06_boundary');
         assert.equal(activeMsg.revision, provider.pageRevision);
 
-        // Cold paint with location expands reading path in SSR HTML.
+        // Cold paint with location expands reading path in SSR HTML and marks overview section.
         provider.refresh(undefined);
         provider.refresh(repository, { manualId: 'vol-i', sectionId: 'card-2', anchorId: 'mandatory-card-2' });
         const openHtml = view.webview.html;
         assert.ok(/data-manual-id="vol-i"[^>]*\sopen/.test(openHtml) || openHtml.includes('data-manual-id="vol-i" open'));
         assert.ok(/data-chapter-key="12_contact"[^>]*\sopen/.test(openHtml));
-        assert.ok(!/data-chapter-key="13_control"[^>]*\sopen/.test(openHtml), 'unrelated chapters stay collapsed');
         assert.ok(openHtml.includes('data-section-id="card-2"') && openHtml.includes(' active'));
         assert.ok(openHtml.includes('Node &lt;Definition&gt;'));
 
@@ -247,23 +235,26 @@ describe('ManualSidebarProvider', () => {
             provider.refresh(repository);
 
             assert.ok(view.webview.html.includes('<html lang="en">'));
-            assert.ok(view.webview.html.includes('Current search: keywords and titles. Switch to full text.'));
-            assert.ok(view.webview.html.includes('Current search: full text.'));
-            assert.ok(view.webview.html.includes('Search keywords and section titles.'));
-            assert.ok(view.webview.html.includes('aria-label="Current search: keywords and titles. Switch to full text."'));
+            assert.ok(view.webview.html.includes('Searching keywords and titles only. Click to include indexed excerpts.'));
+            assert.ok(view.webview.html.includes('Including indexed excerpts'));
+            assert.ok(view.webview.html.includes('>Excerpts</button>'));
+            assert.ok(view.webview.html.includes('Search keywords…'));
+            assert.ok(view.webview.html.includes('aria-label="Searching keywords and titles only. Click to include indexed excerpts."'));
             assert.equal(view.description, undefined);
             assert.ok(view.webview.html.includes('title="↑↓ Navigate · Enter Open manual · Esc Clear search"'));
             assert.ok(!view.webview.html.includes('search-footer'), 'shortcuts should not consume a separate webview row');
             assert.ok(!view.webview.html.includes('>KW</button>'));
             assert.ok(!view.webview.html.includes('<select'));
-            assert.match(view.webview.html, /\.search-modes\s*\{[^}]*flex-wrap:\s*wrap/s);
 
             language = 'zh-cn';
             i18n.updateLanguage();
             provider.refreshUiLanguage();
             assert.ok(view.webview.html.includes('<html lang="zh-CN">'));
-            assert.ok(view.webview.html.includes('当前搜索：关键字与标题；切换为全文搜索'));
+            assert.ok(view.webview.html.includes('当前仅搜索关键字与章节标题；点击后同时搜索已索引摘要'));
+            assert.ok(view.webview.html.includes('>含摘要</button>'));
             assert.ok(view.webview.html.includes('已索引摘要'));
+            assert.ok(view.webview.html.includes('中文标题 / Mandatory Card 2'));
+            assert.ok(!view.webview.html.includes('*CONTACT / *CONTACT'), 'pure keyword must not duplicate');
             assert.equal(view.description, undefined);
             assert.ok(view.webview.html.includes('title="↑↓ 导航 · Enter 打开手册 · Esc 清空搜索"'));
             for (const unavailable of [undefined, { listDocuments: () => [] }, { listDocuments() { throw Error('broken index'); } }]) {
@@ -297,7 +288,7 @@ describe('ManualSidebarProvider', () => {
         assert.equal(posts.at(-1).truncated, true);
         assert.equal(posts.at(-1).results[0].volumeTitle, 'Volume I');
         receive(view, { type: 'search', query: 'node', requestId: 5, mode: 'fulltext' });
-        assert.equal(posts.at(-1).results[0].chapterTitle, 'Node <Definition>');
+        assert.equal(posts.at(-1).results[0].chapterTitle, '06 Boundary');
         provider.refresh({ ...repository, search() { throw Error('unreadable index'); } });
         view.webview.receive({ revision: oldRevision, type: 'openLocation', manualId: 'vol-i', sectionId: 'node' });
         assert.equal(opened.length, 0);
@@ -329,8 +320,8 @@ describe('ManualSidebarProvider', () => {
         } finally { vscode.env.clipboard.writeText = originalWrite; }
     });
 
-    it('runs grouped/text search, safe highlights, keyboard navigation and stale-reply handling in the actual page script', async function () {
-        this.timeout(10_000); // Includes the first cold load of JSDOM, not just search handling.
+    it('runs grouped/excerpt search, safe highlights, combobox nav, and stale-reply handling', async function () {
+        this.timeout(10_000);
         const { JSDOM } = require('jsdom');
         const opened = [], outgoing = [];
         const provider = new ManualSidebarProvider(location => opened.push(location)), view = createView();
@@ -339,9 +330,7 @@ describe('ManualSidebarProvider', () => {
         const dom = new JSDOM(view.webview.html, { runScripts: 'dangerously', pretendToBeVisual: true,
             beforeParse(window) {
                 window.acquireVsCodeApi = () => ({ postMessage: message => outgoing.push(message) });
-                window.HTMLElement.prototype.getClientRects = function () {
-                    return this.closest('details:not([open])') ? [] : [{}];
-                };
+                window.HTMLElement.prototype.getClientRects = () => [{}]; // Chromium can retain layout boxes inside closed details.
             } });
         try {
             const { document, Event, MessageEvent, KeyboardEvent } = dom.window;
@@ -349,50 +338,137 @@ describe('ManualSidebarProvider', () => {
             const search = (query, mode = 'keyword') => {
                 input.value = query;
                 const button = document.getElementById('sidebar-search-mode');
-                if (button.dataset.mode !== mode) button.click();
-                else { button.click(); button.click(); }
+                if (button.dataset.mode !== mode) button.click(); else { button.click(); button.click(); }
                 assert.equal(button.dataset.mode, mode);
-                assert.ok(button.getAttribute('aria-label'));
+                assert.equal(button.getAttribute('aria-pressed'), String(mode === 'fulltext'));
                 return outgoing.at(-1);
             };
             const reply = (request, extra = {}) => dom.window.dispatchEvent(new MessageEvent('message', { data: {
                 ...request, type: 'searchResults', results: [
-                    { manualId: 'vol-i', sectionId: 'node', title: 'Node <img src=x onerror=alert(1)>', volumeTitle: 'Volume I', preview: 'node definition' },
-                    { manualId: 'vol-ii', sectionId: 'mat-home', title: '*MAT', keyword: '*MAT', volumeTitle: 'Volume II', preview: 'Material example' },
+                    { manualId: 'vol-ii', sectionId: 'mat-home', title: '*MAT', keyword: '*MAT', volumeTitle: 'Vol II', exact: true, matchKind: 'exact' },
+                    { manualId: 'vol-i', sectionId: 'node', title: 'Node <img src=x onerror=alert(1)>', volumeTitle: 'Vol I', chapterTitle: 'Elements', matchKind: 'excerpt', preview: 'node definition' },
                 ], ...extra,
             } }));
+            const fixture = (id, titleEn, matchKind, matchedKeyword) => provider.serializeResult({
+                location: { manualId: 'vol-i', sectionId: id }, titleEn, matchKind, matchedKeyword, preview: 'initial stress section',
+            }, 'initial stress section', 'fulltext');
+            const key = '*INITIAL_STRESS_SECTION';
+            const results = [fixture('summary', 'Cases', 'excerpt'), fixture('r10', 'R10', 'exact', key),
+                fixture('definition', key, 'exact', key), fixture('other', '*INITIAL', 'exact', key),
+                fixture('unknown', 'Unknown'), fixture('binding', key, 'section', key)];
+            reply(search('initial stress section', 'fulltext'), { results });
+            assert.deepStrictEqual([...document.querySelectorAll('.search-result')].map(b => b.dataset.sectionId),
+                ['definition', 'unknown', 'binding', 'r10', 'other', 'summary']);
+            assert.equal(document.querySelectorAll('.result-exact').length, 1);
+            assert.equal(document.querySelector('.result-exact').closest('button').dataset.sectionId, 'definition');
+            assert.equal(document.querySelectorAll('small.result-keyword').length, 2);
+            assert.equal(document.querySelectorAll('.result-preview').length, 1);
+            assert.equal(document.querySelectorAll('.result-section-label').length, 3);
+            assert.equal(document.querySelector('.result-group__count').textContent, '6');
             const first = search('node'); reply(first);
+            assert.equal(document.querySelectorAll('.result-section-label').length, 0);
             assert.equal(document.querySelectorAll('.result-group').length, 2);
             assert.equal(document.querySelectorAll('.search-result strong mark').length, 1);
-            assert.equal(document.querySelectorAll('img').length, 0, 'source text must not become HTML');
+            assert.equal(document.querySelectorAll('img').length, 0);
+            input.focus();
             input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-            assert.ok(document.activeElement.classList.contains('search-result'));
+            assert.equal(document.activeElement, input);
+            assert.ok(input.getAttribute('aria-activedescendant'));
             input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
             assert.equal(outgoing.at(-1).type, 'openLocation');
+            const emptyReq = search('nomatch', 'keyword'); reply(emptyReq, { results: [] });
+            assert.equal(document.querySelector('.search-expand-excerpts').hidden, false);
+            document.querySelector('.search-expand-excerpts').click();
+            assert.equal(outgoing.at(-1).mode, 'fulltext');
             const newer = search('mat', 'fulltext'); reply(first);
-            assert.equal(document.querySelectorAll('.search-result').length, 0, 'ignore an older query');
+            assert.equal(document.querySelectorAll('.search-result').length, 0);
             reply({ ...newer, mode: 'keyword' });
-            assert.equal(document.querySelectorAll('.search-result').length, 0, 'ignore a different mode');
+            assert.equal(document.querySelectorAll('.search-result').length, 0);
             reply(newer);
-            assert.equal(document.querySelectorAll('.result-group').length, 0);
-            assert.equal(document.querySelectorAll('.result-source').length, 2);
+            assert.equal(document.querySelectorAll('.result-group').length, 2);
+            assert.equal(document.querySelectorAll('.result-source').length, 1);
+            assert.equal(document.querySelector('.result-source').textContent, 'Elements');
+            assert.equal(document.querySelector('.result-preview').textContent, 'node definition');
+            document.querySelector('.result-group').open = false;
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+            assert.equal(document.getElementById(input.getAttribute('aria-activedescendant')).dataset.sectionId, 'node');
+            document.querySelector('.result-group').open = true;
             document.querySelector('.result-copy').click();
             assert.equal(outgoing.at(-1).type, 'copyKeyword');
             input.value = 'next'; input.dispatchEvent(new Event('input', { bubbles: true }));
-            reply(newer);
-            assert.equal(document.querySelectorAll('.search-result').length, 0, 'invalidate before debounce ends');
+            assert.equal(document.querySelectorAll('.search-result').length, 2);
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            assert.equal(outgoing.at(-1).query, 'next');
             document.querySelector('#search-clear').click(); reply(newer);
             assert.equal(document.querySelector('#search-panel').hidden, true);
             assert.equal(document.querySelector('#toc').classList.contains('hidden'), false);
             const retry = search('node'); reply(retry, { failed: true });
             assert.equal(document.querySelector('.search-retry').hidden, false);
             document.querySelector('.search-retry').click();
-            assert.ok(outgoing.at(-1).requestId > retry.requestId);
             const pending = outgoing.at(-1);
             input.dispatchEvent(new Event('compositionstart', { bubbles: true }));
             reply(pending);
-            assert.equal(document.querySelectorAll('.search-result').length, 0, 'ignore replies while composing');
+            assert.equal(document.querySelectorAll('.search-result').length, 0);
             input.dispatchEvent(new Event('compositionend', { bubbles: true }));
+        } finally { dom.window.close(); }
+    });
+});
+
+describe('ManualSidebarProvider enhanced workflows', () => {
+    it('supports lazy chapter hydration, recents, current keyword, PDF jump, state persistence, and collapseAll', async function () {
+        this.timeout(10_000);
+        const { JSDOM } = require('jsdom');
+        const pdfOpened = [], outgoing = [];
+        let persistedState = null;
+        const provider = new ManualSidebarProvider(() => {}, undefined, undefined, {
+            openPdf: (manualId, page) => pdfOpened.push([manualId, page]),
+        });
+        const view = createView();
+        view.webview.postMessage = () => Promise.resolve(true);
+        const repo = {
+            getCapabilities: () => ({ features: { searchZh: true } }),
+            listDocuments: () => [{ manualId: 'vol-i', title: 'LS-DYNA Keyword Manual Vol I – Overview', order: 1 }],
+            listSections: () => [
+                section({ manualId: 'vol-i', sectionId: 'contact-home', titleEn: '*CONTACT', pathEn: 'documents/en/vol-i/chunks/12_contact/12_00_contact.md' }),
+                section({ manualId: 'vol-i', sectionId: 'card-2', titleEn: 'Mandatory Card 2', pathEn: 'documents/en/vol-i/chunks/12_contact/12_08_card2.md', level: 3 }),
+            ],
+            getSection: (_m, id) => repo.listSections().find(s => s.sectionId === id) || null,
+            resolveDocumentPdfPath: () => '/pack/vol-i.pdf',
+            search: () => [],
+        };
+        provider.resolveWebviewView(view);
+        provider.setCurrentKeywordContext({ keyword: '*CONTACT', locations: [{ manualId: 'vol-i', sectionId: 'contact-home', anchorId: null }] });
+        provider.refresh(repo, undefined, false, [{ manualId: 'vol-i', sectionId: 'contact-home', anchorId: null, title: '*CONTACT', pdfPage: 7 }]);
+        const dom = new JSDOM(view.webview.html, { runScripts: 'dangerously', pretendToBeVisual: true,
+            beforeParse(window) {
+                window.acquireVsCodeApi = () => ({
+                    postMessage: m => outgoing.push(m),
+                    getState: () => persistedState,
+                    setState: s => { persistedState = s; },
+                });
+                window.HTMLElement.prototype.getClientRects = function () { return this.closest('details:not([open])') ? [] : [{}]; };
+            } });
+        try {
+            const { document, Event, MessageEvent, KeyboardEvent } = dom.window;
+            assert.ok(document.querySelector('details.recent'));
+            assert.equal(document.getElementById('current-keyword').hidden, false);
+            const chapter = document.querySelector('details.chapter[data-chapter-key="12_contact"]');
+            assert.equal(chapter.querySelectorAll('button.section').length, 0);
+            chapter.open = true; chapter.dispatchEvent(new Event('toggle'));
+            assert.equal(chapter.querySelectorAll('button.section').length, 2);
+            assert.ok(chapter.querySelector('.section__badge'));
+            assert.ok(persistedState && persistedState.openChapters.length === 1);
+            const tocBtn = chapter.querySelector('button.section');
+            tocBtn.focus();
+            tocBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            assert.notEqual(document.activeElement, document.getElementById('sidebar-search'));
+            chapter.querySelector('.row-pdf').click();
+            assert.equal(outgoing.at(-1).type, 'openPdf');
+            const rev = Number(view.webview.html.match(/const revision = (\d+);/)[1]);
+            dom.window.dispatchEvent(new MessageEvent('message', { data: { type: 'collapseAll', revision: rev } }));
+            assert.equal(document.querySelectorAll('#toc details.volume[open], #toc details.chapter[open]').length, 0);
+            receive(view, { type: 'openPdf', manualId: 'vol-i', sectionId: 'contact-home' });
+            assert.deepStrictEqual(pdfOpened, [['vol-i', 7]]);
         } finally { dom.window.close(); }
     });
 });

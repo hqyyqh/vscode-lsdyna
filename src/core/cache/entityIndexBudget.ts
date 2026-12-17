@@ -38,7 +38,8 @@ export function entityIndexBudget(memoryMiB: unknown = 'auto', diskMiB: unknown 
     const bounded = (value: unknown, fallback: number, min: number, max: number) =>
         typeof value === 'number' && Number.isFinite(value)
             ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
-    const manual = typeof memoryMiB === 'number' && Number.isFinite(memoryMiB);
+    const parsedMemory = typeof memoryMiB === 'string' && /^\s*\d+\s*$/.test(memoryMiB) ? Number(memoryMiB) : memoryMiB;
+    const manual = typeof parsedMemory === 'number' && Number.isFinite(parsedMemory);
     const read = (fn: () => unknown) => { try {
         const value = fn();
         return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -46,7 +47,7 @@ export function entityIndexBudget(memoryMiB: unknown = 'auto', diskMiB: unknown 
     const available = manual ? undefined : read(memory.available);
     const availableBytes = manual ? undefined : available ?? read(memory.free);
     const totalBytes = manual ? undefined : read(memory.total);
-    const calculatedBytes = manual ? bounded(memoryMiB, 512, 128, 4096) * 1024 ** 2
+    const calculatedBytes = manual ? bounded(parsedMemory, 512, 128, 4096) * 1024 ** 2
         : Math.floor(Math.min((availableBytes ?? 0) / 10, (totalBytes ?? 0) / 20, 2 * 1024 ** 3) / 1024 ** 2) * 1024 ** 2;
     const blocked = calculatedBytes < 128 * 1024 ** 2;
     const memoryBytes = blocked ? 0 : calculatedBytes;

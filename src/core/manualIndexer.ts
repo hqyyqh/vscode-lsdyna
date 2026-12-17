@@ -420,6 +420,21 @@ function parsePdf(pdfPath) {
     return parsePdfContent(content);
 }
 
+function watchManualDir(dir, includeManifest, context) {
+    try {
+        dirWatchers.push(fs.watch(dir, (eventType, filename) => {
+            const lower = filename ? filename.toLowerCase() : '';
+            if (lower && (lower.endsWith('.pdf') || (includeManifest && lower === 'manifest.json'))) {
+                log(`Manual PDF directory changed (${eventType} on ${filename}). Re-initializing indexer...`);
+                if (refreshTimeout) clearTimeout(refreshTimeout);
+                refreshTimeout = setTimeout(() => { initialize(context).catch(err => log(`Failed to auto-refresh manuals: ${err.message}`)); }, 1000);
+            }
+        }));
+    } catch (watchErr) {
+        log(`Failed to watch directory "${dir}": ${watchErr.message}`);
+    }
+}
+
 /**
  * Initializes/scans manuals directories and loads PDF outlines into cache.
  * Installs watchers on manual folders to trigger automatic index refreshes.
@@ -482,37 +497,9 @@ async function initialize(context) {
         const pdfFiles = [];
         for (const dir of uniqueDirs) {
             log(`Scanning directory: "${dir}"`);
-            try {
-                const watcher = fs.watch(dir, (eventType, filename) => {
-                    if (filename && (filename.toLowerCase().endsWith('.pdf') || filename.toLowerCase() === 'manifest.json')) {
-                        log(`Manual PDF directory changed (${eventType} on ${filename}). Re-initializing indexer...`);
-                        if (refreshTimeout) clearTimeout(refreshTimeout);
-                        refreshTimeout = setTimeout(() => {
-                            initialize(context).catch(err => log(`Failed to auto-refresh manuals: ${err.message}`));
-                        }, 1000);
-                    }
-                });
-                dirWatchers.push(watcher);
-            } catch (watchErr) {
-                log(`Failed to watch directory "${dir}": ${watchErr.message}`);
-            }
             const pdfSubdir = path.join(dir, 'pdf');
-            if (fs.existsSync(pdfSubdir)) {
-                try {
-                    const subWatcher = fs.watch(pdfSubdir, (eventType, filename) => {
-                        if (filename && filename.toLowerCase().endsWith('.pdf')) {
-                            log(`Manual PDF subdirectory changed (${eventType} on ${filename}). Re-initializing indexer...`);
-                            if (refreshTimeout) clearTimeout(refreshTimeout);
-                            refreshTimeout = setTimeout(() => {
-                                initialize(context).catch(err => log(`Failed to auto-refresh manuals: ${err.message}`));
-                            }, 1000);
-                        }
-                    });
-                    dirWatchers.push(subWatcher);
-                } catch (watchErr) {
-                    log(`Failed to watch directory "${pdfSubdir}": ${watchErr.message}`);
-                }
-            }
+            const isStructuredPack = fs.existsSync(path.join(dir, 'manifest.json'))
+                && fs.existsSync(path.join(dir, 'indexes', 'sections.json'));
 
             let discovered = [];
             if (typeof discoverManualPdfFiles === 'function') {
@@ -523,7 +510,7 @@ async function initialize(context) {
                     discovered = [];
                 }
             }
-            if (!discovered.length) {
+            if (!discovered.length && !isStructuredPack) {
                 // Legacy full scan (root + pdf/) when helper missing or no declared PDFs.
                 const scanDir = (d) => {
                     try {
@@ -540,6 +527,10 @@ async function initialize(context) {
                 if (fs.existsSync(pdfSubdir)) {
                     discovered = discovered.concat(scanDir(pdfSubdir));
                 }
+            }
+            if (!isStructuredPack || discovered.length > 0) {
+                watchManualDir(dir, true, context);
+                if (fs.existsSync(pdfSubdir)) watchManualDir(pdfSubdir, false, context);
             }
             log(`Found ${discovered.length} PDF(s) for "${dir}"`);
             for (const pdf of discovered) {

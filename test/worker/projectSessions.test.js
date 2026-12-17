@@ -9,6 +9,24 @@ const { createProjectIndexer } = require('../../out/core/project/projectIndexer'
 const { entityFileSignature } = require('../../out/core/cache/entityFileRevision');
 const { INDEX_PROTOCOL_VERSION, INDEX_MESSAGE_BYTES, indexJsonBytes, boundedIndexPage } = require('../../out/shared/indexPages');
 
+describe('keyword page display paths', () => {
+    it('uses the whole file list for partial pages and restored manifests without changing source rows', () => {
+        const { keywordPageRows } = require('../../out/worker/keywordPageRows');
+        const files = ['Front', 'Rear'].map(side => path.resolve('Body', side, 'Left', 'Rail.k'));
+        const entry = { fileOrder: new Map([[files[0], 0]]) };
+        const row = { filePath: files[0] };
+        assert.equal([...keywordPageRows(entry, {}, [row])][0], row);
+        entry.fileOrder.set(files[1], 1);
+        assert.equal([...keywordPageRows(entry, {}, [row])][0].locationHints.directory, 'Front/Left');
+        assert.equal([...keywordPageRows(entry, { search: 'PART' }, [row])][0].locationHints.directory, 'Front/Left');
+        assert.equal(row.locationHints, undefined);
+        const restored = { manifest: { files: files.map(file => ({ file })) } };
+        const group = { type: 'group', key: files[1] };
+        const [item] = keywordPageRows(restored, { groupBy: 'filePath' }, [group]);
+        assert.equal(item.locationHints.directory, 'Rear/Left');
+    });
+});
+
 describe('bounded project sessions', () => {
     it('finishes every concurrent subscription when the initial row exceeds the budget', async () => {
         for (const bytes of [0, 1]) {

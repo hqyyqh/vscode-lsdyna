@@ -6,6 +6,9 @@
  * @module client/services/treeSearchQuickPick
  */
 
+import { directoryHints } from '../../shared/displayPathLabels';
+import { enablePathActions, matchHiddenPaths, pathAction } from './pathQuickPick';
+import { keywordPickLocation } from './keywordPickLocation';
 const path = require('path');
 const vscode = require('vscode');
 const i18n = require('../../core/i18n');
@@ -89,6 +92,10 @@ function filterIncludeEntries(entries, query, limit = DEFAULT_RESULT_LIMIT) {
     const rawQuery = String(query || '').trim();
     if (!rawQuery) {
         return list.slice(0, limit);
+    }
+    if (rawQuery.includes('/') || rawQuery.includes('\\')) {
+        const fragment = rawQuery.replace(/\\/g, '/').toLowerCase();
+        return list.filter(entry => entry.filePath.replace(/\\/g, '/').toLowerCase().includes(fragment)).slice(0, limit);
     }
     const scored = [];
     for (const entry of list) {
@@ -205,26 +212,21 @@ async function runFilteredQuickPick({
     pick.title = title;
     pick.placeholder = placeholder;
     pick.ignoreFocusOut = true;
-    pick.matchOnDescription = false;
-    pick.matchOnDetail = false;
-    pick.canSelectMany = false;
+    enablePathActions(pick);
 
     let keywordStep;
     const apply = () => {
-        if (keywordStep) return;
+        if (keywordStep) {
+            pick.items = matchHiddenPaths(keywordStep.usages, pick.value);
+            return;
+        }
         const query = pick.value || '';
         const rows = filterEntries(allEntries, query, limit);
-        // Keep native highlighting for contiguous hits; bypass native filtering for
-        // fuzzy matches it can reject (mat83 → MAT_83.k, con en → CONTROL_ENERGY).
         pick.items = rows.map(entry => {
             const item = mapItem(entry, query);
             const rawLabel = typeof item.label === 'string' ? item.label : String(item.label || '');
             const q = query.trim();
-            if (!q) {
-                return { ...item, label: rawLabel, alwaysShow: false };
-            }
-            const nativeOk = builtinFilterLikelyMatches(q, rawLabel);
-            if (nativeOk) {
+            if (!q || builtinFilterLikelyMatches(q, rawLabel)) {
                 return { ...item, label: rawLabel, alwaysShow: false };
             }
             return {
@@ -261,14 +263,14 @@ async function runFilteredQuickPick({
                 return;
             }
             if (chooseUsage && selected?.entry?.usages?.length > 1) {
-                keywordStep = { selected, query: pick.value, items: pick.items, activeItems: pick.activeItems };
-                pick.title = i18n.get('treeSearchKeywordUsageTitle', selected.entry.keyword);
+                keywordStep = { usages: usagePickItems(selected.entry.usages), selected, query: pick.value, items: pick.items, activeItems: pick.activeItems };
+                pick.title = usageTitle(selected.entry);
                 pick.placeholder = i18n.get('treeSearchKeywordUsagePlaceholder');
                 pick.buttons = [vscode.QuickInputButtons.Back];
                 pick.matchOnDescription = true;
                 pick.matchOnDetail = true;
                 pick.value = '';
-                pick.items = usagePickItems(selected.entry.usages);
+                pick.items = keywordStep.usages;
                 return;
             }
             finish(selected);
@@ -337,6 +339,7 @@ async function showIncludeSearchPick(options) {
         }
     }
 
+    const hints = directoryHints(workingEntries.map(entry => entry.filePath));
     const picked = await runFilteredQuickPick({
         title: i18n.get('treeSearchIncludeTitle'),
         placeholder: i18n.get('treeSearchIncludePlaceholder'),
@@ -344,8 +347,9 @@ async function showIncludeSearchPick(options) {
         filterEntries: filterIncludeEntries,
         mapItem: entry => ({
             label: entry.label,
-            description: entry.description || '',
-            detail: entry.missing ? i18n.get('treeSearchMissingFile') : entry.filePath,
+            description: [entry.missing && i18n.get('treeSearchMissingFile'),
+                entry.main && i18n.get('sidebarMainFile'), hints.get(entry.filePath)].filter(Boolean).join(' · '),
+            ...pathAction(entry.filePath),
             entry,
         }),
         createQuickPick,
@@ -361,13 +365,23 @@ async function showIncludeSearchPick(options) {
     return picked.entry;
 }
 
+function commonFile(usages) {
+    const file = usages[0]?.filePath;
+    return file && usages.every(usage => usage.filePath === file) ? file : undefined;
+}
+
+function usageTitle(entry) {
+    const file = commonFile(entry.usages);
+    return [i18n.get('treeSearchKeywordUsageTitle', entry.keyword), file && path.basename(file)].filter(Boolean).join(' · ');
+}
+
 function usagePickItems(usages) {
+    const hints = directoryHints(usages.map(usage => usage.filePath));
+    const targets = directoryHints(usages.map(usage => usage.displayIdentity?.path).filter(Boolean));
+    const local = !!commonFile(usages);
     return usages.map(usage => ({
-        label: usage.displayName
-            ? `${usage.displayName} — ${path.basename(usage.filePath)}:${usage.lineIndex + 1}`
-            : `${path.basename(usage.filePath)}:${usage.lineIndex + 1}`,
-        description: [usage.keyword, usage.category].filter(Boolean).join(' · ') || path.dirname(usage.filePath),
-        detail: usage.filePath,
+        ...keywordPickLocation(usage, local, hints.get(usage.filePath), targets.get(usage.displayIdentity?.path)),
+        searchText: [usage.displayName, usage.keyword, usage.category, `${path.basename(usage.filePath)}:${usage.lineIndex + 1}`].filter(Boolean).join(' '),
         usage,
     }));
 }
@@ -417,9 +431,10 @@ async function showKeywordSearchPick(options) {
         }
     }
 
+    const file = commonFile(workingEntries.flatMap(entry => entry.usages));
     const picked = await runFilteredQuickPick({
         chooseUsage: true,
-        title: i18n.get('treeSearchKeywordTitle'),
+        title: [i18n.get('treeSearchKeywordTitle'), file && path.basename(file)].filter(Boolean).join(' · '),
         placeholder: i18n.get('treeSearchKeywordPlaceholder'),
         allEntries: workingEntries,
         filterEntries: filterKeywordEntries,
@@ -430,9 +445,7 @@ async function showKeywordSearchPick(options) {
                 description: count === 1
                     ? i18n.get('usageSingular')
                     : i18n.get('usagesPlural', count),
-                detail: count > 0 && entry.usages[0]
-                    ? entry.usages[0].filePath
-                    : '',
+                ...((file || count === 1) && count ? pathAction(entry.usages[0].filePath) : {}),
                 entry,
             };
         },
@@ -469,7 +482,7 @@ async function showKeywordSearchPick(options) {
         ? showQuickPick
         : (items, opts) => vscode.window.showQuickPick(items, opts);
     const usagePicked = await showPick(usageItems, {
-        title: i18n.get('treeSearchKeywordUsageTitle', entry.keyword),
+        title: usageTitle(entry),
         placeHolder: i18n.get('treeSearchKeywordUsagePlaceholder'),
         matchOnDescription: true,
         matchOnDetail: true,

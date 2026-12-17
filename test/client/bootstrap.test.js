@@ -7,7 +7,7 @@ const ts = require('typescript');
 describe('activation dependency preparation', () => {
     it('uses the internal change-mark delay even when an old delay setting exists', () => {
         const root = path.resolve(__dirname, '../..');
-        const entry = ts.createSourceFile('extension.ts', fs.readFileSync(path.join(root, 'src/extension.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
+        const entry = ts.createSourceFile('extension.ts', ['configuration', 'activation'].map(name => fs.readFileSync(path.join(root, 'src/client/runtime', name + '.ts'), 'utf8')).join('\n'), ts.ScriptTarget.Latest, true);
         const getter = entry.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'getLsdynaConfigurationValue');
         const mappings = [];
         const visit = node => {
@@ -65,7 +65,13 @@ describe('activation dependency preparation', () => {
                 assert.ok(prepared.has(node.arguments[0].text), `Prepare ${node.arguments[0].text} asynchronously in bootstrap`);
             ts.forEachChild(node, visit);
         };
-        for (const statement of entry.statements) if (ts.isVariableStatement(statement))
+        for (const statement of entry.statements) {
+            if (ts.isExportDeclaration(statement) || ts.isImportDeclaration(statement)) {
+                const request = statement.moduleSpecifier?.text;
+                if (request?.startsWith('.')) assert.ok(prepared.has(request), `Prepare ${request} in bootstrap`);
+            }
+            if (!ts.isVariableStatement(statement)) continue;
             for (const declaration of statement.declarationList.declarations) if (declaration.initializer) visit(declaration.initializer);
+        }
     });
 });

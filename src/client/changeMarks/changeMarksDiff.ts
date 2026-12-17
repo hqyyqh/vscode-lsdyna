@@ -81,11 +81,25 @@ export function computeChangeMarks(
         return classifyCleanVsOrigin(origin, current, work);
     }
 
-    if (origin.length === current.length && save.length === current.length) {
+    if (
+        origin.length === current.length &&
+        save.length === current.length &&
+        hasFewIndexDiffs(save, current) &&
+        hasFewIndexDiffs(origin, current)
+    ) {
         return classifyIndexWise(origin, save, current);
     }
 
     return classifyWithAlignment(origin, save, current, work);
+}
+
+/** Short-circuit check so small in-place edits stay O(n) while block moves use alignment. */
+function hasFewIndexDiffs(a: string[], b: string[], maxDiffs = 4): boolean {
+    let diffs = 0;
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i] && ++diffs > maxDiffs) return false;
+    }
+    return true;
 }
 
 /** Equal lengths: only modified (no inserts/deletes). */
@@ -118,7 +132,7 @@ function classifyCleanVsOrigin(
     work?: AlignmentWork,
 ): ChangeMarksDiffResult {
     const out = emptyChangeMarks();
-    if (origin.length === current.length) {
+    if (origin.length === current.length && hasFewIndexDiffs(origin, current)) {
         for (let i = 0; i < current.length; i++) {
             if (current[i] !== origin[i]) {
                 out.savedModifiedLines.push(i);

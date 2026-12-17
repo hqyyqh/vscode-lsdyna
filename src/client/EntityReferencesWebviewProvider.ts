@@ -29,7 +29,7 @@ import {
 const i18n = require('../core/i18n');
 const { normalizeIndexedEntityId } = require('../core/references/indexedEntityQuery');
 
-import { displayPathLabels } from './displayPathLabels';
+import { directoryHints, displayPathLabels } from '../shared/displayPathLabels';
 import { ENTITY_KIND_LABELS, shortEntityKindLabel } from './entityKindLabels';
 
 const PAGE_SIZE = 200;
@@ -199,10 +199,10 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
     }
 
     async chooseScope(): Promise<boolean> {
-        const current = this.viewState().scope.selected;
+        const current = this.viewState().scope.selected, tag = i18n.getLanguage() === 'zh-cn' ? '当前' : 'Current';
         const selected = await vscode.window.showQuickPick([
-            { label: i18n.get('keywordIndexScopeCurrentFile'), scope: 'file' as const, picked: current === 'file' },
-            { label: i18n.get('keywordIndexScopeProject'), scope: 'project' as const, picked: current === 'project' },
+            { label: i18n.get('keywordIndexScopeCurrentFile'), description: current === 'file' ? tag : '', scope: 'file' as const, picked: current === 'file' },
+            { label: i18n.get('keywordIndexScopeProject'), description: current === 'project' ? tag : '', scope: 'project' as const, picked: current === 'project' },
         ], { title: i18n.get('entityReferencesScope'), ignoreFocusOut: true });
         if (!selected || selected.scope === current || this.disposed) return true;
         return this.setScopePreference(selected.scope);
@@ -276,10 +276,9 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             picker.items = id ? kinds.filter(kind =>
                 `${kind} ${this.shortKindLabel(kind)} ${this.kindLabel(kind)}`.toLowerCase().includes(filter),
             ).map(targetKind => ({
-                // Quick Pick sorts matching labels. Equal ID labels preserve our type order.
-                label: String(id),
-                description: `${this.shortKindLabel(targetKind)} · ${ENTITY_KIND_LABELS[targetKind]?.[1] || targetKind}`
-                    + (targetKind === this.lastSearchKind ? (zh ? ' · 上次使用' : ' · Last used') : ''),
+                label: this.shortKindLabel(targetKind),
+                description: [ENTITY_KIND_LABELS[targetKind]?.[1], targetKind === this.lastSearchKind &&
+                    (zh ? '上次使用' : 'Last used')].filter(Boolean).join(' · '),
                 alwaysShow: true, targetKind, id: String(id),
             })) : (this.model.pinnedKeys || []).map((key: string) => this.model.getSession(key))
                 .filter((session: any) => session && session.identity.scope?.kind === (this.input.scopePreference === 'project' ? 'project' : 'single-file')
@@ -292,7 +291,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             picker.activeItems = preferred ? [preferred] : [];
             picker.title = picker.value.trim() && !picker.items.length
                 ? (zh ? '未匹配类型或 ID 格式不正确，例如：曲线 1001' : 'No matching type or invalid ID. Example: curve 1001')
-                : (zh ? '查找对象' : 'Find Entity');
+                : (zh ? '查找对象' : 'Find Entity') + (id ? ` · ID ${id}` : '');
         };
         const listeners: vscode.Disposable[] = [];
         try {
@@ -322,7 +321,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             // A preference-storage failure must not prevent the requested query.
             void this.workspaceState?.update(LAST_SEARCH_KIND_KEY, selected.targetKind).then(undefined,
                 error => console.warn('Unable to save entity search preference', error));
-            const scope = this.input.scopePreference === 'auto' ? 'file' : this.input.scopePreference;
+            const scope = this.input.scopePreference === 'auto' ? (this.scopeContext.projectRoot ? 'project' : 'file') : this.input.scopePreference;
             // The picker owns this lock; a background query must not lock the next search.
             this.searchPicker = undefined;
             this.searchPending = false;
@@ -473,7 +472,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             entityKindLabel: this.shortKindLabel(session.identity.targetKind),
             ...(definitions === 1 && groups.definitions[0] && !session.scanning ? { entityName: groups.definitions[0].entityName,
                 keyword: groups.definitions[0].keyword } : {}),
-            state: session.state === 'ready' ? 'ready' : session.state,
+            state: session.state,
             pinned: !!session.pinned,
             active: this.model.activeKey === session.key,
             definitionCount: definitions,
@@ -536,6 +535,9 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             (!active && this.input.scopePreference === 'project') ? 'project' : 'file';
         const status = !active ? 'empty' : active.state === 'ready' && active.locations.length === 0
             ? 'missing' : active.state;
+        const pinnedSessions = (this.model.pinnedKeys || []).map(key => this.model.getSession(key))
+            .filter(Boolean).map(session => this.sessionSummary(session));
+        const hints = directoryHints(pinnedSessions.map(session => session.scopePath));
         const state: EntityReferencesViewState = {
             locale: i18n.getLanguage() === 'zh-cn' ? 'zh' : 'en',
             following: this.following,
@@ -567,12 +569,9 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             hasMoreReferences: allReferences.length > counts.reference || !!active?.page?.next?.reference,
             reasons: [...(active?.reasons || [])],
             reasonDetails: [...(active?.reasons || [])]
-                .filter(reason => ['entity-query-cancelled', 'entity-query-low-memory', 'entity-query-index-budget', 'entity-query-result-budget', 'entity-query-incomplete'].includes(reason))
+                .filter(reason => ['entity-query-cancelled', 'entity-query-low-memory', 'entity-query-index-budget', 'entity-query-result-budget', 'entity-query-incomplete', 'entity-reference-results-evicted', 'missing-include', 'include-cycle', 'parameter-unresolved', 'entity-reference-query-interrupted', 'entity-reference-location-changed'].includes(reason))
                 .map(reason => require('../core/references/fieldReferenceHover').uncertaintyReasonLabel(reason)),
-            pinnedSessions: (this.model.pinnedKeys || [])
-                .map((key: string) => this.model.getSession(key))
-                .filter(Boolean)
-                .map((session: any) => this.sessionSummary(session)),
+            pinnedSessions: pinnedSessions.map(s => ({ ...s, scopeDirectory: hints.get(s.scopePath) })),
             message: typeof this.message === 'function' ? this.message() : this.message,
             ...(this.largeFileOffer ? {
                 largeFileOffer: {
@@ -628,12 +627,9 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             },
         };
         const { boundedIndexPage, assertIndexPayload } = require('../shared/indexPages');
-        const records: any[] = boundedIndexPage([...state.definitions, ...state.references],
-            { ...state, definitions: [], references: [] });
-        const definitions = records.filter(row => row.role === 'definition');
-        const references = records.filter(row => row.role === 'reference');
-        state.hasMoreDefinitions ||= definitions.length < state.definitions.length;
-        state.hasMoreReferences ||= references.length < state.references.length;
+        const records: any[] = boundedIndexPage([...state.definitions, ...state.references], { ...state, definitions: [], references: [] });
+        const definitions = records.filter(row => row.role === 'definition'), references = records.filter(row => row.role === 'reference');
+        if (retainBaseRevision === undefined) { state.hasMoreDefinitions ||= definitions.length < state.definitions.length; state.hasMoreReferences ||= references.length < state.references.length; }
         state.definitions = definitions; state.references = references;
         if (retainBaseRevision !== undefined) state.retainResults = { baseRevision: retainBaseRevision };
         if (active) this.visibleCounts.set(active.key, page ? { ...counts,
@@ -657,11 +653,10 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             const project = active ? active.identity.scope.kind === 'project' : this.input.scopePreference === 'project';
             this.view.description = i18n.get(project ? 'keywordIndexScopeProject' : 'keywordIndexScopeCurrentFile');
         }
+        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.hasSession', !!active);
         void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.pinned', !!active?.pinned);
         void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.following', this.following && !active?.pinned);
-        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.scope', active
-            ? active.identity.scope.kind === 'project' ? 'project' : 'file'
-            : this.input.scopePreference);
+        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.scope', active ? (active.identity.scope.kind === 'project' ? 'project' : 'file') : this.input.scopePreference);
         if (this.participant) {
             this.messenger.sendNotification(EntityReferencesStateChangedNotification,
                 this.participant, this.viewState(page, retain ? baseRevision : undefined));

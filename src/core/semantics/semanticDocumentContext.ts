@@ -10,7 +10,7 @@ import {
 import { classifyKeywordLine, isKeywordCommentLine } from '../parser/keywordLine';
 import { PredicateContext } from './predicateEvaluator';
 import { hasNativeFileReader } from './nativeFieldResolution';
-import { nativeControlResolver, type NativeParameterContext } from './nativeParameterContext';
+import { nativeControlResolver, type NativeParameterContext } from './nativeControlResolver';
 
 const DEFAULT_PHYSICAL_LINE_BUDGET = 256;
 

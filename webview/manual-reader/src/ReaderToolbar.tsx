@@ -77,10 +77,15 @@ export function ReaderToolbar({
     // Toggle follows pack capability only — not VS Code UI locale.
     const showLanguageToggle = view.canToggleLanguage !== false;
     const sectionTitle = view.location.title || view.location.sectionId;
-    const crumb = formatCrumb(view.chrome);
+    const fullCrumb = formatCrumb(view.chrome);
+    const crumb = formatCrumb({
+        ...view.chrome,
+        volumeTitle: view.chrome.volumeLabel || view.chrome.volumeTitle,
+        chapterLabel: view.chrome.chapterLabel.trim() === sectionTitle.trim() ? '' : view.chrome.chapterLabel,
+    });
     const matchHint = view.location.matchKind === 'approximate'
         ? `${messages.approximateMatch}: ${view.location.requestedKeyword || ''} → ${view.location.matchedKeyword || sectionTitle}` : '';
-    const identityTooltip = crumb ? `${crumb} — ${sectionTitle}` : sectionTitle;
+    const identityTooltip = fullCrumb ? `${fullCrumb} — ${sectionTitle}` : sectionTitle;
     const language = displayLanguage ?? view.language;
 
 
@@ -104,9 +109,10 @@ export function ReaderToolbar({
             </div>
         </div>
 
-        <div className="reader-toolbar__identity" title={identityTooltip}>
+        <div className="reader-toolbar__identity" title={identityTooltip} tabIndex={0} aria-label={identityTooltip} role="group">
             {crumb ? <span className="reader-toolbar__crumb">{crumb}</span> : null}
-            <span className="reader-toolbar__title">{matchHint && <span role="img" aria-label={matchHint} title={matchHint}>≈ </span>}{sectionTitle}</span>
+            <span className="reader-toolbar__title">{matchHint && <span role="img" aria-label={matchHint} title={matchHint}>≈ </span>}{sectionTitle.split(/(?<=_)/).map((part, i) =>
+                <React.Fragment key={i}>{i > 0 && <wbr />}{part}</React.Fragment>)}</span>
         </div>
 
         <div className="reader-toolbar__actions">
@@ -119,20 +125,20 @@ export function ReaderToolbar({
                             if (onToggleLanguage) onToggleLanguage(mode);
                             else onRequest('reader/toggleLanguage', { mode });
                         }}>
-                        <option value="zh" aria-label="中文">中</option>
+                        <option value="zh" aria-label={view.uiLocale === 'zh' ? '中文' : 'Chinese'}>{view.uiLocale === 'zh' ? '中' : 'ZH'}</option>
                         <option value="en" aria-label="English">EN</option>
                         {view.canCompareLanguages && <option value="bilingual" aria-label={messages.bilingualLabel}>{messages.bilingual}</option>}
                     </select>
                 </label>
             ) : null}
-            <ToolbarButton
+            {view.hasPdf !== false ? <ToolbarButton
                 className="reader-toolbar__button--text"
                 label={messages.openPdf}
                 onClick={() => (onOpenPdf ? onOpenPdf() : onRequest('reader/openPdf'))}
             >
                 <Codicon name="file-pdf" className="reader-toolbar__icon" />
                 <span className="reader-toolbar__btn-label">PDF</span>
-            </ToolbarButton>
+            </ToolbarButton> : null}
             <details ref={settingsRef} className="reader-settings"
                 onKeyDown={event => {
                     if (event.key !== 'Escape') return;

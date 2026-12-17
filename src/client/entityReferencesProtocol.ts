@@ -30,6 +30,7 @@ export type EntityReferenceSessionSummary = {
     active: boolean;
     scopeLabel?: string;
     scopePath?: string;
+    scopeDirectory?: string;
     definitionCount: number;
     referenceCount: number;
     entityId?: string;

@@ -77,11 +77,12 @@ function resultState(status: EntityReferencesViewState['status'] = 'ready'): Ent
     });
 }
 
-test('keeps empty-view controls in the native title bar and preserves follow status', async () => {
+test('offers actionable empty-view CTAs without inline comboboxes and preserves follow status', async () => {
     const { api } = transport(state());
     render(<EntityReferencesApp transport={api} />);
     expect(await screen.findByText('跟随光标已开启')).toBeVisible();
-    expect(screen.queryByRole('button', { name: '查找对象' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '查找对象' }));
+    expect(api.search).toHaveBeenCalledWith(3);
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', {name:/选择主文件/})).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开启跟随光标' })).not.toBeInTheDocument();
@@ -262,6 +263,17 @@ test.each(['ready', 'partial'] as const)('describes pagination accurately for %s
     expect(screen.getByRole('button', { name: '加载更多' })).toBeEnabled();
 });
 
+test('keeps the pinned file and distinguishing folder visible with the full source accessible', async () => {
+    const initial = resultState();
+    const scopePath = 'D:/models/common/Front/Left/Rail.k';
+    initial.pinnedSessions = [{ ...initial.activeSession!, scopePath, scopeLabel: '当前文件', scopeDirectory: 'Front/Left' }];
+    const t = transport(initial);
+    render(<EntityReferencesApp transport={t.api} />);
+    const item = await screen.findByText('当前文件 · Rail.k · Front/Left');
+    expect(item.closest('button')).toHaveAttribute('title', scopePath);
+    expect(item.closest('button')).toHaveAttribute('aria-description', scopePath);
+});
+
 test('shows the source basename and keeps the full path in a tooltip', async () => {
     const initial = resultState();
     initial.activeSession = { ...initial.activeSession!, scopeLabel: '主文件及其引用文件', scopePath: 'D:/models/main.k' };
@@ -283,6 +295,16 @@ test.each(['ready', 'partial', 'stale', 'incomplete', 'missing'] as const)('dist
     if (status === 'ready') expect(screen.queryByRole('status', { name: '' })).not.toBeInTheDocument();
     else expect(screen.getByRole('status', { name: '' })).toHaveTextContent(initial.labels[status]);
     if (status !== 'missing') expect(screen.queryByText(initial.labels.missing)).not.toBeInTheDocument();
+});
+
+test('puts the file and line before the distinguishing directory', async () => {
+    const initial = resultState('ready');
+    initial.references[0] = { ...initial.references[0], fileLabel: 'Rear/Left/Rail.k', line: 12 };
+    render(<EntityReferencesApp transport={transport(initial).api} />);
+    const file = await screen.findByText('Rail.k');
+    expect(file.nextElementSibling).toHaveTextContent(':12');
+    expect(file.nextElementSibling?.nextElementSibling).toHaveTextContent('Rear/Left');
+    expect(file.closest('.result-location')).toHaveAttribute('title', initial.references[0].detail);
 });
 
 test('keeps the line number separate from a long file label in partial results', async () => {

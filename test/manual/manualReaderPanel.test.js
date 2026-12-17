@@ -457,7 +457,7 @@ describe('ManualReaderPanel React host', () => {
         assert.equal(stale.result, false);
         assert.equal(latestState().language, 'zh');
     });
-
+    positionCases({ show, request, notify, latestState, getRoot: () => root, getSaved: () => savedStates.at(-1) });
     it('handles language, search, repository links, external links, PDF, and persisted scroll state', async () => {
         show();
         let current = (await request('reader/ready', { revision: -1 })).result;
@@ -617,3 +617,51 @@ describe('ManualReaderPanel React host', () => {
         assert.deepEqual(commands[0], ['extension.openManual', path.resolve(zhOnly), 1]);
     });
 });
+
+function positionCases({ show, request, notify, latestState, getRoot, getSaved }) {
+    it('resumes a persisted signed offset and fractional position after panel disposal', async () => {
+        const reader = show();
+        const state = (await request('reader/ready', { revision: -1 })).result;
+        const position = { scrollY: 29423.33, scrollRatio: .51, anchorId: 'reader-unit-u008498',
+            layout: { mode: 'zh', width: 700, height: 58847, scale: 1, line: 100, offset: -19.9 } };
+        await notify('reader/scrollChanged', { revision: state.revision, ...position });
+        reader.panel.dispose();
+        show(getSaved());
+        const resumed = (await request('reader/ready', { revision: -1 })).result;
+        assert.equal(resumed.positioning.intent, 'resume');
+        assert.deepEqual(resumed.restore, position);
+    });
+
+    it('binds the final sidebar snapshot to one departed visit and rejects stale writes', async () => {
+        const reader = show();
+        const old = (await request('reader/ready', { revision: -1 })).result;
+        const position = { scrollY: 27313.25, scrollRatio: .5, anchorId: 'reader-unit-u1',
+            layout: { mode: 'zh', width: 660, height: 54000, scale: 1, line: 64, offset: -71.5 } };
+        ManualReaderPanel.show(getRoot(), reader.repository, reader.manager, { manualId: 'vol', sectionId: 'next', anchorId: 'next' });
+        const next = latestState();
+        const final = { revision: old.revision, ...position, departed: true };
+        await notify('reader/scrollChanged', final);
+        await notify('reader/scrollChanged', { ...final, scrollY: 99 });
+        await notify('reader/scrollChanged', { ...final, departed: false, scrollY: 11 });
+        const current = (await request('reader/ready', { revision: -1 })).result;
+        assert.equal(current.restore.scrollY, 0);
+        await request('reader/navigate', { revision: next.revision, target: 'back', position: { ...position, scrollY: 456 } });
+        const back = latestState();
+        assert.equal(back.positioning.intent, 'history');
+        assert.deepEqual(back.restore, position);
+        await notify('reader/scrollChanged', { ...final, scrollY: 77 });
+        await request('reader/navigate', { revision: back.revision, target: 'forward' });
+        assert.equal(latestState().restore.scrollY, 456);
+        await request('reader/navigate', { revision: latestState().revision, target: 'back' });
+        assert.deepEqual(latestState().restore, position);
+    });
+
+    it('preserves a zero position and discards invalid layout metadata', async () => {
+        show();
+        const before = (await request('reader/ready', { revision: -1 })).result;
+        await request('reader/navigate', { revision: before.revision, target: 'nextSection',
+            position: { scrollY: 0, scrollRatio: -1, anchorId: null, layout: { width: NaN } } });
+        await request('reader/navigate', { revision: latestState().revision, target: 'back' });
+        assert.deepEqual(latestState().restore, { scrollY: 0, scrollRatio: 0, anchorId: null });
+    });
+}

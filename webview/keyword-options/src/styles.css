@@ -16,8 +16,11 @@ main { min-width: 0; height: 100%; display: flex; flex-direction: column; overfl
 header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; margin: 0 -12px; padding: 8px 12px; border-bottom: 1px solid var(--manager-border); background: var(--vscode-editor-background); }
 .headerIdentity { min-width: 0; flex: 1 1 14rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .keyword { font-family: var(--vscode-editor-font-family); font-weight: 600; font-size: 1.05em; min-width: 0; overflow-wrap: anywhere; }
+.keywordDelta { font-family: var(--vscode-editor-font-family); font-weight: 600; font-size: .92em; color: var(--vscode-textLink-foreground); overflow-wrap: anywhere; }
+.instanceId { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.instanceIdentity:focus-visible { white-space: normal; overflow-wrap: anywhere; }
 .instanceIdentity { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); font-size: .92em; }
-.headerActions { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; margin-left: auto; }
+.headerActions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
 .instanceTrigger { color: var(--vscode-editor-foreground); border: 1px solid var(--manager-border); padding: 3px 6px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 4px; border-radius: 3px; background: transparent; cursor: pointer; font-size: 0.9em; }
 .instanceTrigger:hover { background: var(--manager-subtle); }
 .instanceTrigger .ui-icon { width: 12px; height: 12px; opacity: 0.6; }
@@ -40,8 +43,9 @@ select, input[type=search], .field input { width: 100%; min-height: 28px; border
 .controlsGrid .tagSelect.inactive select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; border: 0; margin: 0; padding: 0; }
 .controlsGrid .tagSelect.active { border-color: color-mix(in srgb, var(--vscode-focusBorder) 45%, transparent); background: color-mix(in srgb, var(--vscode-focusBorder) 10%, transparent); }
 .controlsGrid .tagSelect.active:hover { background: color-mix(in srgb, var(--vscode-focusBorder) 16%, transparent); }
-.controlsGrid .tagSelect.active .dimensionName { display: none; }
-.controlsGrid .tagSelect.active select { width: auto; min-height: 0; color: var(--vscode-textLink-foreground); font-weight: 600; border: 0; background: transparent; padding: 3px 6px 3px 10px; margin: 0; font-size: 0.88em; border-radius: 0; outline: none; cursor: pointer; }
+.controlsGrid .tagSelect.active .dimensionName { display: inline; padding: 3px 0 3px 9px; font-size: 0.8em; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+.controlsGrid .tagSelect.active .dimensionName::after { content: ':'; }
+.controlsGrid .tagSelect.active select { width: auto; min-height: 0; color: var(--vscode-textLink-foreground); font-weight: 600; border: 0; background: transparent; padding: 3px 6px 3px 4px; margin: 0; font-size: 0.88em; border-radius: 0; outline: none; cursor: pointer; }
 .controlsGrid .tagSelect select option { background: var(--vscode-dropdown-background, var(--vscode-editor-background)); color: var(--vscode-dropdown-foreground, var(--vscode-editor-foreground)); font-weight: normal; }
 .controlsGrid .dynamicToggle { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; max-width: 100%; padding: 3px 10px; border: 1px dashed var(--manager-border); border-radius: 14px; font-size: .88em; color: var(--vscode-descriptionForeground); cursor: pointer; user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .controlsGrid .dynamicToggle:hover { border-style: solid; background: var(--manager-subtle); }
@@ -56,7 +60,7 @@ select, input[type=search], .field input { width: 100%; min-height: 28px; border
 .cards { min-width: calc(80ch + 32px); font-family: var(--vscode-editor-font-family); font-size: .92rem; }
 .card + .card { margin-top: 6px; }
 .cardRow { display: flex; align-items: stretch; width: 100%; border: 1px solid var(--manager-border); }
-.cardGutter { flex: 0 0 32px; width: 32px; display: flex; align-items: center; justify-content: center; background: var(--manager-subtle); border-right: 1px solid var(--manager-border); font-family: var(--vscode-editor-font-family); font-size: .84em; font-weight: 600; color: var(--vscode-descriptionForeground); user-select: none; text-align: center; }
+.cardGutter { position: sticky; left: 0; z-index: 2; flex: 0 0 32px; width: 32px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--vscode-editor-foreground) 5%, var(--vscode-editor-background)); border-right: 1px solid var(--manager-border); font-family: var(--vscode-editor-font-family); font-size: .84em; font-weight: 600; color: var(--vscode-descriptionForeground); user-select: none; text-align: center; }
 .cardGutter:hover { color: var(--vscode-editor-foreground); background: color-mix(in srgb, var(--vscode-editor-foreground) 8%, transparent); }
 .cardScroller { width: 100%; overflow: visible; padding: 0; flex: 1 1 auto; min-width: 0; }
 .fieldGrid { display: grid; grid-template-columns: repeat(80, minmax(0, 1fr)); width: 100%; }
@@ -64,8 +68,8 @@ select, input[type=search], .field input { width: 100%; min-height: 28px; border
 .field > span { min-height: 1.6em; overflow: hidden; padding: 1px 3px; border: 0; border-bottom: 1px solid var(--manager-border); background: var(--manager-subtle); color: var(--vscode-descriptionForeground); text-overflow: ellipsis; white-space: nowrap; font-family: var(--vscode-editor-font-family); font-size: .93em; line-height: 1.5; text-align: center; }
 .field + .field > span { border-left: 1px solid var(--manager-border); }
 .field > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); }
-.fieldEditor { display: flex; min-width: 0; border-left: 2px solid transparent; }
-.fieldEditor.changed { border-left-color: var(--vscode-editorGutter-modifiedBackground, var(--vscode-focusBorder)); }
+.fieldEditor { display: flex; min-width: 0; }
+.fieldEditor.changed { box-shadow: inset 2px 0 0 var(--vscode-editorGutter-modifiedBackground, var(--vscode-focusBorder)); }
 .fieldEditor.changed > input { background: color-mix(in srgb, var(--vscode-editorGutter-modifiedBackground, var(--vscode-focusBorder)) 8%, var(--vscode-input-background)); }
 .fieldChoicesToggle { flex: 0 0 20px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-bottom: 1px solid var(--vscode-input-border, var(--manager-border)); border-radius: 0; color: var(--vscode-descriptionForeground); background: var(--vscode-input-background); }
 .fieldChoicesToggle:hover:not(:disabled) { color: var(--vscode-input-foreground); background: var(--manager-subtle); }
@@ -74,6 +78,7 @@ select, input[type=search], .field input { width: 100%; min-height: 28px; border
 .fieldChoices [role=option] { min-height: 28px; padding: 4px 8px; cursor: pointer; overflow-wrap: anywhere; }
 .fieldChoices [role=option][aria-selected=true] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
 .fieldEditor > input, .fieldEditor > select { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 1.95em; padding: 1px 2px; border-radius: 0; border: 0; border-bottom: 1px solid var(--vscode-input-border, var(--manager-border)); background: var(--vscode-input-background); color: var(--vscode-input-foreground); font-family: var(--vscode-editor-font-family); font-size: 1em; text-align: center; }
+.field.fullCard > span, .field.fullCard .fieldEditor > input { text-align: start; padding-inline-start: 6px; }
 .field + .field .fieldEditor > input, .field + .field .fieldEditor > select { border-left: 1px solid var(--manager-border); }
 .field.disabled { opacity: 1; }
 .field.disabled > span { opacity: .75; }
@@ -95,7 +100,9 @@ select, input[type=search], .field input { width: 100%; min-height: 28px; border
 .detailEmpty { margin: 0; padding: 12px; color: var(--vscode-descriptionForeground); }
 .conditionCount { font-size: .86em; border: 1px solid var(--manager-border); border-radius: 3px; padding: 1px 5px; overflow-wrap: anywhere; }
 .manualConditions { margin: 0; padding: 10px 12px; font-size: .95em; line-height: 1.5; overflow-wrap: anywhere; }
-.changePreview { margin: 8px 0; padding: 8px; border: 1px solid var(--manager-border); overflow-wrap: anywhere; }
+.changePreview { margin: 8px 0; padding: 8px; border: 1px solid var(--manager-border); border-radius: 3px; overflow-wrap: anywhere; }
+.changePreview.destructive { border-color: var(--vscode-editorWarning-foreground); }
+.changePreview summary { cursor: pointer; font-weight: 600; }
 .changePreview h3 { margin: 0 0 4px; font-size: inherit; }
 .changePreview ul { margin: 4px 0; padding-left: 20px; }
 .iconButton { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; padding: 4px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: inherit; }

@@ -14,8 +14,12 @@ function escaped(value: string): string {
 function HighlightedText({ text, query }: { text: string; query: string }): React.JSX.Element {
     const needle = query.trim();
     if (!needle) return <>{text}</>;
-    const pieces = text.split(new RegExp(`(${escaped(needle)})`, 'ig'));
-    return <>{pieces.map((piece, index) => piece.toLocaleLowerCase() === needle.toLocaleLowerCase()
+    const rawTokens = needle.split(/[\s_-]+/).map(t => t.replace(/^\*/, '')).filter(t => t.length >= 2);
+    const terms = [...new Set([needle, ...rawTokens])].filter(Boolean).sort((a, b) => b.length - a.length);
+    if (!terms.length) return <>{text}</>;
+    const pattern = new RegExp(`(${terms.map(escaped).join('|')})`, 'ig');
+    const pieces = text.split(pattern);
+    return <>{pieces.map((piece, index) => index % 2 === 1
         ? <mark key={`${piece}-${index}`}>{piece}</mark>
         : <React.Fragment key={`${piece}-${index}`}>{piece}</React.Fragment>)}</>;
 }
@@ -23,6 +27,7 @@ function HighlightedText({ text, query }: { text: string; query: string }): Reac
 interface SearchPopoverProps {
     query: string;
     submittedQuery: string;
+    truncated?: boolean;
     mode: ManualSearchMode;
     language: ManualLanguage;
     results: ManualSearchResult[];
@@ -38,7 +43,7 @@ interface SearchPopoverProps {
 }
 
 export function SearchPopover({
-    query, submittedQuery, mode, language, results, pending, error, messages,
+    query, submittedQuery, truncated, mode, language, results, pending, error, messages,
     searchButtonRef, onQueryChange, onModeChange, onSubmit, onNavigate, onClose,
 }: SearchPopoverProps): React.JSX.Element {
     const rootRef = useRef<HTMLElement>(null);
@@ -48,6 +53,9 @@ export function SearchPopover({
     const isKeyword = mode !== 'fulltext';
     useEffect(() => { inputRef.current?.focus(); inputRef.current?.select(); }, []);
     useEffect(() => setActiveIndex(index => Math.min(index, Math.max(0, results.length - 1))), [results.length]);
+    useEffect(() => {
+        if (results.length) document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
+    }, [activeIndex, listId, results.length]);
 
     // Close when pressing outside the popover; ignore the toolbar search toggle (it owns open/close).
     useEffect(() => {
@@ -69,6 +77,7 @@ export function SearchPopover({
         onClose();
     };
     const onKeyDown = (event: React.KeyboardEvent) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
         if (event.key === 'ArrowDown') { event.preventDefault(); setActiveIndex(index => results.length ? (index + 1) % results.length : 0); return; }
         if (event.key === 'ArrowUp') { event.preventDefault(); setActiveIndex(index => results.length ? (index - 1 + results.length) % results.length : 0); return; }
@@ -91,7 +100,7 @@ export function SearchPopover({
         || (showSearching
             ? messages.searching
             : (submittedQuery
-                ? (results.length ? messages.resultCount(results.length) : messages.noResults)
+                ? (truncated ? messages.truncated : results.length ? messages.resultCount(results.length) : messages.noResults)
                 : (hint || messages.searchHint)));
 
     return <section
@@ -111,40 +120,61 @@ export function SearchPopover({
                     aria-controls={listId}
                     aria-expanded={results.length > 0}
                     aria-activedescendant={results.length ? `${listId}-${activeIndex}` : undefined}
-                    placeholder={messages.searchManuals}
+                    placeholder={isKeyword ? messages.searchModeKeyword : messages.searchManuals}
                     value={query}
                     onChange={event => onQueryChange(event.currentTarget.value)}
                 />
                 <button
                     type="button"
                     className="reader-search-mode-toggle"
-                    aria-pressed={isKeyword}
+                    aria-pressed={!isKeyword}
                     aria-label={isKeyword ? messages.searchModeKeywordTitle : messages.searchModeFulltextTitle}
                     title={isKeyword ? messages.searchModeKeywordTitle : messages.searchModeFulltextTitle}
                     onClick={() => onModeChange(isKeyword ? 'fulltext' : 'keyword')}
                 >
-                    {isKeyword ? messages.searchModeKeyword : messages.searchModeFulltext}
+                    {messages.searchModeFulltext}
                 </button>
+                <div className="reader-search-summary" role={error ? 'alert' : 'status'}>
+                    <span>{summary}</span>
+                    {isKeyword && submittedQuery && !pending && !error && results.length === 0 ? (
+                        <button
+                            type="button"
+                            className="reader-search-expand"
+                            onClick={() => onModeChange('fulltext')}
+                        >
+                            {messages.searchExpandExcerpts}
+                        </button>
+                    ) : null}
+                </div>
             </div>
-        </div>
-        <div className="reader-search-summary" role={error ? 'alert' : 'status'}>
-            {summary}
         </div>
         <div className="reader-search-results" id={listId} role="listbox" aria-label={messages.searchResults}>
             {results.map((result, index) => {
                 const title = language === 'zh' && result.titleZh ? result.titleZh : result.titleEn;
+                const needle = query.trim().toLowerCase();
+                const alternate = title === result.titleEn ? result.titleZh : result.titleEn;
+                const matched = result.matchedKeyword || result.location.matchedKeyword;
+                const explanation = title.toLowerCase().includes(needle) ? undefined :
+                    alternate?.toLowerCase().includes(needle) ? alternate :
+                        matched && !title.toLowerCase().includes(matched.toLowerCase()) ? matched : undefined;
                 return <button
                     id={`${listId}-${index}`}
                     type="button"
                     role="option"
+                    title={[...new Set([title, alternate, explanation && matched, result.volumeTitle])].filter(Boolean).join(' · ')}
                     aria-selected={index === activeIndex}
                     key={`${result.location.manualId}:${result.location.sectionId}`}
-                    onMouseMove={() => setActiveIndex(index)}
+                    onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => choose(index)}
                 >
                     <strong><HighlightedText text={title} query={query} /></strong>
-                    {result.volumeTitle ? <small className="reader-search-location">{result.volumeTitle}</small> : null}
-                    {result.preview ? <small><HighlightedText text={result.preview} query={query} /></small> : null}
+                    {explanation && <small><HighlightedText text={explanation} query={query} /></small>}
+                    {(result.volumeLabel || result.volumeTitle || result.chapterTitle) ? (
+                        <small className="reader-search-location">
+                            {[result.volumeLabel || result.volumeTitle, result.chapterTitle].filter(Boolean).join(' · ')}
+                        </small>
+                    ) : null}
+                    {!isKeyword && result.preview ? <small><HighlightedText text={result.preview} query={query} /></small> : null}
                 </button>;
             })}
         </div>

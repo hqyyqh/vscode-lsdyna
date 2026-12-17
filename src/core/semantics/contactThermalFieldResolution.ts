@@ -2,13 +2,15 @@ import type { FieldContext } from '../parser/fieldContext';
 import { keywordInputFormat } from '../parser/inputFormat';
 import { detectRecordFormat, formattedFields, readRecordField } from '../edit/keywordRecordSerializer';
 import { contactThermalBinding, contactThermalParameterCount, selectContactMechanicalRecords, contactThermalAllowed } from './contactThermal';
-import { nativeControlResolver } from './nativeParameterContext';
+import { nativeControlResolver } from './nativeControlResolver';
 import { getCatalogInputFormCatalogV4 } from "./catalogInputFormCatalogV4";
 import type { CardResolution, KeywordLookup } from '../keywordSchema';
 import { nativeCoversCondition } from './nativeRuleCoverage';
 
+type ReadPrefixLayout = typeof import('../keywordSchema').getVerifiedPrefixLayout;
+
 /** The imported manual composition owns both manager and Hover parameter rows. */
-export function renderContactThermalCards(lookup: KeywordLookup | null, observedDataLines: string[],
+export function renderContactThermalCards(lookup: KeywordLookup | null, observedDataLines: string[], getVerifiedPrefixLayout: ReadPrefixLayout,
     options: Partial<Pick<FieldContext, 'keywordText' | 'globalInputFormat' | 'parameterContext' | 'recordLines'>> = {}) {
     const binding = lookup && contactThermalBinding(lookup.inputName);
     if (!binding) return null;
@@ -22,7 +24,6 @@ export function renderContactThermalCards(lookup: KeywordLookup | null, observed
     const fail = (reason: string) => ({cards:[], prefixCardCount:0, reason, requiresManualLayout:true});
     const form = getCatalogInputFormCatalogV4().formForKeyword(lookup.inputName);
     if (!form || form.source.isUnauditedDiagnostic || !form.source.conservationSatisfied) return fail('contact-thermal-source-unverified');
-    const {getVerifiedPrefixLayout} = require('../keywordSchema');
     const prefix = getVerifiedPrefixLayout(lookup, observedDataLines);
     if (!['none','verified'].includes(prefix.status)) return fail('contact-thermal-prefix-unverified');
     let cards = [...prefix.cards, ...lookup.entry.c];
@@ -56,8 +57,8 @@ export function renderContactThermalCards(lookup: KeywordLookup | null, observed
     return {cards, prefixCardCount:prefix.cards.length, reason:undefined, requiresManualLayout};
 }
 
-export function resolveContactThermalFieldCard(context: FieldContext, lookup: KeywordLookup | null): CardResolution | null {
-    const rendered = renderContactThermalCards(lookup, context.observedDataLines, context);
+export function resolveContactThermalFieldCard(context: FieldContext, lookup: KeywordLookup | null, getVerifiedPrefixLayout: ReadPrefixLayout): CardResolution | null {
+    const rendered = renderContactThermalCards(lookup, context.observedDataLines, getVerifiedPrefixLayout, context);
     if (!rendered) return null;
     const fail = (reason: string): CardResolution => ({status:'unresolved',reason});
     const ordinal = context.dataLineOrdinal;

@@ -147,3 +147,32 @@ describe('project contracts', () => {
         ]);
     });
 });
+
+describe('compiled extension dependencies', () => {
+    it('keeps local runtime imports acyclic and core independent of the client', () => {
+        const ts = require('typescript');
+        const root = path.resolve(__dirname, '../../..');
+        const out = path.join(root, 'out');
+        const visited = new Set(), active = new Set();
+        function visit(file) {
+            assert.ok(!active.has(file), 'Runtime cycle: ' + [...active, file].join(' -> '));
+            if (visited.has(file)) return;
+            active.add(file);
+            const source = fs.readFileSync(file, 'utf8');
+            for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+                if (!fileName.startsWith('.')) continue;
+                const target = require.resolve(path.resolve(path.dirname(file), fileName));
+                const from = path.relative(out, file).split(path.sep);
+                const to = path.relative(out, target).split(path.sep);
+                if (from[0] === 'core') assert.ok(!['client', 'extension.js'].includes(to[0]), file + ' -> ' + target);
+                if (target.endsWith('.js') && to[0] !== '..') visit(target);
+            }
+            active.delete(file);
+            visited.add(file);
+        }
+        for (const name of fs.globSync('src/**/*.ts', { cwd: root })) {
+            if (!name.endsWith('.d.ts')) visit(path.join(out, name.slice(4, -3) + '.js'));
+        }
+        assert.ok(visited.size > 0);
+    });
+});

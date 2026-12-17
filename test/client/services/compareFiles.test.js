@@ -23,9 +23,12 @@ describe('compareFiles',()=>{
   for(const key of ['workspaceFolders','getWorkspaceFolder']){if(Object.hasOwn(workspaceSaved,key))v.workspace[key]=workspaceSaved[key];else delete v.workspace[key];}
   if(folderPickSaved===undefined)delete v.window.showWorkspaceFolderPick;else v.window.showWorkspaceFolderPick=folderPickSaved;
  });
- it('keeps the captured right file when tabs change and shows dirty full-path candidates',async()=>{
+ it('keeps the captured right file and shows dirty status with the path on demand',async()=>{
   v.window.showQuickPick=async(items,opts)=>{picks.push({items,opts});v.window.tabGroups.activeTabGroup.activeTab=v.window.tabGroups.all[0].tabs[1];return items[0];};
-  await compareFiles();assert.deepEqual(calls[0],['vscode.diff',b,a]);assert.equal(picks[0].items[0].description,b.fsPath);assert(picks[0].items[0].detail);assert.equal(picks[0].items.length,2);
+  await compareFiles();assert.deepEqual(calls[0],['vscode.diff',b,a]);assert.equal(picks[0].items.length,2);
+  const item=picks[0].items[0];
+  assert.equal(item.description,require('../../../out/core/i18n').get('compareDirty'));
+  assert.equal(item.detail,undefined);assert(item.buttons[0].tooltip.includes(b.fsPath));
  });
  it('cancels without opening a comparison',async()=>{v.window.showQuickPick=async()=>undefined;await compareFiles();assert.equal(calls.length,0);});
  it('browses disk and refuses the same file',async()=>{v.window.showQuickPick=async items=>items.at(-1);v.window.showOpenDialog=async()=>[a];await compareFiles();assert.equal(calls.length,0);assert.equal(warnings.length,1);});

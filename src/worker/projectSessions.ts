@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { keywordPageRows } from './keywordPageRows';
 import { randomUUID } from 'node:crypto';
 import { entityFilesUnchanged } from '../core/cache/entityFileRevision';
 import { INDEX_PROTOCOL_VERSION, assertIndexPayload, boundedIndexPage, indexJsonBytes } from '../shared/indexPages';
@@ -6,16 +7,15 @@ const { throwIfCancellationRequested, createCancellationError } = require('../co
 const { estimateMemorySize } = require('../core/cache/memorySize');
 
 type State = 'scanning' | 'complete' | 'incomplete' | 'cancelled' | 'stale';
-type Entry = {
+export type Entry = {
     id: string; key: string; rootFile: string; generation: number; state: State;
     subscribers: Set<string>; token: { isCancellationRequested: boolean };
     rows: Map<string, { sequence: number; value: any; bytes: number }>;
     sequence: number; bytes: number; snapshot?: any; error?: string; ready: Promise<void>;
     includeGraphOnly: boolean; completedBlocks: WeakSet<object>;
     manifest?: { files: { file: string; revision: string }[]; paths: [string, string[]][]; includes: any[]; sequence: number };
-    published?: boolean;
-    viewerProgress?: any;
-    reconcileChanges?: boolean;
+    published?: boolean; viewerProgress?: any; reconcileChanges?: boolean;
+    hints?: { count: number; files?: Entry['manifest']['files']; directories: Map<string, string>; targets: Map<string, string> };
     ownedSizes: Map<string, number>; ownedBytes: number;
     unpublishedOwnership?: Set<string>;
     lastAccess: number;
@@ -198,7 +198,7 @@ export class ProjectSessions {
     private retire(entry: Entry, retainStructure = false) {
         const retain = retainStructure && !!entry.snapshot;
         entry.token.isCancellationRequested = true;
-        entry.state = 'stale';
+        entry.state = 'stale'; entry.hints = undefined;
         entry.viewerProgress = undefined;
         entry.rows.clear(); entry.bytes = 0;
         if (!retain) {
@@ -307,7 +307,7 @@ export class ProjectSessions {
                         current.rows.clear(); current.bytes = 0; current.sequence = 0; current.committed = 0;
                         current.ownedSizes.clear(); current.ownedBytes = 0;
                         current.unpublishedOwnership = undefined; previousFileIndexes?.clear();
-                        current.pending.clear(); current.fileOrder.clear();
+                        current.pending.clear(); current.fileOrder.clear(); current.hints = undefined;
                         if (previous) await current.store.abandon(previous);
                         if (current.store) current.build = await current.store.begin('project-view:' + current.id,
                             String(current.generation), current.token);
@@ -323,7 +323,7 @@ export class ProjectSessions {
                 }
                 current.unpublishedOwnership = undefined;
                 previousFileIndexes?.clear();
-                current.snapshot = snapshot;
+                current.snapshot = snapshot; current.hints = undefined;
                 current.viewerProgress = undefined;
                 if (viewKey && current.build?.key === viewKey && !snapshot.failedFiles?.length &&
                     (snapshot.fileIndexes.size + snapshot.graph.includeOccurrences.length) * 128 <= this.maxBytes / 4) {
@@ -425,7 +425,7 @@ export class ProjectSessions {
             if (entry.committed !== revision) return { state: 'stale', reason: 'revision' };
             const header = { state: entry.state, revision, generation: entry.generation, total: stored.total,
                 complete: entry.state === 'complete', next: 0 };
-            const rows = boundedIndexPage(stored.values, header);
+            const rows = boundedIndexPage(keywordPageRows(entry, request, stored.values), header);
             return assertIndexPayload({ ...header, rows, next: offset + rows.length < stored.total ? offset + rows.length : undefined });
         }
         const { resolveKeywordCategory, getCategory } = require('../core/keywordCategory');
@@ -465,7 +465,7 @@ export class ProjectSessions {
         }
         const header = { state: entry.state, revision: entry.sequence, generation: entry.generation,
             total: values.length, complete: entry.state === 'complete', next: 0 };
-        const rows = boundedIndexPage(values.slice(offset), header);
+        const rows = boundedIndexPage(keywordPageRows(entry, request, values.slice(offset)), header);
         return assertIndexPayload({ ...header, rows, next: offset + rows.length < values.length ? offset + rows.length : undefined });
     }
 

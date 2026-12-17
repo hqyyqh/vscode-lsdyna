@@ -1510,14 +1510,14 @@ function hasPotentialManualFieldReference(options) {
 }
 
 function hasPotentialFieldReference(options) {
-    const native = require('./registryReferenceScanner');
+    const native = require('./nativeFieldReferenceInfo');
     if (native.getCatalogFieldReferenceInfo(options)) return true;
     return !native.nativeReferenceCoversField(options) && hasPotentialManualFieldReference(options);
 }
 
 function getActionableFieldReferenceInfo(options) {
     // Native links include their own definition/reference and value-branch semantics.
-    const native = require('./registryReferenceScanner');
+    const native = require('./nativeFieldReferenceInfo');
     const nativeInfo = native.getCatalogFieldReferenceInfo(options);
     if (nativeInfo || native.nativeReferenceCoversField(options)) return nativeInfo;
     return getRegistryApprovedFieldReferenceInfo(options);
