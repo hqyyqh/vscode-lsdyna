@@ -4,6 +4,7 @@ const assert = require('assert');
 const { fakeDoc, vscodeMock } = require("../../support/helpers");
 const { handleLineCommentToggle, setFileIndexForTesting } = require("../../../src/extension")._internals;
 const {
+    scanOpaqueLineEnds,
     planLineCommentToggle,
     LINE_COMMENT_TOGGLE_LIMITS,
 } = require("../../../src/core/edit/lineCommentToggle");
@@ -373,8 +374,10 @@ describe('LS-DYNA line comment toggle planner', () => {
             setFileIndexForTesting(filePath, null);
         }
     });
+});
 
-    it('rejects active plus deep opaque selections when bounded fallback cannot prove the range', async () => {
+describe('Long LS-DYNA comment ranges', () => {
+    it('protects deep opaque text and toggles only the following keyword without an index', async () => {
         const lines = ['*COMMENT'];
         for (let line = 1; line <= 300; line++) lines.push(`hidden ${line}`);
         lines.push('*NODE');
@@ -385,14 +388,134 @@ describe('LS-DYNA line comment toggle planner', () => {
             new vscodeMock.Position(258, 0),
             new vscodeMock.Position(301, lines[301].length),
         );
-        let editCalls = 0;
+        const edits = [];
         const editor = {
-            document,
-            selections: [selection],
-            async edit() { editCalls++; return true; },
+            document, selections: [selection],
+            async edit(callback) {
+                callback({ insert: (pos, text) => edits.push([pos.line, text]) });
+                return true;
+            },
         };
-
-        assert.equal(await handleLineCommentToggle(editor), false);
-        assert.equal(editCalls, 0);
+        assert.equal(await handleLineCommentToggle(editor), true);
+        assert.deepEqual(edits, [[301, '*COMMENT ']]);
     });
+
+    for (const [first, last] of [[255, 258], [257, 257], [1, 89], [1, 90], [1, 91], [1, 1000], [4096, 4097], [1, 10000]]) {
+        it(`shares a live scan for data lines ${first} through ${last}`, async () => {
+            const document = fakeDoc('*CONSTRAINED_RIGID_BODIES' + '\n    141001    101401         0'.repeat(last), '/test/long.key');
+            document.languageId = 'lsdyna';
+            const lineAt = document.lineAt.bind(document);
+            let reads = 0;
+            document.lineAt = line => { reads++; return lineAt(line); };
+            const edits = [];
+            const editor = {
+                document, selections: [new vscodeMock.Selection(
+                    new vscodeMock.Position(first, 0), new vscodeMock.Position(last, 1))],
+                async edit(callback) {
+                    callback({ insert: (pos, text) => edits.push([pos.line, pos.character, text]) });
+                    return true;
+                },
+            };
+            assert.equal(await handleLineCommentToggle(editor), true);
+            assert.equal(reads, last + 1);
+            assert.equal(edits.length, last - first + 1);
+            assert.deepEqual(edits[0], [first, 0, '$']);
+        });
+    }
+});
+
+describe('Live comment scan safety', () => {
+    function resolve(targets, read, lookup) {
+        const scan = scanOpaqueLineEnds(targets.map(line => ({ line, text: read(line) })), read, lookup);
+        let step;
+        do { step = scan.next(); } while (!step.done);
+        return step.value;
+    }
+
+    it('shares sparse ranges, skips gaps and falls back on incomplete COMMENT metadata', () => {
+        const boundaries = new Map([[50, '*NODE'], [500, '*COMMENT_NOECHO'], [9000, '*ELEMENT_SHELL']]);
+        const seen = new Set();
+        const states = resolve([307, 850, 900, 9001], line => {
+            assert(!seen.has(line));
+            seen.add(line);
+            return boundaries.get(line) || '    *NODE';
+        }, line => line === 900 ? { startLine: 500, endLine: 910, keyword: '*COMMENT_NOECHO' } : null);
+        assert.deepEqual(states.map(s => s.state), ['active', 'opaque', 'opaque', 'active']);
+        assert(!seen.has(8999) && !seen.has(499));
+    });
+
+    it('yields on very deep scans and preserves unknown on a read failure or oversized line', () => {
+        const scan = scanOpaqueLineEnds([{ line: 1000000, text: '1' }], () => '1');
+        assert.equal(scan.next().done, false);
+        scan.return();
+        assert.equal(resolve([1], line => { if (!line) throw Error('read'); return '1'; })[0].reason, 'line-read-failed');
+        assert.equal(resolve([1], line => line ? '1' : 'x'.repeat(65537))[0].reason, 'line-budget-exceeded');
+    });
+
+    it('ignores stale indexes and cancels the first of two overlapping scans', async () => {
+        const file = '/test/overlap.key';
+        const document = fakeDoc('*NODE' + '\n1'.repeat(1000), file);
+        document.languageId = 'lsdyna';
+        document.version = 3;
+        const pos = new vscodeMock.Position(1000, 0);
+        let edits = 0;
+        const editor = {
+            document, selections: [new vscodeMock.Selection(pos, pos)],
+            async edit() { edits++; return true; },
+        };
+        setFileIndexForTesting(file, {
+            documentVersion: 2,
+            keywordBlocks: [{ startLine: 0, endLine: 1000, opaqueKind: 'comment', opaqueStartCharacter: 8 }],
+        });
+        try {
+            const first = handleLineCommentToggle(editor);
+            const second = handleLineCommentToggle(editor);
+            assert.deepEqual(await Promise.all([first, second]), [false, true]);
+            assert.equal(edits, 1);
+        } finally {
+            setFileIndexForTesting(file, null);
+        }
+    });
+
+    for (const change of ['version', 'selection', 'closed', 'read failure', 'cancel']) {
+        it(`applies nothing after ${change} during a scan`, async () => {
+            const document = fakeDoc('*NODE' + '\n1'.repeat(1000), '/test/scan.key');
+            document.languageId = 'lsdyna';
+            document.version = 1;
+            const pos = new vscodeMock.Position(1000, 0);
+            let edits = 0;
+            const editor = { document, selections: [new vscodeMock.Selection(pos, pos)], edit() { edits++; } };
+            const read = document.lineAt.bind(document);
+            const original = vscodeMock.window.withProgress;
+            const location = vscodeMock.ProgressLocation;
+            let time = 0;
+            const clock = Object.getOwnPropertyDescriptor(performance, 'now');
+            try {
+                if (change === 'cancel') {
+                    Object.defineProperty(performance, 'now', { configurable: true, value: () => time });
+                    vscodeMock.ProgressLocation = { Notification: 15 };
+                    vscodeMock.window.withProgress = (_, task) => task({}, { isCancellationRequested: true });
+                }
+                document.lineAt = line => {
+                    if (line === 998) {
+                        if (change === 'version') document.version++;
+                        if (change === 'selection') editor.selections = [];
+                        if (change === 'closed') document.isClosed = true;
+                        if (change === 'read failure') throw Error('read');
+                        time = 350;
+                    }
+                    return read(line);
+                };
+                assert.equal(await handleLineCommentToggle(editor), false);
+                assert.equal(edits, 0);
+            } finally {
+                if (change === 'cancel') {
+                    if (clock) Object.defineProperty(performance, 'now', clock);
+                    else delete performance.now;
+                    vscodeMock.window.withProgress = original;
+                    vscodeMock.ProgressLocation = location;
+                }
+            }
+        });
+    }
 });

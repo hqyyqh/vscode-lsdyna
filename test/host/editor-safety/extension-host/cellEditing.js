@@ -321,20 +321,32 @@ async function assertEmptyFieldTypingAlignsWithoutTab() {
     const guard = extension.exports._internals.ensureCardCellEditGuard();
     const boundaryTarget = guard.getEmptyCellTypeTarget(document, editor.selection, '9');
     assert.ok(boundaryTarget, 'shared-boundary target should resolve');
-    assert.strictEqual(boundaryTarget.fieldIndex, 7);
-    assert.strictEqual(boundaryTarget.ambiguousPreviousFieldIndex, 6);
-    guard.markAp(document, 4, 6, 70);
-
+    assert.strictEqual(boundaryTarget.fieldIndex, 6);
+    const type = text => vscode.commands.executeCommand('type', { text });
+    await type('9');
+    assert.strictEqual(document.lineAt(4).text.slice(60, 70).trim(), '952005019');
+    await type('6');
+    const full = document.getText();
+    assert.strictEqual(document.lineAt(4).text.slice(60, 70), '9520050196');
+    await assertNumericFieldFeedback(editor);
+    assert.strictEqual(document.getText(), full, 'overflow must never spill into the next cell');
+    await vscode.commands.executeCommand('undo');
+    assert.strictEqual(document.getText(), original);
+    editor.selection = new vscode.Selection(4, 70, 4, 70);
+    const keyboard = await connectWorkbenchDevTools();
+    try {
+        await waitForRendererEditorFocus(keyboard);
+        await dispatchRendererKey(keyboard, ' ', 'Space', 32);
+        await waitForAssertion(() => assert.strictEqual(guard.getNav(document)?.fieldIndex, 7));
+    } finally {
+        keyboard.close();
+    }
+    assert.strictEqual(document.getText(), original);
+    assert.strictEqual(document.isDirty, false);
+    assert.strictEqual(guard.getNav(document).fieldIndex, 7);
     let typed = '9';
-    await runInlineEditChoice(
-        () => vscode.commands.executeCommand('type', { text: typed }),
-        'Write next field',
-        ['selectNextSuggestion', 'acceptSelectedSuggestion'],
-    );
-    await waitForAssertion(() => {
-        assert.strictEqual(document.lineAt(4).text.slice(70, 80).trim(), typed);
-        assert.strictEqual(document.lineAt(4).text.slice(0, 70), sourceLine);
-    });
+    await type(typed);
+    assert.strictEqual(document.lineAt(4).text.slice(70, 80).trim(), typed);
 
     for (const character of '6200301') {
         typed += character;
@@ -352,35 +364,89 @@ async function assertEmptyFieldTypingAlignsWithoutTab() {
     assert.strictEqual(document.getText(), original);
     assert.strictEqual(document.isDirty, false);
 
-    // Keep accepting fast numeric input while the original suggestion widget is
-    // open; once the previous field overflows, the next-field meaning is unique.
-    editor.selection = new vscode.Selection(4, 70, 4, 70);
-    await vscode.commands.executeCommand('type', { text: '9' });
-    await new Promise(resolve => setTimeout(resolve, 75));
-    assert.strictEqual(document.getText(), original);
-    await vscode.commands.executeCommand('type', { text: '6' });
-    await new Promise(resolve => setTimeout(resolve, 75));
-    assert.strictEqual(document.getText(), original);
-    await vscode.commands.executeCommand('type', { text: '2' });
-    await waitForAssertion(() => {
-        assert.strictEqual(document.lineAt(4).text.slice(70, 80).trim(), '962');
-        assert.strictEqual(document.lineAt(4).text.slice(0, 70), sourceLine);
-    });
-
-    let fastTyped = '962';
-    for (const character of '00301') {
-        fastTyped += character;
-        await vscode.commands.executeCommand('type', { text: character });
-        await waitForAssertion(() => {
-            assert.strictEqual(document.lineAt(4).text.slice(70, 80).trim(), fastTyped);
-            assert.strictEqual(document.lineAt(4).text.slice(0, 70), sourceLine);
-        });
-    }
-    assert.strictEqual(document.lineAt(4).text.slice(70, 80), '  96200301');
+    editor.selection = new vscode.Selection(4, 60, 4, 60);
+    await type(' ');
+    assert.strictEqual(editor.selection.active.character, 61);
+    await type(' ');
+    assert.strictEqual(editor.selection.active.character, 62);
+    await type('9');
+    await type('8');
+    assert.strictEqual(document.lineAt(4).text.slice(60, 70), '9895200501');
+    assert.strictEqual(editor.selection.active.character, 62);
     await vscode.commands.executeCommand('undo');
     assert.strictEqual(document.getText(), original);
     assert.strictEqual(document.isDirty, false);
 
+    await assertRapidFieldEntry(editor, document, original);
+    editor.selection = new vscode.Selection(4, 61, 4, 61);
+    await vscode.commands.executeCommand('extension.lsdynaSelectCell');
+    assert.ok(!editor.selection.isEmpty);
+    const aligned = document.getText();
+    assert.strictEqual(document.lineAt(4).text.trimEnd(), sourceLine);
+    await type(' ');
+    assert.strictEqual(document.getText(), aligned);
+    await type('7');
+    assert.strictEqual(document.lineAt(4).text.slice(60, 70).trim(), '7');
+    await vscode.commands.executeCommand('undo');
+    assert.strictEqual(document.getText(), aligned);
+    if (aligned !== original) await vscode.commands.executeCommand('undo');
+    assert.strictEqual(document.getText(), original);
+}
+
+async function assertNumericFieldFeedback(editor) {
+    const devTools = await connectWorkbenchDevTools();
+    try {
+        await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+        await waitForRendererEditorFocus(devTools);
+        await dispatchRendererKey(devTools, '2', 'Digit2', 50);
+        const language = process.env.LSDYNA_TEST_PLUGIN_LANGUAGE;
+        const chinese = (language && language !== 'auto' ? language : vscode.env.language) === 'zh-cn';
+        const check = async message => {
+            await waitForAssertion(async () => {
+                const bar = await devTools.call('Runtime.evaluate', {
+                    expression: "document.querySelector('.part.statusbar')?.innerText",
+                    returnByValue: true,
+                });
+                assert.ok(bar.result.value?.includes(message), bar.result.value);
+            });
+        };
+        await check(chinese ? '当前字段已满。按空格或 Tab 进入下一字段。'
+            : 'This field is full. Press Space or Tab to move to the next field.');
+        editor.selection = new vscode.Selection(4, 65, 4, 65);
+        await vscode.commands.executeCommand('type', { text: ' ' });
+        await check(chinese ? '数值中不能插入空格。请用方向键移动光标。'
+            : 'Spaces are not allowed inside a number. Use the arrow keys to move the cursor.');
+        const widget = await getRendererSuggestionWidget(devTools);
+        assert.ok(!widget || !widget.rows.length);
+        if (process.env.LSDYNA_CELL_UI_EVIDENCE === '1') {
+            const image = await devTools.call('Page.captureScreenshot', { format: 'png', fromSurface: true });
+            fs.writeFileSync(path.join(path.dirname(workspaceRoot), 'cell-feedback.png'), Buffer.from(image.data, 'base64'));
+        }
+    } finally {
+        devTools.close();
+    }
+}
+
+async function assertRapidFieldEntry(editor, document, original) {
+    // Actual renderer input without waiting for individual document changes.
+    editor.selection = new vscode.Selection(4, 70, 4, 70);
+    const rapid = await connectWorkbenchDevTools();
+    try {
+        await waitForRendererEditorFocus(rapid);
+        for (const key of '9 62003') {
+            await dispatchRendererKey(rapid, key, key === ' ' ? 'Space' : 'Digit' + key, key.charCodeAt(0));
+        }
+        await waitForAssertion(() => {
+            assert.strictEqual(document.lineAt(4).text.slice(60), ' 952005019     62003');
+        }, 4000);
+        await vscode.commands.executeCommand('undo');
+        assert.strictEqual(document.lineAt(4).text.slice(60).trim(), '952005019');
+        await vscode.commands.executeCommand('undo');
+        assert.strictEqual(document.getText(), original);
+        assert.strictEqual(document.isDirty, false);
+    } finally {
+        rapid.close();
+    }
 }
 
 async function assertLargeNodeBlockKeepsSchemaAfterEdit() {

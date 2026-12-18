@@ -18,6 +18,7 @@ const {
     alignLineInPlace,
     clearCellsIntersecting,
     planMergeCellLeft,
+    planCellSpace,
     applyInCellDelete,
     applyInCellInsert,
     navSelectionStart,
@@ -551,5 +552,28 @@ describe('cardCellModel', () => {
             assert.strictEqual(fieldIndexForTabNav(line, CARD3, 5), 0);
             assert.strictEqual(fieldIndexForTabNav(line, CARD3, 15), 1);
         });
+    });
+});
+
+describe('Space in fixed numeric fields', () => {
+    const card = [{ p: 0, w: 4, t: 1 }, { p: 4, w: 6, t: 'real' }];
+    const move = (line, index, caret) => planCellSpace(line, card, index, caret);
+    it('moves within padding, stops before data and never skips a blank field', () => {
+        assert.deepStrictEqual(move(' 123   456', 0, 4), { fieldIndex: 1, caret: 5 });
+        assert.strictEqual(move(' 123   456', 1, 5).caret, 6);
+        assert.strictEqual(move(' 123   456', 1, 7).caret, 7);
+        assert.strictEqual(move(' 123      ', 1, 9).caret, 9);
+        assert.strictEqual(move(' 123   456', 1, 8).blocked, 'cellSpaceInsideNumber');
+        assert.strictEqual(move(' 123   456', 1, 10).blocked, 'cellLastField');
+    });
+    it('establishes ownership without changing the column at EOF or before a full field', () => {
+        for (const line of [' 123', ' 123456789']) {
+            assert.deepStrictEqual(move(line, 0, 4), { fieldIndex: 1, caret: 4 });
+        }
+    });
+    it('leaves text and unknown types alone', () => {
+        for (const t of ['char', 'string', 0, undefined]) {
+            assert.strictEqual(planCellSpace(' abc', [{ p: 0, w: 4, t }], 0, 4), null);
+        }
     });
 });

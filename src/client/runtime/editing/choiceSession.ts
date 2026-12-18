@@ -107,7 +107,6 @@ function startInlineEditChoiceSession(
     lineNum,
     sourceText,
     choices,
-    options: { onType?: (...args: any[]) => any } = {},
 ) {
     if (!editor || !editor.document || !Array.isArray(choices) || choices.length === 0) {
         return Promise.resolve();
@@ -124,7 +123,6 @@ function startInlineEditChoiceSession(
         sourceText,
         position: new vscode.Position(position.line, position.character),
         choices,
-        onType: typeof options.onType === 'function' ? options.onType : null,
         presented: false,
     };
     setInlineEditChoiceSession(session);

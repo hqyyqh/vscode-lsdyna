@@ -8,6 +8,7 @@ import {
 const i18n = require('../../../core/i18n');
 const vscode = require('vscode');
 const { classifyKeywordLine, isKeywordCommentLine } = require('../../../core/parser/keywordLine');
+import { activeCellAtCaret } from '../../services/cardCellEditSession';
 const cardCellModel = require('../../../core/edit/cardCellModel');
 
 function getStatusDashboardLabels() {
@@ -230,7 +231,7 @@ function getDiagnosticsForUri(uri) {
     return vscode.languages.getDiagnostics(uri) || [];
 }
 
-function getStatusDashboardCursorContext(editor) {
+function getStatusDashboardCursorContext(editor, editable = true) {
     if (!editor || !editor.document || !editor.selection || !editor.selection.active) {
         return { keyword: '', fieldIndex: null, fieldCount: 0 };
     }
@@ -259,13 +260,15 @@ function getStatusDashboardCursorContext(editor) {
         return { keyword, fieldIndex: null, fieldCount: 0 };
     }
 
-    const character = editor.selection.active.character;
-    const fieldIndex = cardCellModel.fieldIndexAt(text, cardFields, character);
+    const activeIndex = editable ? activeCellAtCaret(editor, editor.selection.active, cardFields) : null;
+    const fieldIndex = activeIndex ?? cardCellModel.fieldIndexAt(text, cardFields,
+        editor.selection.start?.character ?? editor.selection.active.character);
 
     return {
         keyword,
         fieldIndex: fieldIndex + 1,
         fieldCount: cardFields.length,
+        activeCell: activeIndex === null ? undefined : cardFields[fieldIndex],
     };
 }
 

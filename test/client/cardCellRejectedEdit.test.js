@@ -5,7 +5,7 @@ const filename = path.resolve(__dirname, '../../src/client/runtime/editing');
 const source = ['cellEditing', 'compositionEdits', 'editChoices']
     .map(name => fs.readFileSync(path.join(filename, name + '.ts'), 'utf8')).join('\n');
 const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
-const names = ['undoOrRecoverMergedCellEdit', 'handleCardCellDelete', 'finalizeCardCellComposition', 'cancelCardCellComposition', 'startEmptyCellBoundaryTypeChoice', 'handleCardCellTypeWithNavigation'];
+const names = ['undoOrRecoverMergedCellEdit', 'handleCardCellDelete', 'finalizeCardCellComposition', 'cancelCardCellComposition', 'handleCardCellTypeWithNavigation'];
 const declarations = names.map(name => {
     const node = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
     assert.ok(node, `Missing current production handler: ${name}`);
@@ -24,7 +24,16 @@ describe('card cell callers preserve rejected edit state', () => {
         const guard = { clearNav() {}, shouldCellEditActive: () => true,
             markAp: () => { effects.marks++; }, planDelete: () => plan, planType: () => plan,
             getNav: () => ({ line: 0, fieldIndex: 0 }) };
-        const apply = async () => { effects.edits++; return outcome; };
+        if (flow === 'boundary') {
+            selection.active.character = 10;
+            plan.caret = 10;
+            plan.fieldIndex = 1;
+        }
+        const apply = async (...args) => {
+            if (flow === 'boundary') assert.equal(args[5].undoStopBefore, true);
+            effects.edits++;
+            return outcome;
+        };
         const compositions = new Map();
         const context = { module: { exports: {} }, lineFormattingState: { vimOwnsEditorInput: false },
             vscode: { window: { activeTextEditor: editor }, commands: { executeCommand: async (name, ...args) => {
@@ -34,7 +43,7 @@ describe('card cell callers preserve rejected edit state', () => {
             isLsdynaFile: () => true, isActiveLsdynaSemanticLocation: () => true, ensureCardCellEditGuard: () => guard,
             applyCardCellLineEdit: apply, applyCardCellLineDelete: apply,
             markCardCellA: () => { effects.marks++; }, rememberCardCellTypingSession: () => { effects.typing++; },
-            canContinueCardCellTypingSession: () => false, cardCellCompositions: compositions,
+            cardCellTypingSessions: new Map([[document, { navigating: true }]]), canContinueCardCellTypingSession: () => flow === 'boundary', cardCellCompositions: compositions,
             beginCardCellPostEditBarrier: () => () => { effects.released++; },
             beginCardCellOwnedEdit: () => { effects.owned++; }, endCardCellOwnedEdit: () => { effects.owned--; },
             readCardCellCompositionText: () => '9', planCardCellComposition: () => plan,
@@ -51,9 +60,7 @@ describe('card cell callers preserve rejected edit state', () => {
             const state = { editor, phase: 'composing', lineNum: 0, fieldIndex: 0, originalLine: 'original' };
             compositions.set(document, state);
             await handlers.finalizeCardCellComposition(document, state);
-        } else if (flow === 'boundary') await handlers.startEmptyCellBoundaryTypeChoice(editor,
-            { lineNum: 0, ambiguousPreviousFieldIndex: 0, fieldIndex: 1, caretCol: 1 }, '9', guard);
-        else await handlers.handleCardCellTypeWithNavigation({ text: '9' }, '9', editor, guard);
+        } else await handlers.handleCardCellTypeWithNavigation({ text: '9' }, '9', editor, guard);
         assert.equal(effects.edits, 1, `${flow} must reach the intended edit boundary`);
         assert.equal(effects.marks, outcome === false ? 0 : 1);
         assert.equal(effects.contextTrue, outcome === false ? 0 : 1);

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed / 改进
 
+- At a fixed-width field boundary, typing immediately after a value now extends it without prompting. After entering a number, press Space to move to the next field and keep its contents, or Tab to select it for replacement. The active field is highlighted.
+  在定宽字段交界处，紧接已有值输入即可续写，无需再选择写入哪个字段。输入数值后，按空格进入下一字段并保留原值，按 Tab 则选中下一字段以便替换。当前编辑的字段会高亮显示。
 - Manual search groups results by volume and distinguishes exact keyword matches, related entries and excerpts. Narrow panes keep the keyword and the matching text in view.
   手册搜索结果按卷分组，区分精确匹配的关键词、相关条目和正文摘录。侧栏较窄时仍能看清关键词和命中内容。
 - Long bilingual chapters open faster. The reader reuses prepared text and narrows the list of possible translations before matching each passage.
@@ -20,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed / 修复
 
+- Fixed an issue that could drop digits when typing quickly across fields. Once a field is full, extra digits no longer spill into the next field.
+  修复了跨字段快速输入时可能漏掉数字的问题。字段已满时，继续输入的数字不会写入下一字段。
 - Back and Forward now restore the reading position even after a quick chapter switch. Changing the reading language, text size or pane width keeps the same passage in view when a matching paragraph is available.
   快速切换手册章节后，使用“后退”或“前进”可回到离开时的阅读位置。切换阅读语言、调整字号或改变窗格宽度时，若能找到对应段落，阅读器会尽量保持该段落在原来的位置。
 - Fixed an editing issue where switching editors during an input method operation could cause Redo to run in the wrong editor.

@@ -114,9 +114,6 @@
     ]
   },
   "src/client/runtime/editing/editChoices.ts": {
-    "function startEmptyCellBoundaryTypeChoice": [
-      113
-    ],
     "function handleCardCellTypeWithNavigation": [
       103
     ]

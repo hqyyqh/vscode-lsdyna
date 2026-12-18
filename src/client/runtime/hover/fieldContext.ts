@@ -21,14 +21,24 @@ const {
     SemanticEvidenceResolver,
 } = require('../../../core/semantics/semanticEvidenceResolver');
 
-async function getCardInfoForDocumentLineWithSuggestAsync(document, lineNum, schema, options: any = {}) {
+function getCardInfoForDocumentLineWithSuggestAsync(document, lineNum, schema, options: any = {}) {
+    return resolveWithCheckpoints(document, options,
+        () => getCardInfoForDocumentLineWithSuggest(document, lineNum, schema, options));
+}
+
+export function resolveFieldContextAsync(document, lineNum, schema, options) {
+    return resolveWithCheckpoints(document, options,
+        () => fieldContextForLine(document, lineNum, schema, options));
+}
+
+async function resolveWithCheckpoints(document, options, read) {
     const version = document.version;
     let parameterRounds = 0;
     for (;;) {
         if (options.cancellationToken?.isCancellationRequested) return { cardInfo: null, reason: 'field-context-cancelled' };
-        if (document.version !== version) return { cardInfo: null, reason: 'field-context-version-changed' };
-        const result = getCardInfoForDocumentLineWithSuggest(document, lineNum, schema, options);
-        if (document.version !== version) return { cardInfo: null, reason: 'field-context-version-changed' };
+        if (document.isClosed || document.version !== version) return { cardInfo: null, reason: 'field-context-version-changed' };
+        const result = read();
+        if (document.isClosed || document.version !== version) return { cardInfo: null, reason: 'field-context-version-changed' };
         if (result.reason !== 'field-context-checkpoint-pending') {
             const parameters = nativeParameterContextForDocument(document);
             const changed = parameterRounds < 64 && await parameters?.flush?.();
@@ -37,7 +47,7 @@ async function getCardInfoForDocumentLineWithSuggestAsync(document, lineNum, sch
                 parameterRounds++;
                 continue;
             }
-            if (document.version !== version || options.cancellationToken?.isCancellationRequested)
+            if (document.isClosed || document.version !== version || options.cancellationToken?.isCancellationRequested)
                 return { cardInfo: null, reason: 'field-context-version-changed' };
             return result;
         }

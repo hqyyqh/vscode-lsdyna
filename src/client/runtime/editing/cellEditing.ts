@@ -1,5 +1,5 @@
 import {
-    canApplyDocumentEdit, isLsdynaFile,
+    canApplyDocumentEdit, hoverActionsState, isLsdynaFile,
 } from '../workspace';
 import {
     lineFormattingState,
@@ -8,7 +8,7 @@ import {
     inlineEditChoiceSession,
 } from './choiceState';
 import {
-    cancelInlineEditChoiceSession, handleCardCellTypeWithNavigation, startEmptyCellBoundaryTypeChoice,
+    cancelInlineEditChoiceSession, handleCardCellTypeWithNavigation,
 } from './editChoices';
 import {
     CARD_IME_CANCEL_SETTLE_MS, CARD_NATIVE_EDIT_SETTLE_MS, cardCellCompositions, markCardCellA,
@@ -25,11 +25,12 @@ import {
     applyCardCellLineEdit, finalizeCardCellComposition, undoOrRecoverMergedCellEdit,
 } from './compositionEdits';
 import {
-    autoIndentEditBarriers,
+    autoIndentEditBarriers, getCardFieldsForLine,
 } from '../hover/completion';
 import {
     getLsdynaConfigurationValue,
 } from '../configuration';
+const cardCellModel = require('../../../core/edit/cardCellModel');
 const documentEditGuard = require('../../services/documentEditGuard');
 const {
     cardCellOwnedEditDepth,
@@ -310,10 +311,26 @@ async function cancelCardCellComposition(document, state) {
     }
 }
 
-/**
- * Type intercept only for Tab-established nav A/Ap (strict A-gate).
- * No nav / * / $ / free click-typing → default:type (never R1-pad keywords/comments).
- */
+function handleCellSpace(editor, guard, activeNav) {
+    const { document, selection } = editor;
+    if (!isActiveLsdynaSemanticLocation(document, selection.active, { requireLiveSnapshot: true })) return false;
+    const target = activeNav || guard.getEmptyCellTypeTarget(document, selection, ' ');
+    if (!target) return false;
+    const { line, character } = selection.active;
+    const card = getCardFieldsForLine(document, line);
+    const move = card && cardCellModel.planCellSpace(document.lineAt(line).text, card, target.fieldIndex, character);
+    if (!move) return false;
+    if (move.blocked) {
+        vscode.window.setStatusBarMessage(i18n.get(move.blocked), 3000);
+        return true;
+    }
+    guard.markAp(document, line, move.fieldIndex, move.caret);
+    rememberCardCellTypingSession(editor, line, move.fieldIndex, move.caret, true);
+    editor.selection = new vscode.Selection(line, move.caret, line, move.caret);
+    hoverActionsState.statusDashboardRef?.scheduleRefresh();
+    return true;
+}
+
 async function handleCardCellType(args) {
     if (lineFormattingState.vimOwnsEditorInput) return;
     const text = args && args.text != null ? String(args.text) : '';
@@ -340,15 +357,6 @@ async function handleCardCellType(args) {
         editor &&
         inlineEditChoiceSession.editor === editor
     ) {
-        if (
-            typeof inlineEditChoiceSession.onType === 'function' &&
-            text &&
-            !text.includes('\n') &&
-            !text.includes('\r')
-        ) {
-            const session = inlineEditChoiceSession;
-            return session.onType(text, session);
-        }
         cancelInlineEditChoiceSession(inlineEditChoiceSession.id);
     }
     const composition = editor?.document
@@ -392,6 +400,10 @@ async function handleCardCellType(args) {
             nav.fieldIndex,
             selection.active.character,
         );
+    // A Tab selection is a replacement target. Space alone must not erase it.
+    if (text === ' ' && navSelectionIsA && editor.selections?.length === 1) return;
+    if (text === ' ' && selection?.isEmpty && editor.selections?.length === 1 &&
+        handleCellSpace(editor, guard, navContinuesTyping ? nav : null)) return;
     if (!navSelectionIsA && !navContinuesTyping) {
         const canStartCellInput = text.trim().length > 0 &&
             !text.startsWith('*') && !text.startsWith('$') &&
@@ -405,11 +417,6 @@ async function handleCardCellType(args) {
             clearCardCellTypingSession(editor.document);
             guard.clearNav();
             return vscode.commands.executeCommand('default:type', args);
-        }
-        if (Number.isInteger(target.ambiguousPreviousFieldIndex)) {
-            clearCardCellTypingSession(editor.document);
-            guard.clearNav();
-            return startEmptyCellBoundaryTypeChoice(editor, target, text, guard);
         }
         guard.markAp(
             editor.document,

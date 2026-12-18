@@ -25,6 +25,39 @@ const { LsdynaStatusBarDashboard } = require('../statusBar/dashboard');
 const { createActiveFieldChoiceController } = require('../services/activeFieldChoiceController');
 const { semanticEvidenceTargetLabel } = require('../../core/semantics/semanticEvidencePresentation');
 
+function createCursorContext(context) {
+    const decoration = vscode.window.createTextEditorDecorationType({
+        backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground'),
+        border: '1px solid',
+        borderColor: new vscode.ThemeColor('editor.rangeHighlightBorder'),
+    });
+    context.subscriptions.push(decoration);
+    let previous;
+    return editor => {
+        const document = editor?.document;
+        const { activeCell, ...cursor } = getStatusDashboardCursorContext(editor,
+            isLsdynaFile(document) && !lineFormattingState.vimOwnsEditorInput &&
+            getLsdynaConfigurationValue('enableCellEditProtect', true, document.uri) !== false);
+        if (previous && (previous !== editor || !activeCell)) {
+            if (!previous.document.isClosed) previous.setDecorations(decoration, []);
+            previous = undefined;
+        }
+        if (activeCell && editor.setDecorations) {
+            const line = editor.selection.active.line;
+            const length = document.lineAt(line).text.length;
+            const start = Math.min(length, activeCell.p);
+            const end = Math.min(length, activeCell.p + activeCell.w);
+            const range = new vscode.Range(line, start, line, end);
+            editor.setDecorations(decoration, [start < end ? { range } : {
+                range, renderOptions: { after: { contentText: ' '.repeat(activeCell.w),
+                    backgroundColor: new vscode.ThemeColor('editor.rangeHighlightBackground') } },
+            }]);
+            previous = editor;
+        }
+        return cursor;
+    };
+}
+
 export async function registerStatusDashboard({
     context,
     healthService,
@@ -161,11 +194,11 @@ export async function registerStatusDashboard({
             }
         }).catch(error => logDebug(`Health status action failed: ${error?.message || error}`));
     };
-
     context.subscriptions.push(
         vscode.commands.registerCommand('extension.showHealthStatus', () => showHealthStatus())
     );
 
+    const cursorContext = createCursorContext(context);
     let fieldChoicePresentation: { text: string; tooltip: string; command: any } | undefined;
     function getStatusDashboardContext() {
         const editor = vscode.window.activeTextEditor;
@@ -181,7 +214,7 @@ export async function registerStatusDashboard({
         return {
             isLsdyna: isLsdynaFile(document) || Boolean(customUri),
             level: getLsdynaConfigurationValue('statusBar.level', 'simple', resource),
-            ...getStatusDashboardCursorContext(editor),
+            ...cursorContext(editor),
             manualReady: manualIndexer.getManualFilesCount() > 0 || Boolean(require('./hover/manualContext').hasManualReaderPack?.()),
             errorCount,
             warningCount,

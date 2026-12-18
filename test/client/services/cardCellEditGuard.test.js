@@ -992,16 +992,15 @@ describe('cardCellEditGuard', () => {
         });
         assert.deepStrictEqual(target, { lineNum: 1, fieldIndex: 2, caretCol: 20 });
 
-        const ambiguous = guard.getEmptyCellTypeTarget(document, {
+        const boundary = guard.getEmptyCellTypeTarget(document, {
             start: { line: 1, character: 20 },
             end: { line: 1, character: 20 },
             isEmpty: true,
         }, '7');
-        assert.deepStrictEqual(ambiguous, {
+        assert.deepStrictEqual(boundary, {
             lineNum: 1,
-            fieldIndex: 2,
+            fieldIndex: 1,
             caretCol: 20,
-            ambiguousPreviousFieldIndex: 1,
         });
 
         assert.deepStrictEqual(guard.getEmptyCellTypeTarget(document, {

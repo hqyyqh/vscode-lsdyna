@@ -2,21 +2,17 @@ import {
     isDocumentReadonlyForAutomaticEdit, isLsdynaFile,
 } from '../workspace';
 import {
-    getOpaqueCommentLocation,
+    presentationBlockAtLine, getReadyKeywordBlocksForDocument, readyCardEditBlockIndex,
 } from '../presentation/documentPresentation';
 const {
     planLineCommentToggle: planLineCommentTogglePure,
-    LINE_COMMENT_TOGGLE_LIMITS,
+    LINE_COMMENT_TOGGLE_LIMITS, scanOpaqueLineEnds,
 } = require('../../../core/edit/lineCommentToggle');
 const vscode = require('vscode');
 const i18n = require('../../../core/i18n');
-const {
-    isColumnZeroKeywordBoundary,
-    classifyInlineCommentedKeyword,
-    resolveOpaqueLocationFromBlocks,
-    resolveOpaqueLocationBounded,
-} = require('../../../core/parser/opaqueCommentRange');
 const { classifyOpaqueCommentDirective } = require('../../../core/parser/opaqueCommentRange');
+
+const pendingScans = new WeakMap<object, symbol>();
 
 // --- LS-DYNA line comment toggle (column-0 $) ---
 //
@@ -59,6 +55,9 @@ async function handleLineCommentToggle(editor) {
     // line). A rejected edit (read-only / stale) applies nothing and advances
     // nothing, so failing closed needs no manual selection fix-up — which also
     // avoids the double-shift that re-reading selections after the edit caused.
+    const request = Symbol();
+    pendingScans.set(editor, request);
+    const activeEditor = vscode.window.activeTextEditor;
     const selectionsBefore: any[] = Array.from(editor.selections || []) as any[];
     const capturedVersion = Number.isInteger(document.version) ? document.version : null;
     const capturedUri = document.uri?.toString?.() || document.uri?.fsPath || '';
@@ -80,7 +79,9 @@ async function handleLineCommentToggle(editor) {
     };
     const snapshotIsCurrent = () => {
         const currentUri = document.uri?.toString?.() || document.uri?.fsPath || '';
-        return editor.document === document
+        return pendingScans.get(editor) === request
+            && vscode.window.activeTextEditor === activeEditor
+            && editor.document === document
             && !document.isClosed
             && (capturedVersion === null || document.version === capturedVersion)
             && currentUri === capturedUri
@@ -110,39 +111,8 @@ async function handleLineCommentToggle(editor) {
         }
     }
     lineNumbers.sort((a, b) => a - b);
-    let fallbackReads = 0;
-    const lineEntries = lineNumbers.map(line => {
-        const text = document.lineAt(line).text;
-        let kind;
-        if (classifyInlineCommentedKeyword(text)) {
-            kind = 'disabled-keyword';
-        } else if (classifyOpaqueCommentDirective(text)) {
-            kind = 'opaque-control';
-        } else {
-            const location = getOpaqueCommentLocation(
-                document,
-                { line, character: text.length },
-                {
-                    requireLiveSnapshot: true,
-                    readLine: index => {
-                        fallbackReads++;
-                        if (fallbackReads > 4096) throw new Error('fallback-read-limit');
-                        return document.lineAt(index).text;
-                    },
-                },
-            );
-            if (location.state === 'unknown') kind = 'unknown';
-            else if (location.state === 'opaque') kind = 'opaque-body';
-            else if (/^\*[A-Za-z0-9_]/.test(text)) kind = 'keyword';
-            else if (/^[ \t]*\$#/.test(text)) kind = 'field-header';
-            else if (/^[ \t]*$/.test(text)) kind = 'blank';
-            else if (text.startsWith('$')) kind = 'line-comment';
-            else kind = 'code';
-        }
-        return { line, text, kind };
-    });
-
-    const plan = planLineCommentToggle(lineEntries);
+    const plan = await prepareLineCommentPlan(document, lineNumbers, snapshotIsCurrent);
+    if (!plan || !snapshotIsCurrent()) return false;
     if (plan.status === 'rejected') {
         vscode.window.setStatusBarMessage(
             plan.reason === 'opaque-state-unknown'
@@ -182,6 +152,61 @@ async function handleLineCommentToggle(editor) {
         // with no partial write.
         return false;
     }
+}
+
+async function prepareLineCommentPlan(document, lineNumbers: number[], snapshotIsCurrent: () => boolean) {
+    const lineEntries = [];
+    let characters = 0;
+    let deadline = performance.now() + 8;
+    for (const line of lineNumbers) {
+        if (performance.now() >= deadline) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (!snapshotIsCurrent()) return null;
+            deadline = performance.now() + 8;
+        }
+        let text: string;
+        try {
+            text = document.lineAt(line).text;
+        } catch {
+            return { status: 'rejected', reason: 'opaque-state-unknown' };
+        }
+        characters += text.length;
+        if (text.length > LINE_COMMENT_TOGGLE_LIMITS.maxSingleLineCharacters
+            || characters > LINE_COMMENT_TOGGLE_LIMITS.maxSelectedCharacters) {
+            return { status: 'rejected', reason: 'selection-budget-exceeded' };
+        }
+        lineEntries.push({ line, text, kind: undefined });
+    }
+
+    const blocks = getReadyKeywordBlocksForDocument(document, { allowDiskSnapshot: false })
+        ?? readyCardEditBlockIndex(document)?.blocks;
+    const scan = scanOpaqueLineEnds(lineEntries, line => document.lineAt(line).text,
+        blocks && (line => presentationBlockAtLine(blocks, line)));
+    const started = performance.now();
+    async function finishScan(token?) {
+        while (!token?.isCancellationRequested && snapshotIsCurrent()) {
+            const step = scan.next();
+            if (step.done) return step.value;
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (!token && performance.now() - started >= 300) {
+                return vscode.window.withProgress({
+                    location: vscode.ProgressLocation.Notification,
+                    title: i18n.get('commentToggleProgress'),
+                    cancellable: true,
+                }, (_, cancellation) => finishScan(cancellation));
+            }
+        }
+        return null;
+    }
+    const states = await finishScan();
+    if (!states || !snapshotIsCurrent()) return null;
+    for (const [index, entry] of lineEntries.entries()) {
+        const state = states[index]?.state;
+        if (!state || state === 'unknown') entry.kind = 'unknown';
+        else if (state === 'opaque' && !classifyOpaqueCommentDirective(entry.text)) entry.kind = 'opaque-body';
+        // The planner classifies active lines and COMMENT controls from their text.
+    }
+    return planLineCommentToggle(lineEntries);
 }
 
 export {

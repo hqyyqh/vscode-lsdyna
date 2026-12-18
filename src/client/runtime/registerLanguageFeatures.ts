@@ -1,3 +1,4 @@
+import { updateFieldLocation } from './presentation/fieldLocation';
 import { prepareDocumentPresentation, shouldSkipAutomaticDocumentScan } from './presentation/documentPresentation';
 import { LsdynaDocumentLinkProvider } from './presentation/documentLinks';
 import { handleWorkspaceReferenceSearchCommand } from './navigation/entityQueries';
@@ -214,11 +215,9 @@ export function registerLanguageFeatures({ context, keywordLensChanges, logDebug
         })
     );
     context.subscriptions.push(
+        vscode.workspace.onDidChangeTextDocument(updateFieldLocation),
         vscode.languages.registerCompletionItemProvider(
-            { language: 'lsdyna' },
-            new LsdynaFieldCompletionProvider(),
-            '$', '#'
-        )
+            { language: 'lsdyna' }, new LsdynaFieldCompletionProvider(), '$', '#')
     );
     context.subscriptions.push(vscode.languages.registerCompletionItemProvider(
         { language: 'lsdyna' }, new LsdynaParameterCompletionProvider(), '&'));

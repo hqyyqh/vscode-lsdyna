@@ -1,6 +1,8 @@
+import { activeCellAtCaret } from '../../services/cardCellEditSession';
+import { getLsdynaConfigurationValue } from '../configuration';
 import { semanticEvidencePageLinks } from '../diagnostics/structureAnalysis';
 import { HOVER_TRUST, createDocumentReadGuard, documentPresentationCache, getFieldData, keywordLineNameFromText, logDebug, workspaceState } from '../workspace';
-import { documentGlobalInputFormat, findEnclosingKeywordLine, getCardInfoForDocumentLineWithSuggestAsync } from '../hover/fieldContext';
+import { documentGlobalInputFormat, findEnclosingKeywordLine, getCardInfoForLine, getCardInfoForDocumentLineWithSuggestAsync } from '../hover/fieldContext';
 import { prepareDocumentPresentation, presentationBlockAtLine, readyCardEditBlockIndex } from '../presentation/documentPresentation';
 const i18n = require('../../../core/i18n');
 const vscode = require('vscode');
@@ -64,7 +66,7 @@ async function prepareFieldInteraction(document, position, options: any = {}) {
                 require("../../../core/semantics/catalogNativeFileLayout").nativeFileCatalogKeyword(keyword));
             if (!current()) return false;
         }
-        if (workspaceState.referenceQueryClient && position.line > keywordLine) {
+        if (!options.location && workspaceState.referenceQueryClient && position.line > keywordLine) {
             await getCardInfoForDocumentLineWithSuggestAsync(document, position.line, getFieldData(), { ...options, keywordLine });
             if (!current()) return false;
         }
@@ -73,6 +75,19 @@ async function prepareFieldInteraction(document, position, options: any = {}) {
         logDebug(`Field preparation failed: ${error?.message || error}`);
         return false;
     }
+}
+
+function fieldChoiceCaret(document, position) {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document !== document || !position.character ||
+        getLsdynaConfigurationValue('enableCellEditProtect', true, document.uri) === false) return position;
+    const info = getCardInfoForLine(document, position.line);
+    if (!info?.card || info.isTextCard) return position;
+    const index = activeCellAtCaret(editor, position, info.card);
+    if (index === null) return position;
+    const field = info.card[index];
+    return field && field.p + field.w === position.character
+        ? { line: position.line, character: position.character - 1 } : position;
 }
 
 async function planPreparedOfficialFieldChoices(document, position, options: any = {}) {
@@ -86,7 +101,7 @@ async function planPreparedOfficialFieldChoices(document, position, options: any
         if (block) options = { ...options, keywordLine: block.startLine };
     }
     if (!await prepareFieldInteraction(document, position, options)) return null;
-    return planOfficialFieldChoicesForDocument(document, position, options);
+    return planOfficialFieldChoicesForDocument(document, fieldChoiceCaret(document, position), options);
 }
 
 function planOfficialFieldChoicesForDocument(document, position, options: any = {}) {
@@ -117,7 +132,7 @@ function buildOfficialFieldChoiceCompletionItems(document, position, context, _c
         ? resolvedKeywordLine
         : findEnclosingKeywordLine(document, position.line);
     if (keywordLine === null) return [];
-    const plan = planOfficialFieldChoicesForDocument(document, position, { keywordLine });
+    const plan = planOfficialFieldChoicesForDocument(document, fieldChoiceCaret(document, position), { keywordLine });
     if (!plan || plan.status !== 'ready' || !plan.fieldRange) return [];
     const invokeKind = vscode.CompletionTriggerKind?.Invoke ?? 0;
     const invokedWithoutAutomaticQuickSuggestions = context?.triggerKind === invokeKind &&

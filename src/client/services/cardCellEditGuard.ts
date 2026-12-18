@@ -448,6 +448,8 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
             }
             // Inclusive p+w: exclusive end after a full-width / R1 value is the natural
             // "after last digit" caret and must keep Ap on this field (not jump to next).
+            if (sel.isEmpty && sel.startChar === nav.expectedStart &&
+                sel.startChar === nav.originalLine.length && sel.startChar < f.p) return;
             if (sel.startChar >= f.p && sel.endChar <= f.p + f.w) {
                 nav.expectedStart = sel.startChar;
                 nav.expectedEnd = sel.endChar;
@@ -831,12 +833,7 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         return text.startsWith('*') || text.startsWith('$');
     }
 
-    /**
-     * Resolve direct typing to one fixed-width field, or to a shared boundary
-     * where the input may belong to either adjacent field. A field's existing
-     * value does not disable this path: native insertion would shift every
-     * following fixed-width column.
-     */
+    // Explicit navigation wins upstream. Capacity never changes the target.
     function getEmptyCellTypeTarget(
         document: any,
         selection: any,
@@ -845,7 +842,6 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         lineNum: number;
         fieldIndex: number;
         caretCol: number;
-        ambiguousPreviousFieldIndex?: number;
     } {
         if (!isEligibleDocument(document)) return null;
         const sel = lineSelFromSelection(selection);
@@ -869,29 +865,8 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
             fieldIndex = startField;
         }
 
-        // Only the exact next-field start is a shared boundary. A caret one
-        // column before it may be between the last two characters of the
-        // right-aligned previous value and must remain in that previous field.
-        if (sel.isEmpty && fieldIndex > 0 && caretCol === card[fieldIndex].p) {
-            const previousIndex = fieldIndex - 1;
-            const previousField = card[previousIndex];
-            const previousValue = cellModel.readCellValue(lineText, card, previousIndex);
-            const currentValue = cellModel.readCellValue(lineText, card, fieldIndex);
-            if (
-                previousValue &&
-                previousField.p + previousField.w === card[fieldIndex].p &&
-                cellModel.caretAfterCellValue(lineText, card, previousIndex) === caretCol &&
-                String(text || '').length > 0 &&
-                previousValue.length + String(text || '').length <= previousField.w &&
-                currentValue.length + String(text || '').length <= card[fieldIndex].w
-            ) {
-                return {
-                    lineNum,
-                    fieldIndex,
-                    caretCol,
-                    ambiguousPreviousFieldIndex: previousIndex,
-                };
-            }
+        if (sel.isEmpty && text) {
+            fieldIndex = cellModel.fieldIndexForTabNav(lineText, card, caretCol);
         }
 
         const field = card[fieldIndex];
@@ -913,7 +888,7 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         document: any,
         selection: any,
         text: string,
-    ): null | { escape: true } | { blocked: true } | {
+    ): null | { escape: true } | { blocked: true; full?: boolean } | {
         lineNum: number;
         newText: string;
         caret: number;
@@ -959,22 +934,14 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
             if (text.length > f.w) {
                 return { blocked: true };
             }
-            // Prefer full-cell overwrite while nav A is active (Tab selection).
-            // If selection was partially collapsed but still on this field, still A-overwrite
-            // only when geometry is A/keep-separator or still covers this field as B/C with nav A.
             const classified = cellModel.classifySelection(
                 lineText,
                 card,
                 { startChar: sel.startChar, endChar: sel.endChar, isEmpty: sel.isEmpty },
                 { navKeepSeparator: true },
             );
-            // Stay strict: only when selection is still A on the nav field, or nav forces A
-            // for same fieldIndex (Tab mark survives minor selection noise only if same field).
-            if (classified.fieldIndex !== fieldIndex && classified.kind !== 'E') {
-                // Selection moved to another field without clearNav — refuse
-                if (classified.fieldIndex >= 0 && classified.fieldIndex !== fieldIndex) {
-                    return null;
-                }
+            if (classified.kind !== 'E' && classified.fieldIndex >= 0 && classified.fieldIndex !== fieldIndex) {
+                return null;
             }
             // Force A overwrite for nav A on marked field (Tab established intent)
             const newText = cellModel.writeCellR1(lineText, card, fieldIndex, text);
@@ -983,13 +950,11 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
         }
 
         // Ap: caret must remain in [p, p+w] inclusive (exclusive end may equal next start)
-        const caretCol = sel.isEmpty ? sel.startChar : sel.endChar;
-        if (
-            sel.startChar < f.p ||
-            sel.endChar > f.p + f.w ||
-            caretCol < f.p ||
-            caretCol > f.p + f.w
-        ) {
+        // An explicit Space at a short line's end can target an unmaterialized cell.
+        const atShortEnd = sel.isEmpty && sel.startChar === lineText.length && sel.startChar < f.p &&
+            nav.expectedStart === sel.startChar;
+        const caretCol = atShortEnd ? f.p : sel.endChar;
+        if ((!atShortEnd && sel.startChar < f.p) || sel.endChar > f.p + f.w) {
             return null;
         }
 
@@ -1023,7 +988,12 @@ export function createCardCellEditGuard(deps: CardCellEditGuardDeps) {
             };
         }
 
-        if (cellModel.readCellValue(lineText, card, fieldIndex).length + text.length > f.w) {
+        const length = cellModel.readCellValue(lineText, card, fieldIndex).length;
+        if (length + text.length > f.w) {
+            if (length === f.w && caretCol === f.p + f.w &&
+                cellModel.planCellSpace(lineText, card, fieldIndex, caretCol)?.fieldIndex === fieldIndex + 1) {
+                return { blocked: true, full: true };
+            }
             return { blocked: true };
         }
         const afterIns = cellModel.applyInCellInsert(lineText, card, fieldIndex, caretCol, text);

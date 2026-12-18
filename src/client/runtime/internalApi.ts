@@ -211,7 +211,7 @@ import {
 } from './editing/choiceState';
 import {
     LsdynaEditChoiceCompletionProvider, applyInlineEditChoice, cancelInlineEditChoiceSession,
-    handleCardCellTypeWithNavigation, startEmptyCellBoundaryTypeChoice,
+    handleCardCellTypeWithNavigation,
 } from './editing/editChoices';
 const {
     createProjectDiagnosticStore, collectProjectDiagnostics, publishProjectDiagnostics,
@@ -415,7 +415,7 @@ export const _internals: any = {
     CELL_SELECTION_QUIET_MS, CARD_NATIVE_EDIT_SETTLE_MS, CARD_IME_CANCEL_SETTLE_MS,
     waitForCellSelectionQuietPeriod, isDocumentStillOpenInTextTab, applyCardCellLineDelete,
     readCardCellCompositionText, planCardCellComposition, finalizeCardCellComposition,
-    cancelCardCellComposition, startEmptyCellBoundaryTypeChoice, handleCardCellTypeWithNavigation,
+    cancelCardCellComposition, handleCardCellTypeWithNavigation,
     handleCardCellPostEdit, LINE_COMMENT_TOGGLE_LIMITS, optionSwitchReplacement,
     keywordLineWithTargetSpelling, keywordManagerReplacementMatchesTarget,
     chooseKeywordOptionsQuickPickLegacy, lookupWithActiveTitleOptions, verifiedPrefixCardsForSelection,

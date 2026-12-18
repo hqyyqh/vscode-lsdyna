@@ -1,13 +1,9 @@
 import {
-    clearInlineEditChoiceSession, fixedCellPreview, isInlineEditChoiceSessionValid,
-    startInlineEditChoiceSession,
+    clearInlineEditChoiceSession, isInlineEditChoiceSessionValid,
 } from './choiceSession';
 import {
     inlineEditChoiceSession,
 } from './choiceState';
-import {
-    getCardFieldsForLine,
-} from '../hover/completion';
 import {
     applyCardCellLineEdit, finalizeCardCellComposition,
 } from './compositionEdits';
@@ -21,15 +17,7 @@ import {
     isActiveLsdynaSemanticLocation,
 } from '../presentation/documentPresentation';
 const vscode = require('vscode');
-const cardCellModel = require('../../../core/edit/cardCellModel');
 const {
-    cardCellOwnedEditDepth,
-    cardCellPostEditBarriers,
-    beginCardCellOwnedEdit,
-    endCardCellOwnedEdit,
-    isCardCellOwnedEdit,
-    beginCardCellPostEditBarrier,
-    waitForCardCellPostEdit,
     cardCellTypingSessions,
     clearCardCellTypingSession,
     canContinueCardCellTypingSession,
@@ -90,120 +78,6 @@ async function applyInlineEditChoice(sessionId, choiceId) {
     clearInlineEditChoiceSession(sessionId);
     if (!choice || typeof choice.apply !== 'function') return;
     return choice.apply();
-}
-
-function startEmptyCellBoundaryTypeChoice(editor, target, text, guard) {
-    const document = editor.document;
-    const lineNum = target.lineNum;
-    const sourceText = document.lineAt(lineNum).text;
-    const card = getCardFieldsForLine(document, lineNum);
-    const previousIndex = target.ambiguousPreviousFieldIndex;
-    const nextIndex = target.fieldIndex;
-    if (
-        !card ||
-        !Number.isInteger(previousIndex) || previousIndex < 0 ||
-        nextIndex !== previousIndex + 1 || nextIndex >= card.length
-    ) return Promise.resolve();
-
-    const previousValue = cardCellModel.readCellValue(sourceText, card, previousIndex);
-    const previousText = cardCellModel.writeCellR1(
-        sourceText,
-        card,
-        previousIndex,
-        previousValue + text,
-    );
-    const nextValue = cardCellModel.readCellValue(sourceText, card, nextIndex);
-    const nextInsertIndex = cardCellModel.valueIndexAtCaret(
-        sourceText,
-        card,
-        nextIndex,
-        target.caretCol,
-    );
-    const nextText = cardCellModel.writeCellR1(
-        sourceText,
-        card,
-        nextIndex,
-        nextValue.slice(0, nextInsertIndex) + text + nextValue.slice(nextInsertIndex),
-    );
-
-    const applyResult = async (fieldIndex, newText) => {
-        const caret = cardCellModel.caretAfterCellValue(newText, card, fieldIndex);
-        const applied = await applyCardCellLineEdit(
-            editor,
-            lineNum,
-            newText,
-            caret,
-            caret,
-            { undoStopBefore: true, undoStopAfter: false },
-        );
-        if (applied === false) return;
-        guard.markAp(document, lineNum, fieldIndex, caret);
-        rememberCardCellTypingSession(editor, lineNum, fieldIndex, caret);
-        vscode.commands.executeCommand(
-            'setContext',
-            'lsdyna.cellEditActive',
-            guard.shouldCellEditActive(editor),
-        );
-    };
-
-    return startInlineEditChoiceSession(editor, lineNum, sourceText, [
-        {
-            id: 'append-previous-field',
-            label: i18n.get('cellTypeAppendPrevious'),
-            preview: `→ ${fixedCellPreview(previousText, card, previousIndex, 2)}`,
-            detail: i18n.get('cellTypeAppendPreviousDetail'),
-            apply: () => applyResult(previousIndex, previousText),
-        },
-        {
-            id: 'start-next-field',
-            label: i18n.get('cellTypeStartNext'),
-            preview: `→ ${fixedCellPreview(nextText, card, previousIndex, 2)}`,
-            detail: i18n.get('cellTypeStartNextDetail'),
-            apply: () => applyResult(nextIndex, nextText),
-        },
-    ], {
-        onType: async (additionalText, session) => {
-            if (!isInlineEditChoiceSessionValid(session)) {
-                clearInlineEditChoiceSession(session?.id || null);
-                return;
-            }
-            const combinedText = text + String(additionalText || '');
-            clearInlineEditChoiceSession(session.id);
-            await Promise.resolve(vscode.commands.executeCommand('hideSuggestWidget'));
-
-            const refreshedTarget = guard.getEmptyCellTypeTarget(
-                document,
-                editor.selection,
-                combinedText,
-            );
-            if (!refreshedTarget) {
-                clearCardCellTypingSession(document);
-                vscode.window.setStatusBarMessage(i18n.get('cellInputTooWide'), 3000);
-                return;
-            }
-            if (Number.isInteger(refreshedTarget.ambiguousPreviousFieldIndex)) {
-                return startEmptyCellBoundaryTypeChoice(
-                    editor,
-                    refreshedTarget,
-                    combinedText,
-                    guard,
-                );
-            }
-
-            guard.markAp(
-                document,
-                refreshedTarget.lineNum,
-                refreshedTarget.fieldIndex,
-                refreshedTarget.caretCol,
-            );
-            return handleCardCellTypeWithNavigation(
-                { text: combinedText },
-                combinedText,
-                editor,
-                guard,
-            );
-        },
-    });
 }
 
 async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
@@ -282,8 +156,7 @@ async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
         return vscode.commands.executeCommand('default:type', args);
     }
     if (plan.blocked) {
-        clearCardCellTypingSession(editor.document);
-        vscode.window.setStatusBarMessage(i18n.get('cellInputTooWide'), 3000);
+        vscode.window.setStatusBarMessage(i18n.get(plan.full ? 'cellFull' : 'cellInputTooWide'), 3000);
         return;
     }
     if (plan.escape) {
@@ -299,7 +172,7 @@ async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
         invokingCaret,
     );
     const applied = await applyCardCellLineEdit(editor, plan.lineNum, plan.newText, plan.caret, plan.caret, {
-        undoStopBefore: !continuesTyping,
+        undoStopBefore: !continuesTyping || !!cardCellTypingSessions.get(editor.document)?.navigating,
         undoStopAfter: false,
     });
     if (applied === false) return;
@@ -312,5 +185,5 @@ async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
 
 export {
     LsdynaEditChoiceCompletionProvider, applyInlineEditChoice, cancelInlineEditChoiceSession,
-    handleCardCellTypeWithNavigation, startEmptyCellBoundaryTypeChoice,
+    handleCardCellTypeWithNavigation,
 };

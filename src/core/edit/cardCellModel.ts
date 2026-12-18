@@ -231,7 +231,7 @@ export function fieldIndexForTabNav(line: string, card: CardField[], col: number
         if (c !== card[i].p) continue;
         const prev = i - 1;
         const prevVal = readCellValue(line, card, prev);
-        if (prevVal && caretAfterCellValue(line, card, prev) === c) {
+        if (card[prev].p + card[prev].w === c && prevVal && caretAfterCellValue(line, card, prev) === c) {
             return prev;
         }
         return fi;
@@ -420,6 +420,26 @@ function normalizedFieldType(field: CardField): 'integer' | 'real' | 'string' | 
     if (['real', 'float', 'double', 'number', 'f'].includes(type)) return 'real';
     if (['string', 'character', 'char', 'c'].includes(type)) return 'string';
     return 'unknown';
+}
+
+// Space navigates only known numeric cells. Text fields may contain literal spaces.
+export function planCellSpace(line: string, card: CardField[], index: number, caret: number) {
+    const field = card[index];
+    if (!field) return null;
+    const type = normalizedFieldType({ ...field, t: field.displayType ?? nativeInputType(field.t) ?? field.t });
+    if (type !== 'integer' && type !== 'real') return null;
+    const value = readCellValue(line, card, index);
+    const end = caretAfterCellValue(line, card, index);
+    if (value && caret >= end) {
+        const next = card[index + 1];
+        if (next && field.p + field.w !== next.p) return { blocked: 'cellSpaceUnavailable' };
+        if (!next) return { blocked: 'cellLastField' };
+        const step = next.w > 1 && line[next.p] === ' ' ? 1 : 0;
+        return { fieldIndex: index + 1, caret: Math.min(line.length, next.p + step) };
+    }
+    if (value && caret > end - value.length) return { blocked: 'cellSpaceInsideNumber' };
+    const limit = value ? end - value.length : field.p + field.w - 1;
+    return { fieldIndex: index, caret: Math.min(line.length, limit, caret + 1) };
 }
 
 function isValidMergedFieldValue(value: string, type: ReturnType<typeof normalizedFieldType>): boolean {
@@ -645,6 +665,7 @@ module.exports = {
     fieldIndexAt,
     fieldIndexForDelete,
     fieldIndexForTabNav,
+    planCellSpace,
     classifyGrid,
     classifySelection,
     alignLineInPlace,

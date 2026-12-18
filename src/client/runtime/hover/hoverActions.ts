@@ -1,3 +1,4 @@
+import { matchesFieldLocation } from '../presentation/fieldLocation';
 import {
     isActiveLsdynaSemanticLocation, parseKeywordBlocksFromDocument, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
@@ -285,7 +286,8 @@ function resolveKeywordLookupWithSuggest(document, keywordLine, typedKwName?: st
  * @param {object} [schema]
  */
 function getCardInfoForDocumentLineWithSuggest(document, lineNum, schema, options: any = {}): any {
-    if (!isActiveLsdynaSemanticLocation(document, { line: lineNum, character: 0 })) {
+    if (!matchesFieldLocation(options.location, document, lineNum) &&
+        !isActiveLsdynaSemanticLocation(document, { line: lineNum, character: 0 })) {
         return { cardInfo: null, viaSuggest: false, reason: 'inactive-semantic-location' };
     }
     const fieldSchema = schema || getFieldData();

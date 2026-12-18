@@ -1,6 +1,7 @@
 'use strict';
 
 import {
+    isColumnZeroKeywordBoundary, resolveOpaqueLocationFromBlocks, type OpaqueLocationResult,
     classifyInlineCommentedKeyword,
     classifyOpaqueCommentDirective,
 } from '../parser/opaqueCommentRange';
@@ -149,4 +150,61 @@ export function planLineCommentToggle(
     return { status: 'ready', mode, edits, eligibleLineCount: eligible.length };
 }
 
-module.exports = { LINE_COMMENT_TOGGLE_LIMITS, planLineCommentToggle };
+/** Resolve sorted, unique line ends. Each backwards scan covers all targets
+ * down to its boundary. Yield between slices without retaining unselected text. */
+export function* scanOpaqueLineEnds(
+    targets: { line: number; text: string }[],
+    readLine: (line: number) => string,
+    blockAtLine?: (line: number) => Parameters<typeof resolveOpaqueLocationFromBlocks>[0][number],
+): Generator<void, OpaqueLocationResult[]> {
+    const results: OpaqueLocationResult[] = [];
+    let remaining = 256;
+    let characters = 256 * 1024;
+    let deadline = performance.now() + 8;
+    let end = targets.length - 1;
+    let next = end;
+    let line = targets[end]?.line;
+    while (end >= 0) {
+        const selected = targets[next]?.line === line;
+        let text: string;
+        try {
+            text = selected ? targets[next--].text : readLine(line);
+        } catch {
+            results[end] = { state: 'unknown', reason: 'line-read-failed' };
+            return results;
+        }
+        if (text.length > LINE_COMMENT_TOGGLE_LIMITS.maxSingleLineCharacters) {
+            results[end] = { state: 'unknown', reason: 'line-budget-exceeded' };
+            return results;
+        }
+        // Only probe the index at the start of a range. Gaps require live text.
+        const block = line === targets[end].line && blockAtLine?.(line);
+        let result = block ? resolveOpaqueLocationFromBlocks([block], line, text.length) : undefined;
+        if (!result || result.state === 'unknown') {
+            result = undefined;
+            if (isColumnZeroKeywordBoundary(text) || line === 0) {
+                const directive = classifyOpaqueCommentDirective(text);
+                result = directive
+                    ? { state: 'opaque', directiveLine: line, opaqueStartCharacter: directive.tokenEnd }
+                    : { state: 'active' };
+            }
+        }
+        if (result) {
+            while (end > next) results[end--] = result;
+            line = targets[end]?.line;
+        } else {
+            line--;
+        }
+        remaining--;
+        characters -= text.length;
+        if (remaining <= 0 || characters <= 0 || performance.now() >= deadline) {
+            yield;
+            remaining = 256;
+            characters = 256 * 1024;
+            deadline = performance.now() + 8;
+        }
+    }
+    return results;
+}
+
+module.exports = { scanOpaqueLineEnds, LINE_COMMENT_TOGGLE_LIMITS, planLineCommentToggle };

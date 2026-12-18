@@ -1,6 +1,6 @@
 import { getOpaqueCommentLocation, prepareDocumentPresentation } from '../presentation/documentPresentation';
 import { isVimEnabledInWindow, lineFormattingState, splitIncludePathEntry } from './lineFormatting';
-import { getFieldData, getFileIndexForDocument, isDocumentReadonlyForAutomaticEdit } from '../workspace';
+import { getFieldData, getFileIndexForDocument, isDocumentReadonlyForAutomaticEdit, isLsdynaFile } from '../workspace';
 import { getLsdynaConfigurationValue } from '../configuration';
 import { cardCellCompositions, handleSelectionChange, handleTabAlignment } from './cellNavigation';
 import {
@@ -19,6 +19,29 @@ const vscode = require('vscode');
 const i18n = require('../../../core/i18n');
 const { clearCardCellTypingSession } = require('../../services/cardCellEditSession');
 const { planAutomaticAlignment } = require('../../../core/edit/cardLineAlignment');
+
+// Renderer key events can arrive before editor.edit resolves. Resolve each
+// character against the selection produced by its predecessor.
+function orderedCellTyping() {
+    const pending = new WeakMap();
+    return args => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor || !isLsdynaFile(editor.document)) return handleCardCellType(args);
+        const previous = pending.get(editor);
+        const apply = () => {
+            if (editor === vscode.window.activeTextEditor && !editor.document.isClosed) {
+                return handleCardCellType(args);
+            }
+        };
+        const result = previous ? previous.then(apply) : handleCardCellType(args);
+        pending.set(editor, result);
+        const release = () => {
+            if (pending.get(editor) === result) pending.delete(editor);
+        };
+        result.then(release, release);
+        return result;
+    };
+}
 
 export async function registerEditorInput({ context, changeMarksController }) {
 
@@ -94,7 +117,7 @@ export async function registerEditorInput({ context, changeMarksController }) {
             }
             cellNavigationState.lastActiveDoc = null;
         } else {
-            typeRegistration = vscode.commands.registerCommand('type', (args) => handleCardCellType(args));
+            typeRegistration = vscode.commands.registerCommand('type', orderedCellTyping());
             if (vscode.window.activeTextEditor) handleSelectionChange(vscode.window.activeTextEditor);
         }
         return vscode.commands.executeCommand('setContext', 'lsdyna.editorKeysEnabled', !vimEnabled);

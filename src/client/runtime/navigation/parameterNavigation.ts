@@ -1,3 +1,4 @@
+import { matchesFieldLocation } from '../presentation/fieldLocation';
 import {
     isActiveLsdynaSemanticLocation, prepareDocumentPresentation, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
@@ -67,9 +68,9 @@ function findParameterReferences(document) {
  * @param {import('vscode').Position} position - Editor position.
  * @returns {{ name: string, range: import('vscode').Range }|null} Active parameter token, or null.
  */
-function getParameterAtCursor(document, position) {
+function getParameterAtCursor(document, position, location?) {
     if (shouldSkipAutomaticDocumentScan(document)) return null;
-    if (!isActiveLsdynaSemanticLocation(document, position)) return null;
+    if (!matchesFieldLocation(location, document, position.line) && !isActiveLsdynaSemanticLocation(document, position)) return null;
     const text = document.lineAt(position.line).text;
     // Parameter symbols cannot occur in headers/comments or wholly numeric records.
     if (classifyKeywordLine(text).isKeyword || text.trimStart().startsWith('$') || !/[A-Za-z_]/.test(text)) return null;

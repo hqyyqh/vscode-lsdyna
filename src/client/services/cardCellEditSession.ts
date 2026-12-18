@@ -1,3 +1,5 @@
+import * as cellModel from '../../core/edit/cardCellModel';
+
 /** @type {WeakMap<object, number>} */
 export const cardCellOwnedEditDepth = new WeakMap();
 /** @type {WeakMap<object, { promise: Promise<void>, release: () => void }>} */
@@ -64,14 +66,30 @@ export function canContinueCardCellTypingSession(editor, lineNum, fieldIndex, ca
     return true;
 }
 
-export function rememberCardCellTypingSession(editor, lineNum, fieldIndex, caret) {
+export function rememberCardCellTypingSession(editor, lineNum, fieldIndex, caret, navigating = false) {
     const document = editor?.document;
     if (!document) return;
     cardCellTypingSessions.set(document, {
         editor,
+        navigating,
         lineNum,
         fieldIndex,
         caret,
         version: Number.isInteger(document.version) ? document.version : undefined,
     });
+}
+
+// Only the active insertion point has affinity. Hover and reference lookups
+// at other positions continue to use physical columns.
+export function activeCellAtCaret(editor, position, card) {
+    const selection = editor?.selection;
+    if (!selection?.isEmpty || editor.selections?.length !== 1 ||
+        selection.active.line !== position.line || selection.active.character !== position.character) return null;
+    const session = cardCellTypingSessions.get(editor.document);
+    if (session && canContinueCardCellTypingSession(editor, position.line, session.fieldIndex, position.character)) {
+        return session.fieldIndex;
+    }
+    const text = editor.document.lineAt(position.line).text;
+    return text && cellModel.classifyGrid(text, card) === 'intact'
+        ? cellModel.fieldIndexForTabNav(text, card, position.character) : null;
 }

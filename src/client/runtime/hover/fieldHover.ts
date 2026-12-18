@@ -1,3 +1,4 @@
+import { resolveFieldLocation } from '../presentation/fieldLocation';
 import {
     appendKeywordHoverActions, appendManualLinks, beginHoverRequest, buildHoverInfoIcon,
     buildUnknownKeywordHoverMarkdown, compactHoverCard, escapeMarkdownLinkTitle, isFieldHoverEffective,
@@ -7,7 +8,7 @@ import {
     getReferenceIndexForDocument, resolveHoverAnalysis,
 } from './referenceHover';
 import {
-    isActiveLsdynaSemanticLocation, prepareDocumentPresentation, readyCardEditBlockIndex,
+    prepareDocumentPresentation,
     shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
 import {
@@ -154,16 +155,11 @@ class LsdynaFieldHoverProvider {
         if (!isCurrent()) return null;
         if (cancellationToken?.isCancellationRequested) return null;
         if (shouldSkipAutomaticDocumentScan(document)) return null;
-        if (!isActiveLsdynaSemanticLocation(document, position)) return null;
-
-        // Local keyword/field help need not wait for the whole document's include directory.
-        let hoverKeywordLine = readyCardEditBlockIndex(document)?.findBlockAtLine(position.line)?.startLine;
-        if (!Number.isInteger(hoverKeywordLine)) {
-            for (let line = position.line; line >= Math.max(0, position.line - 256); line--) {
-                if (classifyKeywordLine(document.lineAt(line).text).isKeyword) { hoverKeywordLine = line; break; }
-            }
-        }
-        const needsIncludeDirectory = !Number.isInteger(hoverKeywordLine) ||
+        const location = await resolveFieldLocation(document, position, cancellationToken);
+        if (location.status !== 'resolved' || !isCurrent()) return null;
+        const hoverKeywordLine = location.keywordLine;
+        const fieldOptions = { cancellationToken, keywordLine: hoverKeywordLine, location };
+        const needsIncludeDirectory =
             /^INCLUDE(?:_|$)/i.test(stripKeywordInputFormatMarker(keywordLineNameFromText(document.lineAt(hoverKeywordLine).text)));
         if (needsIncludeDirectory && !await prepareDocumentPresentation(document)) return null;
         if (!isCurrent()) return null;
@@ -204,19 +200,19 @@ class LsdynaFieldHoverProvider {
             }
         }
 
-        if (!await prepareFieldInteraction(document, position, { cancellationToken, keywordLine: hoverKeywordLine }) || !isCurrent()) return null;
+        if (!await prepareFieldInteraction(document, position, fieldOptions) || !isCurrent()) return null;
         const line = document.lineAt(position.line);
         const text = line.text;
         const trimmed = text.trimStart();
 
         // Parameter hover is document-local first. Project evaluation is an optional
         // second layer and is not required to show a definition already in this file.
-        const parameterAtCursor = getParameterAtCursor(document, position);
+        const parameterAtCursor = getParameterAtCursor(document, position, location);
         let nativeParameterMarkdown = '';
         if (parameterAtCursor) {
             await prepareReferenceDirectory(cancellationToken);
             if (!isCurrent()) return null;
-            const located = (await getCardInfoForDocumentLineWithSuggestAsync(document, position.line, getFieldData(), { cancellationToken })).cardInfo;
+            const located = (await getCardInfoForDocumentLineWithSuggestAsync(document, position.line, getFieldData(), fieldOptions)).cardInfo;
             if (!isCurrent()) return null;
             const isParameterKeyword = located?.keywordName ? Boolean(classifyParameterKeyword(located.keywordName)) : false;
             const isParameterOnly = isParameterKeyword || parameterAtCursor.kind === 'definition' || parameterAtCursor.syntax === 'bare';
@@ -450,7 +446,7 @@ class LsdynaFieldHoverProvider {
         // Fixed field help requires fixed data; conversion is an explicit editor action.
         if (isKeywordCommentLine(text)) return null;
 
-        const resolvedCard = await getCardInfoForDocumentLineWithSuggestAsync(document, position.line, getFieldData(), { cancellationToken });
+        const resolvedCard = await getCardInfoForDocumentLineWithSuggestAsync(document, position.line, getFieldData(), fieldOptions);
         if (!isCurrent()) return null;
         const kwLine = resolvedCard.keywordLine;
         if (!Number.isInteger(kwLine)) return null;
@@ -556,7 +552,7 @@ class LsdynaFieldHoverProvider {
         const gridTable = compactFieldGrid([card], field.n);
         const rawFieldValue = field.rawValue ?? text.slice(field.p, field.p + field.w);
         const referenceOptions = { keyword: helpKeywordName, cardIndex: cardInfo.cardIndex, field };
-        let referenceInfo = fieldReferenceAtPosition(document, position, { semanticScope: "keyword-catalog" })?.referenceInfo || null;
+        let referenceInfo = fieldReferenceAtPosition(document, position, { semanticScope: "keyword-catalog", location, cardInfo: resolvedCard.viaSuggest ? null : cardInfo })?.referenceInfo || null;
         if (!referenceInfo && !require('../../../core/references/registryReferenceScanner').nativeReferenceCoversField(referenceOptions) &&
             !(field.nativeIdentity && !field.nativeStaticBinding) && field.di !== 'self') {
             await getSemanticRuntimeCatalogV2().prepareDefinitionScannersForKeyword(helpKeywordName);

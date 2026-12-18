@@ -273,7 +273,7 @@ describe('empty fixed-width field typing', () => {
             }
         });
 
-        it('previews both valid shared-boundary meanings before writing a fixed-field value', async () => {
+        it('writes immediately to the left at a shared boundary without suggestions', async () => {
             const sourceLine = '  92201101  92201301  93200101  93700101  95200001  95200301  95200501';
             const document = fakeDoc(
                 `*DEFINE_CURVE\n${sourceLine}\n`,
@@ -306,36 +306,17 @@ describe('empty fixed-width field typing', () => {
             };
             const guard = ensureCardCellEditGuard();
             guard.clearNav();
-            // A collapsed A-prime mark can survive at the same physical boundary
-            // after navigation. Without an active typing session it must not own
-            // the next keystroke or suppress the two valid interpretations.
             guard.markAp(document, 1, 6, 70);
 
             try {
                 await handleCardCellType({ text: '9' });
-                assert.strictEqual(replacement, null, 'ambiguous boundary must not edit before a choice');
-                const provider = new LsdynaEditChoiceCompletionProvider();
-                const items = await provider.provideCompletionItems(document, selectionValue.active).items;
-                assert.strictEqual(items.length, 2);
-                assert.deepStrictEqual(
-                    items.map(item => item.label.label),
-                    [i18n.get('cellTypeAppendPrevious'), i18n.get('cellTypeStartNext')],
-                );
-                assert.ok(items[0].label.description.includes('952005019'));
-                assert.ok(items[1].label.description.includes('9'));
-                assert.deepStrictEqual(
-                    await new LsdynaFieldCompletionProvider()
-                        .provideCompletionItems(document, selectionValue.active),
-                    [],
-                    'ordinary field suggestions must stay hidden during the boundary choice',
-                );
-
-                const nextField = items.find(item => item.command.arguments[1] === 'start-next-field');
-                await applyInlineEditChoice(...nextField.command.arguments);
                 assert.ok(replacement);
-                assert.strictEqual(replacement.slice(60, 70).trim(), '95200501');
-                assert.strictEqual(replacement.slice(70, 80), '         9');
-                assert.strictEqual(selectionValue.active.character, 80);
+                assert.strictEqual(replacement.slice(60, 70).trim(), '952005019');
+                assert.strictEqual(replacement.slice(70).trim(), '');
+                assert.strictEqual(selectionValue.active.character, 70);
+                assert.deepStrictEqual(new LsdynaEditChoiceCompletionProvider()
+                    .provideCompletionItems(document, selectionValue.active), []);
+                assert.ok(!delegatedCommands.includes('editor.action.triggerSuggest'));
                 assert.ok(!delegatedCommands.includes('default:type'));
             } finally {
                 clearInlineEditChoiceSession();

@@ -49,8 +49,26 @@ function createVscodeStub() {
     };
 }
 
+describe('Field ownership during fixed-width input', () => {
+    it('keeps the displayed field and completion target on the same side as typing', () => {
+        const { activeCellAtCaret, rememberCardCellTypingSession } = require('../../src/client/services/cardCellEditSession');
+        const card = [{ p: 0, w: 4 }, { p: 4, w: 6 }];
+        const document = { version: 1, lineAt: () => ({ text: ' 123' }) };
+        const active = { line: 0, character: 4 };
+        const selection = { isEmpty: true, active };
+        const editor = { document, selection, selections: [selection] };
+        assert.strictEqual(activeCellAtCaret(editor, active, card), 0);
+        rememberCardCellTypingSession(editor, 0, 1, 4, true);
+        assert.strictEqual(activeCellAtCaret(editor, active, card), 1);
+        assert.strictEqual(activeCellAtCaret({ ...editor }, active, card), 0);
+        assert.strictEqual(activeCellAtCaret(editor, { ...active, character: 3 }, card), null);
+        document.version++;
+        assert.strictEqual(activeCellAtCaret(editor, active, card), 0);
+    });
+});
+
 describe('Batch 1 regressions', () => {
-    it('B1-2: refuses shared-boundary ambiguity when the next fixed-width field is full', () => {
+    it('B1-2: keeps the left field when the next fixed-width field is full', () => {
         const line = '         11234567890    210000';
         const card = [{ p: 0, w: 10 }, { p: 10, w: 10 }, { p: 20, w: 10 }];
         const doc = { languageId: 'lsdyna', lineCount: 1, lineAt: () => ({ text: line }) };
@@ -62,7 +80,7 @@ describe('Batch 1 regressions', () => {
         const target = guard.getEmptyCellTypeTarget(
             doc, { start: { line: 0, character: 10 }, end: { line: 0, character: 10 }, isEmpty: true }, '9',
         );
-        assert.equal(target.ambiguousPreviousFieldIndex, undefined);
+        assert.equal(target.fieldIndex, 0);
     });
 
     it('B1-3: cycles across mixed saved and unsaved change marks in ascending line order', () => {

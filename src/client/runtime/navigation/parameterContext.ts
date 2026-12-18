@@ -1,3 +1,4 @@
+import { matchesFieldLocation, noteOrdinal } from '../presentation/fieldLocation';
 import {
     getMainDeckContextForDocumentPath,
 } from '../project/projectIndexes';
@@ -18,6 +19,8 @@ const {
     analyzeParameterReferenceAtLocation,
     attachResolvedTableChildren,
 } = require('../../../core/references/projectReferenceIndex');
+const { keywordLineName } = require('../../../core/keywordSchemaCatalog');
+const { nativeFieldsNeedOnlyOrdinal, hasNativeFileReader } = require('../../../core/semantics/nativeFieldResolution');
 const keywordSchema = require('../../../core/keywordSchema');
 const {
     DEFAULT_STRUCTURE_SOURCE_PROFILE_EN,
@@ -127,14 +130,39 @@ function nativeParameterContextForDocument(document) {
     return context;
 }
 
+// Static repeated schemas without option/prefix controls need only the true
+// data ordinal. Keep native and conditional readers on their original paths.
+function staticRepeat(keywordText: string, schema) {
+    const name = keywordLineName(keywordText);
+    if (hasNativeFileReader(name)) return false;
+    const lookup = keywordSchema.lookupKeywordSchema(name, schema);
+    return !!lookup?.entry.r && !lookup.activeOptions.length && !lookup.entry.tc?.length &&
+        keywordSchema.getVerifiedPrefixLayout(lookup).status === 'none';
+}
+
 function fieldContextForLine(document, lineNum, schema, options: any = {}) {
-    const block = findReadyFieldBlock(document, lineNum);
-    const keywordLine = Number.isInteger(options.keywordLine) ? options.keywordLine : block?.startLine;
-    const result = keywordSchema.readCardContext(document, lineNum, schema, {
-        keywordLine, keywordBlockEnd: block && block.startLine === keywordLine ? block.endLine : undefined,
+    const location = matchesFieldLocation(options.location, document, lineNum) ? options.location : null;
+    const block = location ? null : findReadyFieldBlock(document, lineNum);
+    const keywordLine = location?.keywordLine ?? (Number.isInteger(options.keywordLine) ? options.keywordLine : block?.startLine);
+    const readOptions = {
+        keywordLine, keywordBlockEnd: location?.keywordBlockEnd ?? (block && block.startLine === keywordLine ? block.endLine : undefined),
         includeCommentHeaders: options.includeCommentHeaders === true,
         cancellationToken: options.cancellationToken,
-    });
+    };
+    const repeat = location && lineNum >= 255 && staticRepeat(location.keywordText, schema);
+    const ordinal = location?.ordinal;
+    if (ordinal && (repeat || nativeFieldsNeedOnlyOrdinal(keywordLineName(location.keywordText)))) {
+        Object.assign(readOptions, { dataLineOrdinal: ordinal.dataLineOrdinal, globalInputFormat: ordinal.globalInputFormat });
+    }
+    const result = repeat
+        ? keywordSchema.readFieldContext(document, lineNum, schema, {
+            ...readOptions, recordOrdinalOnly: text => text === location.keywordText,
+        })
+        : keywordSchema.readCardContext(document, lineNum, schema, readOptions);
+    if (location && result.status === 'resolved') {
+        if ('dataLineOrdinal' in readOptions) result.context.recordOrdinalOnly = true;
+        noteOrdinal(location, result.context);
+    }
     if (result.status === 'resolved' && (/[&<]/.test(result.context.currentText) || result.context.observedDataLines.some(text => /[&<]/.test(text)))) {
         result.context.parameterContext = nativeParameterContextForDocument(document);
     }

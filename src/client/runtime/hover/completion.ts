@@ -1,3 +1,5 @@
+import { fieldScanBudget, resolveFieldLocation } from '../presentation/fieldLocation';
+import { resolveFieldContextAsync } from './fieldContext';
 import {
     activeDocumentHasMultipleSelections, isIncludeFilenameCompletionContext,
 } from '../presentation/fileActions';
@@ -123,7 +125,11 @@ function getCardFieldsForLine(document, lineNum, purpose: 'cell-edit' | 'complet
     const schema = getFieldData();
     const context = fieldContextForLine(document, lineNum, schema);
     if (context.status !== 'resolved') return null;
-    const kwText = context.context.keywordText;
+    return fieldsFromContext(document, context.context, schema, purpose);
+}
+
+function fieldsFromContext(document, context, schema, purpose: 'cell-edit' | 'completion') {
+    const kwText = context.keywordText;
 
     const ignoreKeywords = getLsdynaConfigurationValue('ignoreFormattingKeywords', [], document.uri) || [];
     const kwTextUpper = kwText.toUpperCase();
@@ -135,7 +141,7 @@ function getCardFieldsForLine(document, lineNum, purpose: 'cell-edit' | 'complet
 
     // The conversion picker needs template geometry for comma-delimited input;
     // semantic consumers use the strict resolver and never interpret these bytes as fixed cells.
-    const info = keywordSchema.resolveCardFromContext(context.context, schema, null,
+    const info = keywordSchema.resolveCardFromContext(context, schema, null,
         purpose === 'cell-edit' ? 'cell-edit' : true).cardInfo;
     return info ? info.card : null;
 }
@@ -222,20 +228,58 @@ function findNextDataLineInKeywordBlock(document, startLine) {
     return null;
 }
 
-function getDataCardDisplayIndexForLine(document, lineNum) {
-    let kwLine = null;
-    for (let i = lineNum - 1; i >= 0; i--) {
-        if (isKeywordLineText(document.lineAt(i).text)) { kwLine = i; break; }
-    }
-    if (kwLine === null) return 0;
+// Template numbering skips all whitespace-prefixed comments, including tabs.
+// Core record ordinals use the native reader's narrower ASCII-space rule.
+const templateCursor = new WeakMap<object, { version: number; keyword: number; line: number; count: number }>();
 
-    let dataIndex = 0;
-    for (let i = kwLine + 1; i <= lineNum && i < document.lineCount; i++) {
-        const t = document.lineAt(i).text.trimStart();
-        if (!t.startsWith('$')) dataIndex++;
+async function scanCompletionRows(document, start, end, current, template = false) {
+    const previous = template && templateCursor.get(document);
+    const reuse = previous && previous.version === document.version && Number.isInteger(document.version)
+        && previous.keyword === start && previous.line <= end;
+    let count = reuse ? previous.count : 0;
+    const shouldYield = fieldScanBudget();
+    for (let i = reuse ? previous.line + 1 : start; i <= end; i++) {
+        const text = document.lineAt(i).text;
+        if (text.length > 64 * 1024 || isKeywordLineText(text) || text.startsWith('*')) return null;
+        if (!text.trimStart().startsWith('$')) {
+            if (!template) return i;
+            count++;
+        }
+        if (shouldYield(text)) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (!current()) return null;
+        }
     }
+    if (!template) return null;
+    templateCursor.set(document, { version: document.version, keyword: start, line: end, count });
+    return Math.max(0, count - 1);
+}
 
-    return Math.max(0, dataIndex - 1);
+async function completeFieldHeader(document, position, token, current, options) {
+    const { keywordLine } = options;
+    const line = document.lineAt(position.line);
+    const targetLineNum = await scanCompletionRows(document, position.line + 1, document.lineCount - 1, current);
+    if (targetLineNum === null || !current()) return [];
+
+    const targetPosition = { line: targetLineNum, character: 0 };
+    const targetLocation = await resolveFieldLocation(document, targetPosition, token);
+    if (!current() || targetLocation.status !== 'resolved' || targetLocation.keywordLine !== keywordLine) return [];
+    const targetOptions = { ...options, location: targetLocation };
+    if (!await prepareFieldInteraction(document, targetPosition, targetOptions) || !current()) return [];
+    const target = await resolveFieldContextAsync(document, targetLineNum, getFieldData(), targetOptions);
+    if (!current()) return [];
+    const card = target.status === 'resolved' ? resolveCommentCard(target.context, getFieldData()).cardInfo?.card : null;
+    if (!card || card.length === 0) return [];
+
+    const commentText = generateCommentLine(card);
+    if (!commentText) return [];
+
+    const item = new vscode.CompletionItem(commentText.trimEnd(), vscode.CompletionItemKind.Snippet);
+    item.documentation = new vscode.MarkdownString(`**${i18n.get('fieldCommentCompletionTitle')}**\n\n${i18n.get('fieldCommentCompletionInsertHint')}\n\`\`\`lsdyna\n${commentText}\n\`\`\``);
+    item.insertText = commentText;
+    item.range = new vscode.Range(position.line, 0, position.line, line.text.length);
+
+    return [item];
 }
 
 class LsdynaFieldCompletionProvider {
@@ -244,44 +288,29 @@ class LsdynaFieldCompletionProvider {
         if (activeDocumentHasMultipleSelections(document)) return [];
         if (!document || shouldSkipAutomaticDocumentScan(document)) return [];
         const current = createDocumentReadGuard(document, token);
-        if (!await prepareFieldInteraction(document, position, { cancellationToken: token }) || !current()) return [];
-        if (!isActiveLsdynaSemanticLocation(document, position)) return [];
+        const location = await resolveFieldLocation(document, position, token);
+        if (!current() || location.status !== 'resolved') return [];
+        const { keywordLine } = location;
+        const options = { location, keywordLine, cancellationToken: token };
+        if (!await prepareFieldInteraction(document, position, options) || !current()) return [];
 
         const line = document.lineAt(position.line);
         const text = line.text;
         const trimmed = text.trimStart();
         const textBeforeCursor = text.slice(0, position.character).trim();
         const isCommentTrigger = textBeforeCursor === '$' || textBeforeCursor === '$#';
-        const fieldContext = fieldContextForLine(document, position.line, getFieldData());
-        const keywordLine = fieldContext.status === 'resolved' ? fieldContext.context.keywordLine : null;
+        if (isKeywordLineText(text) || (trimmed.startsWith('$') && !isCommentTrigger)) return [];
+        const fieldContext = await resolveFieldContextAsync(document, position.line, getFieldData(), options);
+        if (!current()) return [];
         const textCardInfo = fieldContext.status === 'resolved'
             ? keywordSchema.resolveCardFromContext(fieldContext.context, getFieldData()).cardInfo : null;
 
-        // Guard: Skip keywords and non-trigger comments
-        if (textCardInfo?.isTextCard || isKeywordLineText(text) || (trimmed.startsWith('$') && !isCommentTrigger)) return [];
+        if (textCardInfo?.isTextCard) return [];
 
-        if (isCommentTrigger) {
-            const targetLineNum = findNextDataLineInKeywordBlock(document, position.line + 1);
-            if (targetLineNum === null) return [];
+        if (isCommentTrigger) return completeFieldHeader(document, position, token, current, options);
 
-            if (!await prepareFieldInteraction(document, { line: targetLineNum, character: 0 },
-                { keywordLine, cancellationToken: token }) || !current()) return [];
-            const target = fieldContextForLine(document, targetLineNum, getFieldData(), { keywordLine });
-            const card = target.status === 'resolved' ? resolveCommentCard(target.context, getFieldData()).cardInfo?.card : null;
-            if (!card || card.length === 0) return [];
-
-            const commentText = generateCommentLine(card);
-            if (!commentText) return [];
-
-            const item = new vscode.CompletionItem(commentText.trimEnd(), vscode.CompletionItemKind.Snippet);
-            item.documentation = new vscode.MarkdownString(`**${i18n.get('fieldCommentCompletionTitle')}**\n\n${i18n.get('fieldCommentCompletionInsertHint')}\n\`\`\`lsdyna\n${commentText}\n\`\`\``);
-            item.insertText = commentText;
-            item.range = new vscode.Range(position.line, 0, position.line, line.text.length);
-
-            return [item];
-        }
-
-        const card = getCardFieldsForLine(document, position.line, 'completion');
+        if (fieldContext.status !== 'resolved') return [];
+        const card = fieldsFromContext(document, fieldContext.context, getFieldData(), 'completion');
         if (!card || card.length === 0) return [];
 
         // Skip completions for title/filename fields (single wide field)
@@ -300,7 +329,8 @@ class LsdynaFieldCompletionProvider {
             // Counting the ordinal may walk a long repeating block. It is only
             // presentation metadata for the row template, so never pay that cost
             // for ordinary in-cell value completion.
-            const displayIndex = getDataCardDisplayIndexForLine(document, position.line);
+            const displayIndex = await scanCompletionRows(document, keywordLine + 1, position.line, current, true);
+            if (displayIndex === null || !current()) return [];
             const templateItem = new vscode.CompletionItem(
                 i18n.get('rowTemplateLabel', displayIndex + 1),
                 vscode.CompletionItemKind.Snippet

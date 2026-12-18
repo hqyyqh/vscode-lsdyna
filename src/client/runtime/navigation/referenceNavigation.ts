@@ -1,3 +1,4 @@
+import { matchesFieldLocation } from '../presentation/fieldLocation';
 import {
     findEnclosingKeywordLine, getCardInfoForLine, keywordUsesNonStandardInputFormat,
 } from '../hover/fieldContext';
@@ -81,19 +82,20 @@ function fieldReferenceAuthorityScope(referenceInfo, semanticScope = 'prefer-reg
 function fieldReferenceAtPosition(document, position, options: any = {}) {
     if (!document || !position || !Number.isInteger(position.line) ||
         position.line < 0 || position.line >= document.lineCount) return null;
-    if (!isActiveLsdynaSemanticLocation(document, position)) return null;
+    const prepared = matchesFieldLocation(options.location, document, position.line);
+    if (!prepared && !isActiveLsdynaSemanticLocation(document, position)) return null;
     const text = String(document.lineAt(position.line).text || '');
     const trimmed = text.trimStart();
     if (trimmed.startsWith('*') || trimmed.startsWith('$') || text.includes(',')) return null;
 
-    const keywordLine = findEnclosingKeywordLine(document, position.line);
+    const keywordLine = prepared ? options.location.keywordLine : findEnclosingKeywordLine(document, position.line);
     if (keywordLine === null) return null;
     const keywordText = String(document.lineAt(keywordLine).text || '');
     if (keywordUsesNonStandardInputFormat(document, keywordText)) {
         return null;
     }
 
-    const cardInfo = getCardInfoForLine(document, position.line);
+    const cardInfo = prepared ? options.cardInfo : getCardInfoForLine(document, position.line);
     if (!cardInfo || cardInfo.isTextCard || !Array.isArray(cardInfo.card) ||
         !cardCellModel.isSafeCardGeometry(cardInfo.card)) return null;
     const fieldIndexes = [
