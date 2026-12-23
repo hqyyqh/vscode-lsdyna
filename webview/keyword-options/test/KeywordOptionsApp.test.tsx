@@ -355,7 +355,7 @@ test.each(['zh', 'en'] as const)('explains a remaining write restriction in %s',
     const { api } = transport(initial);
     render(<KeywordOptionsApp transport={api} />);
     expect(await screen.findByText(locale === 'zh'
-        ? /管理器暂不支持写入当前卡片格式/ : /The manager cannot write this card format yet/)).toBeInTheDocument();
+        ? /当前卡片格式暂不支持表单写入/ : /This card format cannot be edited in the form/)).toBeInTheDocument();
     expect(screen.queryByText(/部分信息尚未确认|Some information could not be confirmed/)).not.toBeInTheDocument();
 });
 
@@ -477,7 +477,7 @@ test('does not grant layout authority through a multi-form choice', async () => 
     });
     const { api } = transport(initial);
     render(<KeywordOptionsApp transport={api} />);
-    await userEvent.click(await screen.findByText('查看候选布局（只读）'));
+    await userEvent.click(await screen.findByText('可能的卡片结构（只读）'));
     expect(screen.getByText('Card 1 [ID/VALUE]')).toBeVisible();
     expect(screen.getByText('Card 1 [ID/TITLE]')).toBeVisible();
     expect(screen.queryByRole('combobox', { name: '表单布局' })).not.toBeInTheDocument();
@@ -519,4 +519,38 @@ test('shows the exact ID beside the title and avoids repeating the ID or fallbac
     expect(rows[0]).toHaveTextContent('PID 9007199254740993');
     expect(rows[1].textContent).toBe('行 4');
     expect(rows[1].querySelector('small')).toBeNull();
+});
+
+test.each([false, true])('a revert during a pending blur supersedes the draft (click Apply = %s)', async clickApply => {
+    const t = transport(linkedState());
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const updates: string[] = [];
+    let applied = 0;
+    t.api.updateField = async (_, _field, value) => {
+        updates.push(value);
+        if (value === '1') await pending;
+        return { accepted: true, state: { ...linkedState(value === '1'), revision: updates.length + 1 } };
+    };
+    t.api.apply = async () => {
+        applied++;
+        return { accepted: true, state: { ...linkedState(false), revision: 99 } };
+    };
+    render(<KeywordOptionsApp transport={t.api} />);
+    const input = await screen.findByRole('textbox', { name: 'TIMSTR' });
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(updates).toEqual(['1']));
+    fireEvent.change(input, { target: { value: '0' } });
+    if (clickApply) {
+        const applyBtn = screen.getByRole('button', { name: '应用' });
+        expect(applyBtn).toBeEnabled();
+        fireEvent.click(applyBtn);
+        expect(applied).toBe(0);
+    }
+    await act(async () => { release(); await pending; });
+    await waitFor(() => expect(updates).toEqual(['1', '0']));
+    expect(input).toHaveValue('0');
+    expect(screen.queryByRole('button', { name: '应用' })).not.toBeInTheDocument();
+    expect(applied).toBe(0);
 });

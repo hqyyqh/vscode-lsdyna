@@ -320,6 +320,14 @@ describe('searchFileFromPaths', () => {
 // ---------------------------------------------------------------------------
 
 describe('findNextKeyword', () => {
+    it('ignores indented keyword lookalikes in COMMENT, including filename lookup', () => {
+        const lines = ['*COMMENT', ' *INCLUDE', 'fake.k', ' *END', '*NODE', '1'];
+        assert.equal(findNextKeyword(lines, 0), 4);
+        assert.equal(findPreviousKeyword(lines, 4), 0);
+        assert.equal(startLineOfCurrentKeyword(lines, 2), 0);
+        assert.equal(endLineOfCurrentKeyword(lines, 0), 3);
+        assert.throws(() => getFilenameFromKeyword(lines, 2));
+    });
     it('finds indented mixed-case keyword lines', () => {
         assert.equal(findNextKeyword(['*A', 'data', ' \t*b'], 0), 2);
     });

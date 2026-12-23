@@ -1,3 +1,4 @@
+import { prepareNavigationField } from '../hover/fieldContext';
 import { getFileIndexForDocument, isLsdynaFile, logDebug, normalizeFileIndexKey } from '../workspace';
 import { fieldReferenceAtPosition } from './referenceNavigation';
 import {
@@ -115,6 +116,7 @@ async function handleWorkspaceReferenceSearchCommand(target = null) {
         }
     }
 
+    if (!await prepareNavigationField(editor.document, position) || vscode.window.activeTextEditor !== editor) return null;
     const resolved = resolveWorkspaceReferenceSearch(editor.document, position);
     if (!resolved || !Number.isSafeInteger(resolved.id)) {
         const key = resolved && resolved.unavailableReason === 'project-root-ambiguous'

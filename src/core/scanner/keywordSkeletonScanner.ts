@@ -24,6 +24,7 @@ type KeywordSkeletonScanOptions = {
     } | null;
     cancellationToken?: { isCancellationRequested?: boolean };
     onScanProgress?: (bytes: number, lines: number) => void;
+    onParameterLine?: (line: number, bytes: Buffer, ordinal?: number) => void;
     onLineStart?: (line: number, byteOffset: number) => void;
     onBlock?: (block: any, complete: boolean) => void;
     onYield?: () => Promise<void>;
@@ -90,6 +91,60 @@ function isDataLine(lineBuffer) {
     return index < lineBuffer.length && lineBuffer[index] !== 0x24;
 }
 
+// Sparse mesh hits retain the original data ordinal for fixed-width card resolution.
+// A dense block falls back to streaming instead of growing an unbounded index.
+type ScanBudget = { bytes: number; indexed: any[] };
+function dropHits(block, budget: ScanBudget) {
+    budget.bytes -= block.parameterRows.length * 128;
+    block.parameterRows = null;
+}
+
+function meshHit(block, row: Buffer, at: number, offset: number, options: KeywordSkeletonScanOptions, budget: ScanBudget) {
+    if (!row.includes(0x26) && !row.includes(0x3c) && !row.includes(0x5e)) return;
+    block.parameterCandidates = true;
+    options.onParameterLine?.(at, row, block.dataLineCount);
+    if (options.onParameterLine || block.parameterRows === null) return;
+    const rows = block.parameterRows ??= [];
+    if (rows.length >= 4096 || budget.bytes + 128 > (options.maxStructureBytes ?? 64 * 1024 * 1024)) {
+        if (rows.length) budget.indexed.pop();
+        return dropHits(block, budget);
+    }
+    if (!rows.length) budget.indexed.push(block);
+    budget.bytes += 128;
+    rows.push({ at, offset, length: row.length, ordinal: block.dataLineCount });
+}
+
+function startBlock(filePath, parsed, startOffset, lineBuffer, currentLine, size, options, opaqueDirective) {
+    const base = parsed.keyword.replace(/[+%-]$/, '');
+    return {
+        filePath,
+        keyword: parsed.keyword,
+        rawKeyword: parsed.rawKeyword,
+        startOffset,
+        endOffset: size,
+        startLine: currentLine,
+        endLine: currentLine,
+        keywordStartChar: parsed.keywordStartChar,
+        keywordLineEndOffset: startOffset + lineBuffer.length,
+        flags: {
+            isNodeBlock: isNodeKeyword(base),
+            isElementBlock: isElementKeyword(base),
+        },
+        dataLineCount: 0,
+        parameterCandidates: parsed.keyword.includes('AUTOPOSITION_PARAMETER'),
+        ...(opaqueDirective
+            ? {
+                opaqueKind: opaqueDirective.kind,
+                opaqueStartCharacter: opaqueDirective.tokenEnd,
+            }
+            : {}),
+        ...(typeof options.createBlockSummaryAccumulator === 'function'
+            && !opaqueDirective
+            ? { displaySourceEndLine: currentLine }
+            : {}),
+    };
+}
+
 async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonScanOptions = {}) {
     throwIfCancellationRequested(options.cancellationToken);
     const stat = await fs.promises.stat(filePath);
@@ -98,7 +153,8 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
         ...(options.prefix?.length ? { start: options.prefix.length } : {}),
     });
     const blocks = [];
-    let structureBytes = 0;
+    const budget: ScanBudget = { bytes: 0, indexed: [] };
+    const maxBytes = options.maxStructureBytes ?? 64 * 1024 * 1024;
     let remainder = Buffer.alloc(0);
     let absoluteOffset = 0;
     let lineStartOffset = 0;
@@ -138,12 +194,18 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
         }
 
         const activeBlock = currentBlockOpen ? blocks[blocks.length - 1] : null;
-        if (chunkHasParameters && activeBlock && !activeBlock.parameterCandidates && (lineBuffer.includes(0x26) || lineBuffer.includes(0x3c))) activeBlock.parameterCandidates = true;
+        if (!currentLine && options.onParameterLine && lineBuffer.subarray(0, 3).equals(Buffer.from([239, 187, 191])))
+            lineBuffer = lineBuffer.subarray(3);
         const parsed = extractKeywordFromLine(lineBuffer);
+        const mesh = activeBlock && (activeBlock.flags.isNodeBlock || activeBlock.flags.isElementBlock);
+        if (parsed || !mesh) options.onParameterLine?.(currentLine, lineBuffer);
         if (!parsed) {
+            if (!mesh && chunkHasParameters && activeBlock && (lineBuffer.includes(0x26) || lineBuffer.includes(0x3c)))
+                activeBlock.parameterCandidates = true;
             const block = currentBlockOpen ? blocks[blocks.length - 1] : null;
             if (block && isDataLine(lineBuffer)) {
                 block.dataLineCount = (block.dataLineCount || 0) + 1;
+                if (mesh && chunkHasParameters) meshHit(block, lineBuffer, currentLine, startOffset, options, budget);
                 try {
                     const captured = currentSummaryAccumulator?.acceptLine?.(lineBuffer);
                     if (captured === true) block.displaySourceEndLine = currentLine;
@@ -160,36 +222,11 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
             options.onBlock?.(blocks[blocks.length - 1], true);
         }
         const opaqueDirective = classifyOpaqueCommentDirective(lineBuffer);
-        const block = {
-            filePath,
-            keyword: parsed.keyword,
-            rawKeyword: parsed.rawKeyword,
-            startOffset,
-            endOffset: stat.size,
-            startLine: currentLine,
-            endLine: currentLine,
-            keywordStartChar: parsed.keywordStartChar,
-            keywordLineEndOffset: startOffset + lineBuffer.length,
-            flags: {
-                isNodeBlock: isNodeKeyword(parsed.keyword),
-                isElementBlock: isElementKeyword(parsed.keyword),
-            },
-            dataLineCount: 0,
-            parameterCandidates: false,
-            ...(opaqueDirective
-                ? {
-                    opaqueKind: opaqueDirective.kind,
-                    opaqueStartCharacter: opaqueDirective.tokenEnd,
-                }
-                : {}),
-            ...(typeof options.createBlockSummaryAccumulator === 'function'
-                && !opaqueDirective
-                ? { displaySourceEndLine: currentLine }
-                : {}),
-        };
-        structureBytes += 1024 + (filePath.length + parsed.keyword.length + parsed.rawKeyword.length) * 2;
-        if (structureBytes > (options.maxStructureBytes ?? 64 * 1024 * 1024))
-            throw new RangeError('File structure exceeds scan budget');
+        const block = startBlock(filePath, parsed, startOffset, lineBuffer, currentLine, stat.size, options, opaqueDirective);
+        budget.bytes += 1024 + (filePath.length + parsed.keyword.length + parsed.rawKeyword.length) * 2;
+        // Optional seek offsets must never displace required keyword structure.
+        while (budget.bytes > maxBytes && budget.indexed.length) dropHits(budget.indexed.pop(), budget);
+        if (budget.bytes > maxBytes) throw new RangeError('File structure exceeds scan budget');
         blocks.push(block);
         options.onBlock?.(block, false);
         currentBlockOpen = true;
@@ -209,7 +246,9 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
             throwIfCancellationRequested(options.cancellationToken);
             if (!absoluteOffset) options.onFirstChunk?.(chunk.subarray(0,65536));
             const combined = remainder.length > 0 ? Buffer.concat([remainder, chunk]) : chunk;
-            chunkHasParameters = combined.includes(0x26) || combined.includes(0x3c);
+            chunkHasParameters = combined.includes(0x26) || combined.includes(0x3c) || combined.includes(0x5e);
+            if (options.onParameterLine && (combined.includes(0) || combined.includes(13) && /\r(?!\n|$)/.test(combined.toString('latin1'))))
+                throw new Error('Unsupported line encoding');
             const combinedStartOffset = absoluteOffset - remainder.length;
             let offset = 0;
             let nextNewLine = -1;
@@ -226,10 +265,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
                     dataStart < nextNewLine && combined[dataStart] >= 0x30 && combined[dataStart] <= 0x39) {
                     options.onLineStart?.(lineIndex, startOffset);
                     block.dataLineCount++;
-                    if (chunkHasParameters && !block.parameterCandidates) {
-                        const row = combined.subarray(offset, nextNewLine);
-                        block.parameterCandidates = row.includes(0x26) || row.includes(0x3c);
-                    }
+                    if (chunkHasParameters) meshHit(block, combined.subarray(offset, nextNewLine), lineIndex, startOffset, options, budget);
                 } else {
                     processLine(combined.subarray(offset, nextNewLine), startOffset, lineIndex);
                 }

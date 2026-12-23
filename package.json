@@ -26,6 +26,8 @@
         "onLanguage:lsdyna",
         "onLanguage:lsprepost-command-file",
         "onCommand:extension.openIncludeFile",
+        "onCommand:extension.renameParameter",
+        "onCommand:extension.undoSavedRename",
         "onCommand:extension.selectKeyword",
         "onCommand:extension.lsdynaShiftTab",
         "onCommand:extension.lsdynaSelectCell",
@@ -425,6 +427,17 @@
             {
                 "command": "extension.selectKeyword",
                 "title": "%commands.selectKeyword.title%"
+            },
+            {
+                "command": "extension.undoSavedRename",
+                "title": "%commands.undoSavedRename.title%",
+                "category": "LS-DYNA"
+            },
+            {
+                "command": "extension.renameParameter",
+                "title": "%commands.renameParameter.title%",
+                "category": "LS-DYNA",
+                "enablement": "editorLangId == 'lsdyna' && !editorReadonly"
             },
             {
                 "command": "extension.jumpToNextKeyword",
@@ -853,6 +866,11 @@
         ],
         "keybindings": [
             {
+                "command": "extension.renameParameter",
+                "key": "f2",
+                "when": "editorTextFocus && editorLangId == 'lsdyna' && !editorReadonly && !inSnippetMode && !renameInputVisible"
+            },
+            {
                 "command": "extension.foldAllKeywordBlocks",
                 "key": "ctrl+k ctrl+0",
                 "mac": "cmd+k cmd+0",
@@ -889,12 +907,12 @@
             {
                 "command": "extension.lsdynaTab",
                 "key": "tab",
-                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !inlineEditIsVisible && !isComposing && !editorTabMovesFocus && !editorHasMultipleSelections && !lsdyna.inlineEditChoiceActive && lsdyna.shouldAlignTab && config.lsdyna.enableTabNavigation"
+                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !inlineEditIsVisible && !isComposing && !editorTabMovesFocus && !editorHasMultipleSelections && !lsdyna.inlineEditChoiceActive && (lsdyna.shouldAlignTab || !editorHasSelection) && config.lsdyna.enableTabNavigation"
             },
             {
                 "command": "extension.lsdynaShiftTab",
                 "key": "shift+tab",
-                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !inlineEditIsVisible && !isComposing && !editorTabMovesFocus && !editorHasMultipleSelections && !lsdyna.inlineEditChoiceActive && lsdyna.shouldAlignTab && config.lsdyna.enableTabNavigation"
+                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !inlineEditIsVisible && !isComposing && !editorTabMovesFocus && !editorHasMultipleSelections && !lsdyna.inlineEditChoiceActive && (lsdyna.shouldAlignTab || !editorHasSelection) && config.lsdyna.enableTabNavigation"
             },
             {
                 "command": "extension.lsdynaSelectCell",
@@ -904,12 +922,12 @@
             {
                 "command": "extension.lsdynaCellDeleteRight",
                 "key": "delete",
-                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && lsdyna.cellEditActive && !lsdyna.inlineEditChoiceActive && !editorHasMultipleSelections && config.lsdyna.enableCellEditProtect"
+                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && (lsdyna.cellEditActive || !editorHasSelection) && !isComposing && !lsdyna.inlineEditChoiceActive && !editorHasMultipleSelections && config.lsdyna.enableCellEditProtect"
             },
             {
                 "command": "extension.lsdynaCellDeleteLeft",
                 "key": "backspace",
-                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && lsdyna.cellEditActive && !lsdyna.inlineEditChoiceActive && !editorHasMultipleSelections && config.lsdyna.enableCellEditProtect"
+                "when": "lsdyna.editorKeysEnabled && editorTextFocus && editorLangId == 'lsdyna' && (lsdyna.cellEditActive || !editorHasSelection) && !isComposing && !lsdyna.inlineEditChoiceActive && !editorHasMultipleSelections && config.lsdyna.enableCellEditProtect"
             },
             {
                 "command": "selectNextSuggestion",
@@ -1040,11 +1058,17 @@
                         "description": "%config.codeLens.showOnAllKeywords.description%",
                         "order": 4
                     },
+                    "lsdyna.codeLens.parameters": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "%config.codeLens.parameters.description%",
+                        "order": 5
+                    },
                     "lsdyna.navigation.pulseOnJump": {
                         "type": "boolean",
                         "default": true,
                         "description": "%config.navigation.pulseOnJump.description%",
-                        "order": 5
+                        "order": 6
                     }
                 }
             },
@@ -1242,18 +1266,15 @@
                         "default": "basic",
                         "enum": [
                             "basic",
-                            "adaptiveFiles",
-                            "adaptiveParsing"
+                            "adaptiveFiles"
                         ],
                         "enumItemLabels": [
                             "%config.scan.basic%",
-                            "%config.scan.adaptiveFiles%",
-                            "%config.scan.adaptiveParsing%"
+                            "%config.scan.adaptiveFiles%"
                         ],
                         "enumDescriptions": [
                             "%config.scan.basic.description%",
-                            "%config.scan.adaptiveFiles.description%",
-                            "%config.scan.adaptiveParsing.description%"
+                            "%config.scan.adaptiveFiles.description%"
                         ],
                         "description": "%config.scan.acceleration.description%"
                     },
@@ -1648,6 +1669,11 @@
                 }
             ],
             "editor/context": [
+                {
+                    "command": "extension.renameParameter",
+                    "when": "editorLangId == 'lsdyna' && !editorReadonly && lsdyna.parameterAtCursor",
+                    "group": "1_modification@1"
+                },
                 {
                     "submenu": "lsdyna.keywordFolding",
                     "when": "editorLangId == lsdyna && resourceScheme == file",

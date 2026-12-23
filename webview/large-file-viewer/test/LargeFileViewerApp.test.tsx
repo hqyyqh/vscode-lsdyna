@@ -817,3 +817,21 @@ test('reserves seven digits while the total line count is unknown', async () => 
     await screen.findByDisplayValue('101');
     expect(document.querySelector<HTMLElement>('.deck')!.style.getPropertyValue('--line-digits')).toBe('7');
 });
+
+test('candidate confirmation and cancellation leave search and focus alone', async () => {
+    const api = transport(viewState());
+    render(<LargeFileViewerApp transport={api} />);
+    const input = await screen.findByLabelText('关键字');
+    input.focus();
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'jie' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.submit(input.closest('form')!);
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    expect(input).toHaveFocus();
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(api.navigateKeyword).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(api.navigateKeyword).toHaveBeenCalledTimes(1);
+});

@@ -1,3 +1,4 @@
+import { HEADER_SCAN_LINES, advanceLocation, prepareHeader, rememberLocation } from './fieldEvidence';
 import { classifyKeywordLine, isKeywordCommentLine } from '../../../core/parser/keywordLine';
 import { classifyOpaqueCommentDirective, isColumnZeroKeywordBoundary } from '../../../core/parser/opaqueCommentRange';
 import { createDocumentReadGuard, documentPresentationCache } from '../workspace';
@@ -6,7 +7,7 @@ import {
 } from './documentPresentation';
 
 type Span = { keywordLine: number; through: number; keywordBlockEnd?: number };
-type Scan = { through: number; consumers: Set<() => boolean>; done: Promise<Span | null> };
+type Scan = { through: number; consumers: Set<() => boolean>; done: Promise<Span | null | undefined> };
 type Ordinal = { carried: boolean; line: number; dataLineOrdinal: number; globalInputFormat: string };
 type State = { version: number; spans: Span[]; ordinal?: Ordinal; scan?: Scan };
 const states = new WeakMap<object, State>();
@@ -40,6 +41,7 @@ export function noteOrdinal(location: FieldLocation, context) {
 }
 
 export function updateFieldLocation({ document, contentChanges }) {
+    advanceLocation(document, contentChanges);
     const old = states.get(document);
     if (!old || old.version === document.version) return;
     states.delete(document);
@@ -49,7 +51,10 @@ export function updateFieldLocation({ document, contentChanges }) {
             range.end.line === ordinal.line && !/[\r\n]/.test(text))) return;
     const span = cachedSpan(old, ordinal.line);
     if (!span || span.keywordLine >= ordinal.line || classifyKeywordLine(document.lineAt(ordinal.line).text).isKeyword) return;
-    states.set(document, { version: document.version, spans: [span], ordinal: { ...ordinal, carried: true } });
+    const carried = { ...ordinal, carried: true };
+    states.set(document, { version: document.version, spans: [span], ordinal: carried });
+    rememberLocation({ ...span, ordinal: carried, document, version: document.version, line: ordinal.line,
+        keywordText: document.lineAt(span.keywordLine).text, status: 'resolved' });
 }
 
 function nearbyOrdinal(document, span: Span, line: number) {
@@ -127,7 +132,7 @@ async function scanBack(document, state: State, through: number, consumers: Set<
             if (![...consumers].some(current => current())) return null;
         }
     }
-    if (keywordLine === undefined) return null;
+    if (keywordLine === undefined) return undefined;
     const span: Span = { keywordLine, through };
     // NODE's native reader needs a complete block for its one-record fast path.
     // Avoid a forward search for short prefixes already handled by the bounded reader.
@@ -175,20 +180,24 @@ async function liveSpan(document, line: number, current: () => boolean) {
 }
 
 export async function resolveFieldLocation(document, position, token?): Promise<FieldLocation |
-    { status: 'opaque' | 'cancelled' | 'unavailable' }> {
+    { status: 'opaque' | 'outside' | 'cancelled' | 'unavailable' }> {
     const current = createDocumentReadGuard(document, token);
     const line = position.line;
     if (!current()) return { status: 'cancelled' };
     try {
         const span = indexedSpan(document, line) ?? await liveSpan(document, line, current);
         if (!current()) return { status: 'cancelled' };
-        if (!span) return { status: 'unavailable' };
+        if (!span) return { status: span === undefined ? 'outside' : 'unavailable' };
         const keywordText = document.lineAt(span.keywordLine).text;
         const directive = classifyOpaqueCommentDirective(keywordText);
         if (directive && (span.keywordLine !== line || position.character >= directive.tokenEnd))
             return { status: 'opaque' };
         const ordinal = nearbyOrdinal(document, span, line);
-        return { ...span, ordinal, document, version: document.version, line, keywordText, status: 'resolved' };
+        if (span.keywordLine >= HEADER_SCAN_LINES && !ordinal && !await prepareHeader(document, current)) return { status: current() ? 'unavailable' : 'cancelled' };
+        if (!current()) return { status: 'cancelled' };
+        const location: FieldLocation = { ...span, ordinal, document, version: document.version, line, keywordText, status: 'resolved' };
+        if (!directive && line > span.keywordLine) rememberLocation(location);
+        return location;
     } catch {
         return { status: 'unavailable' };
     }

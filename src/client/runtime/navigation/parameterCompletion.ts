@@ -1,3 +1,5 @@
+import { getLsdynaConfigurationValue } from '../configuration';
+import { fieldScanBudget } from '../presentation/fieldLocation';
 import {
     inlineEditChoiceSession,
 } from '../editing/choiceState';
@@ -8,10 +10,10 @@ import {
     isActiveLsdynaSemanticLocation, prepareDocumentPresentation, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
 import {
-    createDocumentReadGuard, isKeywordLineText, logDebug, workspaceState,
+    createDocumentReadGuard, isDocumentReadonlyForAutomaticEdit, isKeywordLineText, logDebug, workspaceState,
 } from '../workspace';
 import {
-    findEnclosingKeywordLine,
+    findEnclosingKeywordLine, prepareNavigationField,
 } from '../hover/fieldContext';
 import {
     documentUsesGlobalLongFormat, getCardFieldsForLine,
@@ -38,30 +40,34 @@ class LsdynaParameterCompletionProvider {
         if (inlineEditChoiceSession || activeDocumentHasMultipleSelections(document)) return null;
         if (token?.isCancellationRequested || shouldSkipAutomaticDocumentScan(document)) return null;
         const current = createDocumentReadGuard(document);
-        if (!await prepareDocumentPresentation(document) || !current() || token?.isCancellationRequested ||
-            !isActiveLsdynaSemanticLocation(document, position)) return null;
+        if (!await prepareDocumentPresentation(document) || !current() || token?.isCancellationRequested) return null;
         const text = document.lineAt(position.line).text;
         if (text.length > 64 * 1024) return null;
         if (/^\s*[$*]/.test(text)) return null;
         const match = /(&)([A-Za-z_][A-Za-z0-9_]{0,8})?$|()([A-Za-z_][A-Za-z0-9_]{0,8})$/.exec(text.slice(0, position.character));
-        if (!match) return null;
+        if (!match || !await prepareNavigationField(document, position, token) || !current() ||
+            !isActiveLsdynaSemanticLocation(document, position)) return null;
         const ampersand = match[1] === '&';
         const start = match.index + (ampersand ? 1 : 0);
         if (!ampersand && /[A-Za-z0-9_]/.test(text[start - 1] || '')) return null;
-        const end = position.character + (/^[A-Za-z0-9_]*/.exec(text.slice(position.character))?.[0].length || 0);
+        let end = position.character + (/^[A-Za-z0-9_]*/.exec(text.slice(position.character))?.[0].length || 0);
         const keywordLine = findEnclosingKeywordLine(document, position.line);
         const parameter = keywordLine === null ? null : classifyParameterKeyword(document.lineAt(keywordLine).text);
         // Only verified numeric cells or numeric parameter value/expression ranges.
         let fieldEnd = Infinity;
         let fieldStart = start;
         if (parameter && parameter.kind === 'definition') {
-            if (position.line - keywordLine > 240) return null;
+            const yieldNeeded = fieldScanBudget();
             let definition;
             let inside = false;
             let characters = 0;
             for (let line = keywordLine + 1; line <= position.line; line++) {
                 const record = document.lineAt(line).text;
                 if ((characters += record.length) > 256 * 1024) return null;
+                if (yieldNeeded(record)) {
+                    await new Promise<void>(resolve => setImmediate(resolve));
+                    if (!current() || token?.isCancellationRequested) return null;
+                }
                 const parsed = parseParameterDataLine(record, line, parameter, documentUsesGlobalLongFormat(document));
                 if (parsed.definitions.length) definition = parsed.definitions.find(def => line !== position.line ||
                     start >= def.valueStartChar && end <= def.valueStartChar + def.valueLength);
@@ -78,7 +84,8 @@ class LsdynaParameterCompletionProvider {
             // Conversion templates are not source ranges for comma-delimited records.
             if (!ampersand || text.includes(',')) return null;
             const fields = getCardFieldsForLine(document, position.line, 'completion');
-            const field = fields?.find(field => start > field.p && end <= field.p + field.w);
+            const field = fields?.find(field => start > field.p && position.character <= field.p + field.w);
+            if (field) end = Math.min(end, field.p + field.w);
             if (!field || !['integer', 'real', 'float', 'double'].includes(field.displayType ?? field.t) || fields.length === 1 && field.w >= 40) return null;
             fieldStart = field.p;
             fieldEnd = field.p + field.w;
@@ -163,32 +170,69 @@ async function queryScopedParameters(document, position, query, token) {
     const next = getMainDeckContextForDocumentPath(document.uri.fsPath);
     return workspaceState.referenceQueryClient === client && next.state !== 'ambiguous' &&
         (next.project ? next.rootFile : document.uri.fsPath) === rootFile
-        ? result && { ...result, referenceScopeLocal: !main.project } : null;
+        ? result && { ...result, referenceScopeLocal: !main.project, referenceRoot: main.project ? rootFile : undefined } : null;
 }
 
 class LsdynaParameterCodeLensProvider {
+    constructor(readonly onDidChangeCodeLenses?: import('vscode').Event<void>) {}
+
     /**
      * Spawns CodeLenses for parameter definitions.
      *
      * @param {import('vscode').TextDocument} document - Document.
-     * @returns {import('vscode').CodeLens[]} CodeLenses.
+     * @returns {Promise<import('vscode').CodeLens[]>} CodeLenses.
      */
-    provideCodeLenses(document) {
+    async provideCodeLenses(document) {
+        if (!getLsdynaConfigurationValue('codeLens.parameters', false, document.uri)) return [];
         const defs = findParameterDefinitions(document);
+        if (!defs.size) return [];
+        const current = createDocumentReadGuard(document);
+        const editable = document.uri.scheme === 'file' && !await isDocumentReadonlyForAutomaticEdit(document);
+        if (!current()) return [];
         const lenses = [];
-        for (const definitions of defs.values()) {
-            for (const def of definitions) {
-                const pos = new vscode.Position(def.lineIndex, def.startChar);
-                const range = new vscode.Range(pos, pos);
-                lenses.push(new vscode.CodeLens(range, {
-                    title: i18n.get('parameterFindReferences'),
-                    command: 'editor.action.findReferences',
-                    arguments: [document.uri, pos],
-                }));
-            }
+        const rows = new Map<number, any[]>();
+        for (const definitions of defs.values()) for (const def of definitions) {
+            if (!rows.has(def.lineIndex)) rows.set(def.lineIndex, []);
+            rows.get(def.lineIndex)!.push({ uri: document.uri.toString(), version: document.version,
+                line: def.lineIndex, character: def.startChar, name: def.name });
+        }
+        for (const [line, targets] of rows) {
+            targets.sort((a, b) => a.character - b.character);
+            const pos = new vscode.Position(line, targets[0].character);
+            const range = new vscode.Range(pos, pos);
+            const count = targets.length > 1 ? i18n.get('renameParamCount', targets.length) + ' · ' : '';
+            lenses.push(new vscode.CodeLens(range, {
+                title: count + i18n.get('parameterFindReferences'), command: 'extension.parameterAction',
+                arguments: [targets, 'references'],
+            }));
+            if (editable) lenses.push(new vscode.CodeLens(range, {
+                title: i18n.get('renameAction'), command: 'extension.parameterAction', arguments: [targets, 'rename'],
+            }));
         }
         return lenses;
     }
+}
+
+// A search stops at its first column-zero keyword in either direction. All
+// indented candidates encountered before that boundary share one COMMENT state.
+function navigationKeywordTest(getLine) {
+    let opaque: boolean | undefined;
+    return (line: number) => {
+        const text = getLine(line);
+        if (text.startsWith('*')) return isKeywordLineText(text);
+        if (!isKeywordLineText(text)) return false;
+        if (opaque === undefined) {
+            const { classifyOpaqueCommentDirective } = require('../../../core/parser/opaqueCommentRange');
+            opaque = false;
+            for (let i = line - 1; i >= 0; i--) {
+                const previous = getLine(i);
+                if (!previous.startsWith('*')) continue;
+                opaque = !!classifyOpaqueCommentDirective(previous);
+                break;
+            }
+        }
+        return !opaque;
+    };
 }
 
 /**
@@ -200,8 +244,9 @@ class LsdynaParameterCodeLensProvider {
  * @returns {number} 0-indexed line index of keyword statement.
  */
 function startLineOfCurrentKeywordFromLineReader(lineCount, getLine, lineindex) {
+    const matches = navigationKeywordTest(getLine);
     for (let i = lineindex; i >= 0; i--) {
-        if (isKeywordLineText(getLine(i))) return i;
+        if (matches(i)) return i;
     }
     throw new Error(i18n.get('notOnAnyKeyword'));
 }
@@ -215,8 +260,9 @@ function startLineOfCurrentKeywordFromLineReader(lineCount, getLine, lineindex) 
  * @returns {number} 0-indexed line index of keyword block end.
  */
 function endLineOfCurrentKeywordFromLineReader(lineCount, getLine, lineindex) {
+    const matches = navigationKeywordTest(getLine);
     for (let i = lineindex + 1; i < lineCount; i++) {
-        if (isKeywordLineText(getLine(i))) return i - 1;
+        if (matches(i)) return i - 1;
     }
     return lineCount - 1;
 }
@@ -231,6 +277,9 @@ function endLineOfCurrentKeywordFromLineReader(lineCount, getLine, lineindex) {
  * @returns {string} include filename.
  */
 function getFilenameFromKeywordFromLineReader(lineCount, getLine, lineindex, basePath) {
+    const { findEndDirectiveLine } = require('../../../core/parser/keywordValidator');
+    if (lineindex >= findEndDirectiveLine({ lineCount, lineAt: i => ({ text: getLine(i) }) }))
+        throw new Error(i18n.get('noFileToJumpTo'));
     const linestart = startLineOfCurrentKeywordFromLineReader(lineCount, getLine, lineindex);
     const keyword = classifyKeywordLine(getLine(linestart)).normalizedKeyword;
     if (keyword.startsWith('*INCLUDE_PATH')) {
@@ -301,8 +350,9 @@ function searchFileFromPaths(filePath, paths) {
  * @returns {number} Next line index.
  */
 function findNextKeywordFromLineReader(lineCount, getLine, currentLine) {
+    const matches = navigationKeywordTest(getLine);
     for (let i = currentLine + 1; i < lineCount; i++) {
-        if (isKeywordLineText(getLine(i))) return i;
+        if (matches(i)) return i;
     }
     throw new Error(i18n.get('noMoreKeywordsFound'));
 }
@@ -324,8 +374,9 @@ function findNextKeywordInDocument(document, currentLine) {
  * @returns {number} Previous line index.
  */
 function findPreviousKeywordFromLineReader(lineCount, getLine, currentLine) {
+    const matches = navigationKeywordTest(getLine);
     for (let i = currentLine - 1; i >= 0; i--) {
-        if (isKeywordLineText(getLine(i))) return i;
+        if (matches(i)) return i;
     }
     throw new Error(i18n.get('noPreviousKeywordsFound'));
 }

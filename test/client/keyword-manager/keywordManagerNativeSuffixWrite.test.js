@@ -272,8 +272,8 @@ describe('native suffix fixed-field writing', function () {
         let writes = 0;
         vscode.workspace.applyEdit = async () => { writes++; return true; };
         try {
-            for (const [language, text] of [['en', 'Open the intended keyword instance again from the source file.'],
-                ['zh-cn', '请在源文件中重新打开目标关键字实例。']]) {
+            for (const [language, text] of [['en', 'reopen this keyword from the editor.'],
+                ['zh-cn', '请回到文件重新打开此关键字。']]) {
                 vscode.workspace.getConfiguration = (...args) => {
                     const config = originalConfiguration(...args);
                     return {...config, get: (key, ...rest) => key === 'language' ? language : config.get(key, ...rest)};

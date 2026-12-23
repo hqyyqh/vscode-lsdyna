@@ -4,7 +4,7 @@ import {
     buildUnknownKeywordHoverMarkdown, compactHoverCard, escapeMarkdownLinkTitle, isFieldHoverEffective,
 } from './hoverActions';
 import {
-    buildMainDeckContextHoverMarkdown, buildParameterReferenceHoverMarkdown, createReferenceReadGuard,
+    buildMainDeckContextHoverMarkdown, buildParameterReferenceHoverMarkdown, createReferenceReadGuard, parameterHoverActions, parameterHoverContext,
     getReferenceIndexForDocument, resolveHoverAnalysis,
 } from './referenceHover';
 import {
@@ -12,17 +12,14 @@ import {
     shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
 import {
-    HOVER_TRUST, getFieldData, getFileIndexForDocument, keywordLineNameFromText, workspaceState,
+    HOVER_TRUST, isDocumentReadonlyForAutomaticEdit, getFieldData, getFileIndexForDocument, keywordLineNameFromText, workspaceState,
 } from '../workspace';
 import {
     findIncludeFileLines,
 } from '../presentation/documentLinks';
 import {
-    getSearchPath,
+    getSearchPath, resolveIncludeForNavigation,
 } from '../project/includeSearchPaths';
-import {
-    searchFileFromPaths,
-} from '../navigation/parameterCompletion';
 import {
     getLsdynaConfigurationValue,
 } from '../configuration';
@@ -32,7 +29,7 @@ import {
     planVerifiedConditionalCardsForDocument, prepareCardCommentParameters, prepareFieldInteraction,
 } from '../editing/cardMaintenance';
 import {
-    getParameterAtCursor,
+    getParameterAtCursor, parameterNavigationState,
 } from '../navigation/parameterNavigation';
 import {
     buildTablePreviewReferenceKey, getTablePreviewViewForReference, prepareReferenceDirectory,
@@ -170,13 +167,17 @@ class LsdynaFieldHoverProvider {
             const rangeOnLine = ranges.find(r => r.lineIndex === position.line && position.character >= r.startChar && position.character <= r.endChar);
             if (rangeOnLine) {
                 try {
-                    const searchPaths = getSearchPath(document);
-                    const fullPath = searchFileFromPaths(includeEntry.fileName, searchPaths);
-                    const uri = vscode.Uri.file(fullPath);
+                    const resolved = await resolveIncludeForNavigation(includeEntry.fileName, getSearchPath(document), document.uri);
+                    if (!isCurrent()) return null;
+                    if (!resolved.ok) {
+                        return new vscode.Hover(new vscode.MarkdownString().appendText(resolved.message),
+                            new vscode.Range(rangeOnLine.lineIndex, rangeOnLine.startChar, rangeOnLine.lineIndex, rangeOnLine.endChar));
+                    }
+                    const fullPath = resolved.fullPath;
                     const hoverRange = new vscode.Range(rangeOnLine.lineIndex, rangeOnLine.startChar, rangeOnLine.lineIndex, rangeOnLine.endChar);
 
-                    const includeArgs = encodeURIComponent(JSON.stringify([fullPath]));
-
+                    const origin = { source: document.uri.fsPath, name: includeEntry.fileName, version: document.version };
+                    const includeArgs = encodeURIComponent(JSON.stringify([fullPath, origin]));
                     const md = new vscode.MarkdownString(
                         `[${detailed ? i18n.get('openNewTab') : '$(go-to-file)'}](command:extension.openIncludeNewTab?${includeArgs} "${escapeMarkdownLinkTitle(i18n.get('openNewTab') + (detailed ? '' : ' · ' + fullPath))}") &nbsp;&nbsp;&nbsp;&nbsp; ` +
                         `[${detailed ? i18n.get('openSplit') : '$(split-horizontal)'}](command:extension.openIncludeSplit?${includeArgs} "${i18n.get('openSplit')}") &nbsp;&nbsp;&nbsp;&nbsp; ` +
@@ -222,20 +223,7 @@ class LsdynaFieldHoverProvider {
             const sourceDefinitions = findParameterDefinitions(document)
                 .get(parameterName) || [];
             const mainDeckContext = getMainDeckContextForDocumentPath(document.uri.fsPath);
-            const referenceIndexState = mainDeckContext.project
-                ? {
-                    referenceIndex: mainDeckContext.project.referenceIndex,
-                    projectScoped: true,
-                    rootFile: mainDeckContext.rootFile,
-                    projectContextSelected: mainDeckContext.state === 'selected',
-                }
-                : mainDeckContext.state === 'ambiguous'
-                    ? {
-                        projectScoped: false,
-                        rootFile: null,
-                        projectContextAmbiguous: true,
-                    }
-                    : null;
+            const referenceIndexState = parameterHoverContext(mainDeckContext);
             let effectiveAnalysis = nativeField ? nativeParameterContextForDocument(document).resolve(nativeField.rawValue, position.line) : referenceIndexState && referenceIndexState.projectScoped
                 ? analyzeParameterReferenceAtLocation(
                     referenceIndexState.referenceIndex,
@@ -260,12 +248,22 @@ class LsdynaFieldHoverProvider {
                 referenceIndexState,
                 document.uri.fsPath
             );
+            const editable = document.uri.scheme === 'file' && !await isDocumentReadonlyForAutomaticEdit(document);
+            if (!isCurrent()) return null;
+            const last = parameterNavigationState.lastCount;
+            const count = last && document === parameterNavigationState.parameterReferenceDocument &&
+                last.version === document.version && last.root === mainDeckContext.rootFile && last.line === position.line &&
+                last.character >= parameterAtCursor.fullRange.start.character && last.character < parameterAtCursor.fullRange.end.character
+                ? last.count : undefined;
+            const actions = parameterHoverActions(document, position, parameterAtCursor, editable, count);
             if (!detailed) {
                 const value = effectiveAnalysis?.resolved ? ` = ${inlineSemanticLabel(String(effectiveAnalysis.value))}`
                     : ` · ${i18n.get('hoverUnresolved')}`;
                 const fieldName = nativeField ? `**${new vscode.MarkdownString().appendText(nativeField.n).value}**${hoverTypeSuffix(nativeField)} · ` : '';
-                const md = compactHoverCard(`${fieldName}$(symbol-variable) ${inlineSemanticLabel('&' + parameterName)}${value}`,
-                    '', '', request);
+                const source = parameterAtCursor.kind !== 'definition' && sourceDefinitions.length === 1
+                    ? ' · ' + i18n.get('renameLocalLine', sourceDefinitions[0].lineIndex + 1) : '';
+                const md = compactHoverCard(`${fieldName}$(symbol-variable) ${inlineSemanticLabel('&' + parameterName)}${value}${source}`,
+                    actions, '', request);
                 return new vscode.Hover(md, nativeField ? new vscode.Range(position.line, nativeField.nativeRange.start, position.line, nativeField.nativeRange.end) : parameterAtCursor.fullRange);
             }
             const md = new vscode.MarkdownString(buildParameterReferenceHoverMarkdown({
@@ -276,6 +274,7 @@ class LsdynaFieldHoverProvider {
             }));
             md.isTrusted = HOVER_TRUST;
             md.supportThemeIcons = true;
+            md.appendMarkdown('\n\n' + actions);
             if (!nativeField) return new vscode.Hover(md, parameterAtCursor.fullRange);
             nativeParameterMarkdown = md.value;
         }

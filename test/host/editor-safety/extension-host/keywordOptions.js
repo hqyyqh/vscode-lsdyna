@@ -262,11 +262,20 @@ async function assertKeywordManagerRemainsBoundWhenEditorFocusChanges() {
     const workspaceBefore = workspaceSnapshot();
     editor.selection = new vscode.Selection(1, 0, 1, 0);
 
-    await vscode.commands.executeCommand(
-        'extension.lsdynaChooseKeywordOptions',
-        1,
-    );
-    await vscode.commands.executeCommand('extension.keywordOptions.stage', 'spelling:*MAT_ELASTIC');
+    async function stageAlias() {
+        const model = await vscode.commands.executeCommand('extension.lsdynaChooseKeywordOptions', 1);
+        assert.strictEqual(model?.sourceDocument, document);
+        // Opening the manager can focus its webview. Stage requires the source editor.
+        await vscode.window.showTextDocument(document, editor.viewColumn, false);
+        const staged = await vscode.commands.executeCommand('extension.keywordOptions.stage', 'spelling:*MAT_ELASTIC');
+        assert.strictEqual(staged?.targetKeyword, '*MAT_ELASTIC');
+    }
+    // Exercise Discard with an explicit draft. Undo after Apply may already clear it.
+    await stageAlias();
+    await discardKeywordManagerDraft(document, original, workspaceBefore);
+    await closeManagerAndFocusDocument(document);
+
+    await stageAlias();
 
     const { document: otherDocument, editor: otherEditor } = await openFixture(
         'option-title-other-condition.key',
@@ -284,7 +293,9 @@ async function assertKeywordManagerRemainsBoundWhenEditorFocusChanges() {
     await vscode.commands.executeCommand('undo');
     assert.equal(document.getText(), original);
     assert.equal(document.isDirty, false);
-    await discardKeywordManagerDraft(document, original, workspaceBefore);
+    // Undo can restore the previous selection or leave a clean manager. Validate
+    // the transition and its zero writes in both cases, after testing Discard above.
+    await discardKeywordManagerDraft(document, original, workspaceBefore, { afterUndo: true });
 }
 
 async function assertContactOptionsDoNotDuplicateOrRemoveComments() {

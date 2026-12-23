@@ -353,6 +353,7 @@ export function ReaderApp({ initialState, transport }: ReaderAppProps): React.JS
         {searchOpen ? <SearchPopover
             query={query}
             submittedQuery={view.search.query}
+            submittedMode={view.search.mode === 'fulltext' ? 'fulltext' : 'keyword'}
             mode={mode}
             language={view.language}
             results={view.search.results}

@@ -1,4 +1,4 @@
-'use strict';
+import { labels } from './largeFileLabels';
 
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -120,58 +120,6 @@ function normalizeIdentity(value: unknown): string | number | null {
         return Number.isSafeInteger(number) ? number : raw.replace(/^\+/, '');
     }
     return /^[A-Za-z][A-Za-z0-9_]{0,19}$/.test(raw) ? raw : null;
-}
-
-function labels(): Record<string, string> {
-    return {
-        navigationTarget: i18n.get('largeFileNavigationTarget'),
-        goto: i18n.get('largeFileGoto'),
-        line: i18n.get('largeFileLine'),
-        keyword: i18n.get('largeFileKeyword'),
-        previous: i18n.get('largeFilePrevious'),
-        next: i18n.get('largeFileNext'),
-        textMode: i18n.get('largeFileTextMode'),
-        keywordMode: i18n.get('largeFileKeywordMode'),
-        keywordMatches: i18n.get('largeFileKeywordMatches'),
-        noMatches: i18n.get('largeFileSearchNoResults'),
-        search: i18n.get('largeFileSearch'),
-        matchLines: i18n.get('largeFileMatchLines'),
-        searching: i18n.get('largeFileSearching'),
-        clearSearch: i18n.get('largeFileClearSearch'),
-        gotoHint: i18n.get('largeFileGotoHint'),
-        keywordHint: i18n.get('largeFileKeywordHint'),
-        searchHint: i18n.get('largeFileSearchHint'),
-        searchText: i18n.get('largeFileSearchText'),
-        reload: i18n.get('largeFileReload'),
-        indexing: i18n.get('largeFileIndexing'),
-        indexingHint: i18n.get('largeFileIndexingHint'),
-        indexingFinishing: i18n.get('largeFileIndexingFinishing'),
-        indexFailed: i18n.get('largeFileIndexFailed'),
-        stale: i18n.get('largeFileStale'),
-        truncatedLine: i18n.get('largeFileTruncatedLine'),
-        fieldHelp: i18n.get('largeFileFieldHelp'),
-        english: i18n.get('fieldHelpEnglishOriginal'),
-        queryObject: i18n.get('largeFileQueryObject'),
-        noField: i18n.get('largeFileNoField'),
-        searchTruncated: i18n.get('largeFileSearchTruncated'),
-        searchNoResults: i18n.get('largeFileSearchNoResults'),
-        searchFailed: i18n.get('largeFileSearchFailed'),
-        failed: i18n.get('largeFileActionFailed'),
-        retry: i18n.get('entityReferencesRetry'),
-        card: i18n.get('keywordHoverCard'),
-        defaultValue: i18n.get('largeFileDefaultValue'),
-        openNative: i18n.get('largeFileOpenNative'),
-        recovery: i18n.get('largeFileRecovery'),
-        readOnly: i18n.get('largeFileReadOnly'),
-        readOnlyShort: i18n.get('largeFileReadOnlyShort'),
-        previousKeyword: i18n.get('largeFilePreviousKeyword'),
-        nextKeyword: i18n.get('largeFileNextKeyword'),
-        previousMatch: i18n.get('largeFilePreviousMatch'),
-        nextMatch: i18n.get('largeFileNextMatch'),
-        closeSearch: i18n.get('largeFileCloseSearch'),
-        details: i18n.get('largeFileFieldDetails'),
-        objectName: i18n.get('largeFileObjectName'),
-    };
 }
 
 export class LargeFileViewerProvider implements
@@ -364,7 +312,9 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const existing = this.sessions.get(key);
         if (existing) {
             existing.panel.reveal(column, false);
-            existing.state = { ...existing.state, navigationTarget: target };
+            existing.searchGeneration++;
+            existing.state = { ...existing.state, navigationTarget: target, keywordSearch: undefined,
+                search: { ...existing.state.search, loading: false } };
             if (existing.state.indexing === 'loading' && line >= (existing.state.confirmedLineCount || 0) &&
                 !existing.state.lines.some(row => row.lineNumber === line)) {
                 existing.deferredLine = anchor;
@@ -646,12 +596,17 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         finally { if (session.pendingLine === line) session.pendingLine = undefined; }
     }
 
-    private async loadWindow(session: ViewerSession, line: number, preserveSelection = false): Promise<void | false> {
+    private currentWindow(session: ViewerSession, generation: number, request: number, search?: number) {
+        return this.isLive(session, generation) && request === session.requestGeneration && !session.state.stale &&
+            (search === undefined || search === session.searchGeneration);
+    }
+
+    private async loadWindow(session: ViewerSession, line: number, preserveSelection = false, search?: number): Promise<void | false> {
         const request = ++session.requestGeneration;
         session.windowLoading = true;
         try {
             const generation = session.generation;
-            const isCurrent = () => this.isLive(session, generation) && request === session.requestGeneration && !session.state.stale;
+            const isCurrent = () => this.currentWindow(session, generation, request, search);
             const indexedLines = session.index?.largeFileLineMap?.lineCount;
             let checkpoint = session.windowCursor;
             for (const [cursorLine, offset] of session.readCursors || []) {
@@ -738,7 +693,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                 // ponytail: cap browsing checkpoints at 4096; raise only if measured backward navigation needs more history.
                 if (session.readCursors.size > 4096) session.readCursors.delete(session.readCursors.keys().next().value);
             }
-            const lines = await this.annotateLines(session, raw.lines, request);
+            const lines = await this.annotateLines(session, raw.lines, request, search);
             if (!isCurrent()) return;
             const after = await fs.promises.stat(session.document.edits?.contentPath || session.document.uri.fsPath);
             if (!isCurrent()) return;
@@ -793,10 +748,10 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         return found;
     }
 
-    private async annotateLines(session: ViewerSession, rawLines: Array<{ lineNumber: number; text: string; truncated: boolean }>, request: number): Promise<LargeFileViewerLine[]> {
+    private async annotateLines(session: ViewerSession, rawLines: Array<{ lineNumber: number; text: string; truncated: boolean }>, request: number, search?: number): Promise<LargeFileViewerLine[]> {
         const fields = new Map<string, FieldBinding>();
         const generation = session.generation;
-        const isCurrent = () => this.isLive(session, generation) && request === session.requestGeneration && !session.state.stale;
+        const isCurrent = () => this.currentWindow(session, generation, request, search);
         const lines: LargeFileViewerLine[] = rawLines.map(line => ({
             ...line,
             keyword: line.text.trimStart().startsWith('*'),
@@ -973,6 +928,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const binding = session.fields.get(token);
         if (!binding || binding.generation !== session.generation) return false;
         session.navigationEpoch = (session.navigationEpoch || 0) + 1;
+        const selection = session.navigationEpoch;
         const parameterHelp = keywordSchema.parameterFieldHelp(binding.keyword || '', binding.field.n || '');
         const field = parameterHelp ? { ...binding.field, h: parameterHelp } : binding.field;
         const choices = Array.isArray(field.e)
@@ -982,7 +938,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         if (binding.target && session.index?.remote && session.state.indexing === 'ready') {
             const result = await this.actions.readFileIndex(session.index, { mode: 'name',
                 targetKind: binding.target.targetKind, id: binding.target.id });
-            if (!this.isLive(session, binding.generation) || session.fields.get(token) !== binding || session.state.stale) return false;
+            if (selection !== session.navigationEpoch || !this.isLive(session, binding.generation) || session.fields.get(token) !== binding || session.state.stale) return false;
             name = result.state === 'complete' ? result.name : undefined;
         }
         const selected: LargeFileSelectedField = {
@@ -1019,16 +975,21 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
     private async navigateKeyword(session: ViewerSession, direction: -1 | 1, filter: string): Promise<boolean> {
         if (session.state.indexing !== 'ready') return false;
         const query = String(filter || '').trim();
+        const search = ++session.searchGeneration;
+        if (session.state.search.loading) session.state.search = { ...session.state.search, loading: false };
+        const targetId = crypto.randomUUID();
         if (session.index?.remote) {
             const generation = session.generation;
+            const position = session.navigationEpoch;
             const response = await this.actions.readFileIndex(session.index, { mode: 'keyword',
                 direction, filter: query, line: session.state.anchorLine });
-            if (!this.isLive(session, generation) || session.state.stale) return false;
+            if (position !== session.navigationEpoch || search !== session.searchGeneration ||
+                !this.isLive(session, generation) || session.state.stale) return false;
             if (response.state !== 'complete') { this.markStale(session); return false; }
             session.state = { ...session.state, keywordSearch: { query, count: response.count, currentIndex: response.currentIndex },
-                navigationTarget: response.block ? { requestId: crypto.randomUUID(), line: response.block.startLine,
+                navigationTarget: response.block ? { requestId: targetId, line: response.block.startLine,
                     startColumn: 0, endColumn: String(response.block.keyword).replace(/^\*/, '').length + 1 } : undefined };
-            if (response.block) await this.loadWindow(session, response.block.startLine); else this.publish(session);
+            if (response.block) await this.loadWindow(session, response.block.startLine, false, search); else this.publish(session);
             return true;
         }
         const normalized = query.replace(/^\*/, '').toUpperCase();
@@ -1046,9 +1007,9 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
             return true;
         }
         const candidate = matches[currentIndex];
-        session.state = { ...session.state, navigationTarget: { requestId: crypto.randomUUID(),
+        session.state = { ...session.state, navigationTarget: { requestId: targetId,
             line: candidate.startLine, startColumn: 0, endColumn: String(candidate.keyword).replace(/^\*/, '').length + 1 } };
-        await this.loadWindow(session, candidate.startLine);
+        await this.loadWindow(session, candidate.startLine, false, search);
         return true;
     }
 
@@ -1057,13 +1018,14 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         if (normalized && session.state.indexing !== 'ready') return false;
         const generation = ++session.searchGeneration;
         const sessionGeneration = session.generation;
+        const position = session.navigationEpoch;
         const isCurrent = () => this.isLive(session, sessionGeneration) &&
             generation === session.searchGeneration && !session.state.stale;
         session.searchMatches = [];
         session.state = {
             ...session.state,
             keywordSearch: undefined,
-            ...(normalized ? { navigationTarget: undefined } : {}),
+            ...(normalized || session.state.keywordSearch ? { navigationTarget: undefined } : {}),
             search: { query: normalized, loading: !!normalized, count: 0, currentIndex: -1, truncated: false, message: '' },
         };
         this.publish(session);
@@ -1101,8 +1063,9 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
                     : result.truncated ? i18n.get('largeFileSearchTruncated') : '',
             },
         };
-        if (result.matches.length > 0) {
-            await this.loadWindow(session, result.matches[0].lineNumber);
+        // Keep the results available, but don't undo a newer jump or field selection.
+        if (result.matches.length > 0 && position === session.navigationEpoch) {
+            await this.loadWindow(session, result.matches[0].lineNumber, false, generation);
         } else {
             this.publish(session);
         }
@@ -1114,7 +1077,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const current = session.state.search.currentIndex;
         const next = (current + direction + session.searchMatches.length) % session.searchMatches.length;
         session.state = { ...session.state, search: { ...session.state.search, currentIndex: next, currentLine: session.searchMatches[next].lineNumber } };
-        await this.loadWindow(session, session.searchMatches[next].lineNumber);
+        await this.loadWindow(session, session.searchMatches[next].lineNumber, false, session.searchGeneration);
         return true;
     }
 

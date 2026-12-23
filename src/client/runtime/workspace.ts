@@ -165,6 +165,7 @@ const workspaceState = {
 };
 
 const HOVER_TRUST = { enabledCommands: [
+    'extension.parameterAction',
     'extension.pickOfficialFieldValue',
     'extension.addVerifiedConditionalCards',
     'extension.rebuildCardComments',
@@ -246,10 +247,10 @@ async function startLanguageClient(client, context) {
  */
 async function startLanguageServer(context) {
     const scanAcceleration = () => {
-        const mode = getLsdynaConfigurationValue('scan.acceleration', 'basic');
-        // Auxiliary parsers are available for internal acceptance until the low-memory host gate passes.
         const internal = context.extensionMode != null && (context.extensionMode === vscode.ExtensionMode?.Development ||
             context.extensionMode === vscode.ExtensionMode?.Test);
+        if (internal && process.env.LSDYNA_SCAN_PARALLEL_PARSING === '1') return 'adaptiveParsing';
+        const mode = getLsdynaConfigurationValue('scan.acceleration', 'basic');
         return mode === 'adaptiveParsing' && !internal ? 'adaptiveFiles' : mode;
     };
     const serverModule = path.resolve(__dirname, '../../server/server.js');

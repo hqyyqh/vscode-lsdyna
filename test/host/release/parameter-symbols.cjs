@@ -131,13 +131,9 @@ exports.check = async (root, checks) => {
             assert.deepEqual(refs.filter(ref => fileKey(ref.uri.fsPath) === fileKey(childFile)).map(ref =>
                 [ref.range.start.line, ref.range.start.character]),
                 [[1, 5 + (line - 2) * 4], [3, column - 2]], name);
-            const rename = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider',
-                caseDoc.uri, at, 'newName');
-            const edits = rename.get(caseDoc.uri);
-            assert.equal(edits.length, 2, 'rename must change only the matching declaration and reference');
-            assert.deepEqual(edits.map(edit => edit.range.start.line).sort((a, b) => a - b), [line, 6]);
+            await checkGroupRename(cdp, caseDoc, childDoc, at, name);
         }
-        checks.push('case-only-cross-file-parameter-definitions-references-and-file-local-rename-remain-distinct');
+        checks.push('case-only-cross-file-parameter-definitions-references-and-group-rename-remain-distinct');
     } finally {
         cdp.close();
         fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({ vscode: vscode.version,
@@ -145,3 +141,13 @@ exports.check = async (root, checks) => {
             warmCompletionMs: { p50: samples[10], p95: samples[19] }, checks }, null, 2));
     }
 };
+
+async function checkGroupRename(cdp, caseDoc, childDoc, at, name) {
+    const before = caseDoc.getText(), nested = childDoc.getText();
+    await require('../../support/renamePreview.cjs').renameInWorkbench(cdp, caseDoc, at, 'newName');
+    assert.equal(caseDoc.getText(), before.replaceAll(name, 'newName'));
+    assert.equal(childDoc.getText(), nested.replaceAll(name, 'newName'));
+    await vscode.commands.executeCommand('undo');
+    assert.equal(caseDoc.getText(), before);
+    assert.equal(childDoc.getText(), nested);
+}

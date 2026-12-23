@@ -1,14 +1,17 @@
-import { getOpaqueCommentLocation, prepareDocumentPresentation } from '../presentation/documentPresentation';
+import { resolveFieldLocation } from '../presentation/fieldLocation';
+import { knownInputFormat, prepareHeader } from '../presentation/fieldEvidence';
+import { resolveFieldContextAsync } from '../hover/fieldContext';
+import { prepareDocumentPresentation } from '../presentation/documentPresentation';
 import { isVimEnabledInWindow, lineFormattingState, splitIncludePathEntry } from './lineFormatting';
 import { getFieldData, getFileIndexForDocument, isDocumentReadonlyForAutomaticEdit, isLsdynaFile } from '../workspace';
 import { getLsdynaConfigurationValue } from '../configuration';
 import { cardCellCompositions, handleSelectionChange, handleTabAlignment } from './cellNavigation';
 import {
     endLineOfCurrentKeywordFromLineReader, findNextKeywordInDocument, findPreviousKeywordInDocument,
-    getFilenameFromDocument, searchFileFromPaths, startLineOfCurrentKeywordFromLineReader,
+    getFilenameFromDocument, startLineOfCurrentKeywordFromLineReader,
 } from '../navigation/parameterCompletion';
 import { notifyUnsafeFormatOnce } from '../hover/completion';
-import { getSearchPath } from '../project/includeSearchPaths';
+import { getSearchPath, resolveIncludeForNavigation } from '../project/includeSearchPaths';
 import { applyInlineEditChoice, cancelInlineEditChoiceSession } from './editChoices';
 import {
     cardCellEditGuard, cellNavigationState, clearInlineEditChoiceSession, ensureCardCellEditGuard,
@@ -20,20 +23,18 @@ const i18n = require('../../../core/i18n');
 const { clearCardCellTypingSession } = require('../../services/cardCellEditSession');
 const { planAutomaticAlignment } = require('../../../core/edit/cardLineAlignment');
 
-// Renderer key events can arrive before editor.edit resolves. Resolve each
-// character against the selection produced by its predecessor.
-function orderedCellTyping() {
+// Navigation, deletion and typing must observe the preceding edit's actual selection.
+function orderedCellInput() {
     const pending = new WeakMap();
-    return args => {
+    return (action: () => Promise<any>) => {
         const editor = vscode.window.activeTextEditor;
-        if (!editor || !isLsdynaFile(editor.document)) return handleCardCellType(args);
+        if (!editor || !isLsdynaFile(editor.document)) return action();
+        const document = editor.document;
         const previous = pending.get(editor);
-        const apply = () => {
-            if (editor === vscode.window.activeTextEditor && !editor.document.isClosed) {
-                return handleCardCellType(args);
-            }
-        };
-        const result = previous ? previous.then(apply) : handleCardCellType(args);
+        const result = previous ? previous.then(() => {
+            if (editor === vscode.window.activeTextEditor && editor.document === document &&
+                !document.isClosed && !lineFormattingState.vimOwnsEditorInput) return action();
+        }) : action();
         pending.set(editor, result);
         const release = () => {
             if (pending.get(editor) === result) pending.delete(editor);
@@ -53,22 +54,12 @@ export async function registerEditorInput({ context, changeMarksController }) {
             : null;
     }
 
+    const run = orderedCellInput();
+    const tab = direction => run(() => handleTabAlignment(vscode.window.activeTextEditor, direction));
     context.subscriptions.push(
-        vscode.commands.registerCommand('extension.lsdynaTab', () => {
-            return handleTabAlignment(vscode.window.activeTextEditor, 1);
-        })
-    );
-
-    context.subscriptions.push(
-        vscode.commands.registerCommand('extension.lsdynaShiftTab', () => {
-            return handleTabAlignment(vscode.window.activeTextEditor, -1);
-        })
-    );
-
-    context.subscriptions.push(
-        vscode.commands.registerCommand('extension.lsdynaSelectCell', () => {
-            return handleTabAlignment(vscode.window.activeTextEditor, 0);
-        })
+        vscode.commands.registerCommand('extension.lsdynaTab', () => tab(1)),
+        vscode.commands.registerCommand('extension.lsdynaShiftTab', () => tab(-1)),
+        vscode.commands.registerCommand('extension.lsdynaSelectCell', () => tab(0)),
     );
 
     // LS-DYNA line comment: Ctrl+/ inserts/removes a single $ at column 0 (not the
@@ -83,8 +74,8 @@ export async function registerEditorInput({ context, changeMarksController }) {
     // Cell protect: Delete/Backspace clear cells; type-over only after Tab markA/Ap.
     ensureCardCellEditGuard();
     context.subscriptions.push(
-        vscode.commands.registerCommand('extension.lsdynaCellDeleteRight', () => handleCardCellDelete('right')),
-        vscode.commands.registerCommand('extension.lsdynaCellDeleteLeft', () => handleCardCellDelete('left')),
+        vscode.commands.registerCommand('extension.lsdynaCellDeleteRight', () => run(() => handleCardCellDelete('right'))),
+        vscode.commands.registerCommand('extension.lsdynaCellDeleteLeft', () => run(() => handleCardCellDelete('left'))),
         vscode.commands.registerCommand(
             'extension.lsdynaApplyInlineEditChoice',
             (sessionId, choiceId) => applyInlineEditChoice(sessionId, choiceId),
@@ -117,7 +108,7 @@ export async function registerEditorInput({ context, changeMarksController }) {
             }
             cellNavigationState.lastActiveDoc = null;
         } else {
-            typeRegistration = vscode.commands.registerCommand('type', orderedCellTyping());
+            typeRegistration = vscode.commands.registerCommand('type', args => run(() => handleCardCellType(args)));
             if (vscode.window.activeTextEditor) handleSelectionChange(vscode.window.activeTextEditor);
         }
         return vscode.commands.executeCommand('setContext', 'lsdyna.editorKeysEnabled', !vimEnabled);
@@ -139,7 +130,7 @@ export async function registerEditorInput({ context, changeMarksController }) {
                 getFieldData,
                 planAutomaticAlignment,
                 splitIncludePathEntry,
-                getOpaqueCommentLocation,
+                resolveFieldLocation, resolveFieldContextAsync, prepareHeader, knownInputFormat,
                 notifyUnsafeFormatOnce,
                 isDocumentReadonlyForAutomaticEdit,
             }))
@@ -151,10 +142,15 @@ export async function registerEditorInput({ context, changeMarksController }) {
             if (!editor) return;
             try {
                 if (!await prepareDocumentPresentation(editor.document)) return;
-                const fullPath = searchFileFromPaths(
-                    getFilenameFromDocument(editor.document, editor.selection.active.line),
-                    getSearchPath(editor.document)
-                );
+                const { document, selection } = editor;
+                const name = getFilenameFromDocument(document, selection.active.line);
+                const version = document.version;
+                const resolved = await resolveIncludeForNavigation(name, getSearchPath(document), document.uri);
+                if (!resolved.ok) throw new Error(resolved.message);
+                const fullPath = resolved.fullPath;
+                if (!(await require('fs').promises.stat(fullPath)).isFile()) throw new Error(i18n.get('fileNotFound', name));
+                if (document.isClosed || document.version !== version || vscode.window.activeTextEditor !== editor ||
+                    selection.active.line !== editor.selection.active.line) return;
                 const uri = vscode.Uri.file(fullPath);
                 await vscode.commands.executeCommand('vscode.open', uri).then(undefined, () => {
                     return vscode.workspace.openTextDocument(fullPath).then(doc => vscode.window.showTextDocument(doc));

@@ -1,19 +1,14 @@
 import { documentUriIdentity, keywordStructureCatalog } from '../navigation/parameterContext';
 import { CARD_COMMENT_REWRITE_MAX_PHYSICAL_LINES, analyzeKeywordStructureForDocument, handleOpenSemanticEvidenceCommand, keywordStructureDiagnosticIdentity, semanticEvidenceLocationPresentation, semanticEvidencePageLinks } from '../diagnostics/structureAnalysis';
-import {
-    inlineSemanticLabel,
-} from '../hover/keywordSupport';
+import { inlineSemanticLabel } from '../hover/keywordSupport';
 import { canApplyDocumentEdit, createDocumentReadGuard, getFieldData, isKeywordLineText, isLsdynaFile, workspaceState } from '../workspace';
 import { documentGlobalInputFormat, findEnclosingKeywordLine, getCardInfoForLine } from '../hover/fieldContext';
-import { isActiveLsdynaSemanticLocation, readyCardEditBlockIndex } from '../presentation/documentPresentation';
-import {
-    getCardInfoForDocumentLineWithSuggest,
-} from '../hover/hoverActions';
+import { resolveFieldLocation } from '../presentation/fieldLocation';
+import { isActiveLsdynaSemanticLocation, readyCardEditBlockIndex, shouldSkipAutomaticDocumentScan } from '../presentation/documentPresentation';
+import { getCardInfoForDocumentLineWithSuggest } from '../hover/hoverActions';
 const { officialFieldChoiceCommandRequest } = require('../../services/activeFieldChoiceController');
 const i18n = require('../../../core/i18n');
-const {
-    planVerifiedConditionalCards,
-} = require('../../../core/semantics/cardEditPlanner');
+const { planVerifiedConditionalCards } = require('../../../core/semantics/cardEditPlanner');
 const vscode = require('vscode');
 const documentEditGuard = require('../../services/documentEditGuard');
 const { createOfficialFieldChoicePicker } = require('../../services/officialFieldChoicePicker');
@@ -350,8 +345,13 @@ class LsdynaKeywordCardsCodeActionProvider {
         if (!isLsdynaFile(document) || token?.isCancellationRequested || range.start.line !== range.end.line) return [];
         if (_context.only && !_context.only.contains(vscode.CodeActionKind.QuickFix)) return [];
         const line = range.start.line;
-        const keywordLine = isKeywordLineText(document.lineAt(line).text) ? line : findEnclosingKeywordLine(document, line);
         const current = createDocumentReadGuard(document, token);
+        let keywordLine = isKeywordLineText(document.lineAt(line).text) ? line : findEnclosingKeywordLine(document, line);
+        if (keywordLine === null && !shouldSkipAutomaticDocumentScan(document)) {
+            const location = await resolveFieldLocation(document, range.start, token);
+            if (!current() || location.status !== 'resolved') return [];
+            keywordLine = location.keywordLine;
+        }
         // Automatic code actions must not synchronously load catalogs ahead of Hover or the manager.
         if (!await prepareFieldInteraction(document, range.start, { keywordLine, cancellationToken: token }) || !current()) return [];
         await keywordStructureCatalog.prepare();

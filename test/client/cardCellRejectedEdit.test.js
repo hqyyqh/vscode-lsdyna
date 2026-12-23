@@ -35,7 +35,7 @@ describe('card cell callers preserve rejected edit state', () => {
             return outcome;
         };
         const compositions = new Map();
-        const context = { module: { exports: {} }, lineFormattingState: { vimOwnsEditorInput: false },
+        const context = { module: { exports: {} }, pendingField: () => false, lineFormattingState: { vimOwnsEditorInput: false },
             vscode: { window: { activeTextEditor: editor }, commands: { executeCommand: async (name, ...args) => {
                 if (name === 'setContext' && args[1] === true) effects.contextTrue++;
             } } },
@@ -107,7 +107,7 @@ describe('composition undo stays with its captured editor', () => {
                 activeDocument.version++;
                 if (command === 'undo') await new Promise(resolve => { releaseUndo = resolve; });
             } } };
-        const context = { module: { exports: {} }, lineFormattingState: { vimOwnsEditorInput: false }, vscode, cardCellCompositions: compositions,
+        const context = { module: { exports: {} }, pendingField: () => false, lineFormattingState: { vimOwnsEditorInput: false }, vscode, cardCellCompositions: compositions,
             ensureCardCellEditGuard: () => ({ clearNav() {}, shouldCellEditActive: () => true, markAp() { effects.marks++; } }),
             beginCardCellPostEditBarrier: () => () => { effects.released++; },
             beginCardCellOwnedEdit: () => { effects.owned++; }, endCardCellOwnedEdit: () => { effects.owned--; },

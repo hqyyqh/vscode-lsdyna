@@ -26,6 +26,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
     const [attempt, setAttempt] = useState(0);
     const mounted = useRef(false);
     const refreshLock = useRef(false);
+    const openLock = useRef(false);
     const mainRef = useRef<HTMLElement>(null);
 
     useEffect(() => {
@@ -60,24 +61,26 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
     </div>;
 
     const busy = refreshPending || state.status === 'loading';
-    const run = async (action: () => Promise<boolean>, label = zh ? '正在处理…' : 'Working…', showProgress = true) => {
-        if (refreshLock.current || state.status === 'loading') return;
-        refreshLock.current = true;
+    const run = async (action: () => Promise<boolean>, label = zh ? '正在处理…' : 'Working…', showProgress = true, lock = refreshLock) => {
+        if (lock.current || state.status === 'loading') return;
+        lock.current = true;
         if (showProgress) { setRefreshPending(true); setPendingLabel(label); }
         setActionError(null);
         try { if (!await action() && mounted.current) setActionError({ revision: state.revision, message: failed }); }
         catch { if (mounted.current) setActionError({ revision: state.revision, message: failed }); }
-        finally { refreshLock.current = false; if (mounted.current) setRefreshPending(false); }
+        finally { lock.current = false; if (showProgress && mounted.current) setRefreshPending(false); }
     };
 
     const resolvedScope = state.scope.selected;
-    const navigable = !busy && (state.status === 'ready' || state.status === 'partial');
+    const navigable = state.status === 'ready' || state.status === 'partial';
+    const open = (id: string, side: boolean) => run(() => transport.open(state.revision, id, side), '', false, openLock);
     const statusMessage = state.scanning ? (state.labels.finding || state.labels.loading)
         .replace('{0}', String((state.activeSession?.definitionCount || 0) + (state.activeSession?.referenceCount || 0)))
         : state.status === 'loading' ? state.labels.loading : refreshPending ? pendingLabel :
         ['partial', 'stale', 'needs-refresh', 'incomplete', 'missing'].includes(state.status) ? state.labels[state.status] :
         !state.activeSession && state.status === 'empty' ? state.labels.empty : '';
     const target = state.activeSession;
+    const showEmptyActions = !state.message && !state.activeSession && state.status === 'empty' && !busy;
     const targetDefinition = !state.scanning && !state.ambiguous && target?.entityKindLabel && target.definitionCount === 1 && state.definitions.length === 1
         ? state.definitions[0] : undefined;
 
@@ -93,15 +96,15 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
                     {target.pinned && <span className="result-badge">{state.labels.fixed}</span>}
                 </div>
                 {targetDefinition && <div className="target-actions">
-                    <button type="button" className="icon-button" disabled={!navigable} aria-label={state.labels.openDefinition} title={`${state.labels.openDefinition}\n${targetDefinition.detail}`} onClick={() => void run(() => transport.open(state.revision, targetDefinition.locationId, false), '', false)}>
+                    <button type="button" className="icon-button" disabled={!navigable} aria-label={state.labels.openDefinition} title={`${state.labels.openDefinition}\n${targetDefinition.detail}`} onClick={() => void open(targetDefinition.locationId, false)}>
                         <ReferenceIcon name="definition" />
                     </button>
-                    <button type="button" className="icon-button" disabled={!navigable} aria-label={state.labels.openSide} title={`${state.labels.openSide}\n${targetDefinition.detail}`} onClick={() => void run(() => transport.open(state.revision, targetDefinition.locationId, true), '', false)}>
+                    <button type="button" className="icon-button" disabled={!navigable} aria-label={state.labels.openSide} title={`${state.labels.openSide}\n${targetDefinition.detail}`} onClick={() => void open(targetDefinition.locationId, true)}>
                         <ReferenceIcon name="side" />
                     </button>
                 </div>}
                 {targetDefinition ? <button className="target-keyword definition-link" disabled={!navigable}
-                    title={targetDefinition.detail} onClick={() => void run(() => transport.open(state.revision, targetDefinition.locationId, false), '', false)}>
+                    title={targetDefinition.detail} onClick={() => void open(targetDefinition.locationId, false)}>
                     {target.keyword && `${target.keyword} · `}<FileLocation item={targetDefinition} /></button>
                     : target.keyword && <span className="target-keyword">{target.keyword}</span>}
             </div>}
@@ -111,14 +114,14 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             </div>}
         </section>}
 
-        <div className="status-row follow-row" role="status" aria-label={state.labels.follow}>
+        {!(showEmptyActions && !state.following) && <div className="status-row follow-row" role="status" aria-label={state.labels.follow}>
             {state.following && target?.pinned
                 ? (zh ? '结果已固定，跟随光标已暂停' : 'Results are pinned. Cursor following is paused.')
                 : <button type="button" className="follow-toggle" disabled={busy}
                     onClick={() => void run(() => transport.toggleFollow(state.revision), '', false)}>
                     {state.following ? (zh ? '跟随光标已开启' : 'Cursor following is on') : (zh ? '跟随光标已关闭' : 'Cursor following is off')}
                 </button>}
-        </div>
+        </div>}
             {state.pinnedSessions.length > 0 && <details className="pinned">
                 <summary>{state.labels.pinned} ({state.pinnedSessions.length})</summary>
                 {state.pinnedSessions.map(session => <div className="pinned-row" key={session.key}>
@@ -140,7 +143,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             {!error && statusMessage && statusMessage !== state.message && (!state.message || state.status !== 'empty') && <div className="status-row" role="status">
                 <span>{statusMessage}</span>
             </div>}
-            {!state.message && !state.activeSession && state.status === 'empty' && !busy && <div className="empty-actions">
+            {showEmptyActions && <div className="empty-actions">
                 <button type="button" className="primary" onClick={() => void run(() => transport.search(state.revision), '', false)}>{state.labels.search}</button>
                 {!state.following && <button type="button" className="secondary-btn" onClick={() => void run(() => transport.toggleFollow(state.revision), '', false)}>
                     {zh ? '开启跟随光标' : 'Turn on cursor following'}
@@ -165,16 +168,16 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             {state.activeSession && state.status !== 'missing' && <>
                 {!targetDefinition && <ResultGroup title={state.ambiguous ? `${state.labels.definitions} · ${zh ? '候选' : 'Candidates'}` : state.labels.definitions}
                     headingTitle={state.ambiguous ? state.labels.ambiguous : undefined} items={state.definitions}
-                    navigable={navigable} partial={state.status === 'partial'} complete={state.status === 'ready'}
+                    navigable={navigable} busy={busy} partial={state.status === 'partial'} complete={state.status === 'ready'}
                     total={state.activeSession.definitionCount}
                     hasMore={state.hasMoreDefinitions} loadMore={() => run(() => transport.loadMore(state.revision, 'definition'))}
-                    open={(locationId, side) => run(() => transport.open(state.revision, locationId, side), '', false)} labels={state.labels} />}
+                    open={open} labels={state.labels} />}
                 <ResultGroup title={state.labels.references} items={state.references}
                     grouped groupCounts={state.referenceGroupCounts}
-                    navigable={navigable} partial={state.status === 'partial'} complete={state.status === 'ready'}
+                    navigable={navigable} busy={busy} partial={state.status === 'partial'} complete={state.status === 'ready'}
                     total={state.activeSession.referenceCount}
                     hasMore={state.hasMoreReferences} loadMore={() => run(() => transport.loadMore(state.revision, 'reference'))}
-                    open={(locationId, side) => run(() => transport.open(state.revision, locationId, side), '', false)} labels={state.labels} />
+                    open={open} labels={state.labels} />
                 {state.status === 'ready' && !state.scanning && state.references.length === 0 && !state.hasMoreReferences && state.labels.noReferences && (
                     <p className="no-references">{state.labels.noReferences}</p>
                 )}
@@ -185,7 +188,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
     </main>;
 }
 
-function ResultGroup({ title, headingTitle, items, total, hasMore, loadMore, open, labels, navigable, partial, complete, grouped = false, groupCounts }: {
+function ResultGroup({ title, headingTitle, items, total, hasMore, loadMore, open, labels, navigable, busy, partial, complete, grouped = false, groupCounts }: {
     title: string;
     headingTitle?: string;
     items: EntityReferenceLocationItem[];
@@ -195,6 +198,7 @@ function ResultGroup({ title, headingTitle, items, total, hasMore, loadMore, ope
     open: (locationId: string, side: boolean) => Promise<unknown>;
     labels: Record<string, string>;
     navigable: boolean;
+    busy: boolean;
     partial: boolean;
     complete: boolean;
     grouped?: boolean;
@@ -252,7 +256,7 @@ function ResultGroup({ title, headingTitle, items, total, hasMore, loadMore, ope
         </div>)}
         {hasMore && <div className="pagination">
             <span>{pageCount}</span>
-            <button type="button" className="load-more" disabled={!navigable}
+            <button type="button" className="load-more" disabled={busy || !navigable}
                 onClick={() => void loadMore()}>{labels.loadMore}</button>
         </div>}
     </section>;

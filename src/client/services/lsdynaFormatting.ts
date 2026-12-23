@@ -1,5 +1,6 @@
 'use strict';
-import { globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from '../../core/parser/inputFormat';
+import { type KeywordInputFormatMode } from '../../core/parser/inputFormat';
+import { checkTargetRegions, firstMode } from './formattingRegions';
 import { isKeywordCommentLine } from '../../core/parser/keywordLine';
 
 /**
@@ -77,6 +78,9 @@ export type FormattingPlannerDependencies = {
     };
     shouldSkipKeyword?: (keywordText: string, globalLongFormat: boolean) => boolean;
     isStillValid?: () => boolean;
+    locate?: (line: number) => Promise<{ status: string; keywordLine?: number }>;
+    resolveDeepCard?: (line: number, keywordLine: number) => Promise<any>;
+    headerMode?: () => Promise<KeywordInputFormatMode | null>;
     resolveOpaqueState?: (position: PositionLike) => 'active' | 'opaque' | 'unknown';
     yieldControl?: () => Promise<void>;
 };
@@ -298,8 +302,8 @@ export async function planLsdynaFormatting(
             if (start === null) reject('keyword-not-found');
             let end = start;
             for (let current = start + 1; current < document.lineCount; current++) {
-                if (current - start + 1 > limits.maxTotalLines) reject('target-line-limit');
                 if (classifyLine(current).isKeyword) break;
+                if (current - start + 1 > limits.maxTotalLines) reject('target-line-limit');
                 end = current;
                 await tick();
             }
@@ -327,30 +331,10 @@ export async function planLsdynaFormatting(
         const targets = mergeRanges(requestedRanges);
         const targetLineCount = targets.reduce((sum, range) => sum + range.end - range.start + 1, 0);
         if (targetLineCount > limits.maxTotalLines) reject('target-line-limit');
-        if (deps.resolveOpaqueState) {
-            for (const range of targets) {
-                for (let line = range.start; line <= range.end; line++) {
-                    const state = deps.resolveOpaqueState({
-                        line,
-                        character: readLine(line).length,
-                    });
-                    if (state === 'opaque') reject('opaque-line');
-                    if (state !== 'active') reject('opaque-state-unknown');
-                    await tick();
-                }
-            }
-        }
-
-        let globalInputFormat: KeywordInputFormatMode = 'standard';
-        const firstKeywordScanEnd = Math.min(document.lineCount, 200);
-        for (let line = 0; line < firstKeywordScanEnd; line++) {
-            const classification = classifyLine(line);
-            if (classification.isKeyword) {
-                globalInputFormat = globalInputFormatFromKeywordLine(readLine(line));
-                break;
-            }
-            await tick();
-        }
+        await checkTargetRegions(document, targets, readLine, checkValid, reject, deps, tick);
+        const globalInputFormat = deps.headerMode ? await deps.headerMode() : await firstMode(document, classifyLine, readLine, tick);
+        checkValid();
+        if (!globalInputFormat) reject('unsafe-line');
 
         const edits: FormattingEdit[] = [];
         const addEdit = (edit: FormattingEdit) => {
@@ -440,19 +424,19 @@ export async function planLsdynaFormatting(
             const target = targets[targetIndex];
             const nextTargetStart = targets[targetIndex + 1]?.start ?? document.lineCount;
             const indexed = indexedBlockAt(target.start);
-            const contextStart = indexed ? indexed.startLine
-                : resume && resume.nextLine <= target.start
-                    ? resume.keywordLine : await findKeywordBackward(target.start);
-            let keywordLine = contextStart === null ? -1 : contextStart;
+            const distant = deps.locate && deps.resolveDeepCard && target.start - (resume?.nextLine ?? 0) >= limits.maxTotalLines && !resume?.headers.length;
+            const start = distant ? await deps.locate(target.start) : null;
+            checkValid();
+            if (distant && start?.status !== 'resolved') reject('keyword-lookback-limit');
+            const contextStart = start?.keywordLine ?? indexed?.startLine ??
+                (resume && resume.nextLine <= target.start ? resume.keywordLine : await findKeywordBackward(target.start));
+            let keywordLine = contextStart ?? -1;
             let keywordText = keywordLine >= 0 ? readLine(keywordLine) : '';
-            let keyword = keywordLine >= 0
-                ? String(classifyLine(keywordLine).normalizedKeyword || '')
-                : '';
-            let dataLineOrdinal = 0;
-            let observedDataLines: string[] = [];
-            let selectedHeaders: Array<{ line: number; text: string }> = [];
-            let line = contextStart === null ? target.start : contextStart;
-            if (resume && resume.keywordLine === contextStart && resume.nextLine <= target.start) {
+            let keyword = keywordLine >= 0 ? String(classifyLine(keywordLine).normalizedKeyword || '') : '';
+            let dataLineOrdinal = 0, line = contextStart ?? target.start;
+            let observedDataLines: string[] = [], selectedHeaders: Array<{ line: number; text: string }> = [];
+            if (distant && target.start - keywordLine >= 255) line = target.start;
+            else if (resume && resume.keywordLine === contextStart && resume.nextLine <= target.start) {
                 keywordLine = resume.keywordLine;
                 keywordText = resume.keywordText;
                 keyword = resume.keyword;
@@ -522,13 +506,12 @@ export async function planLsdynaFormatting(
 
                 let info: any = null;
                 if (!skipKeyword && (selected || selectedHeaders.length > 0)) {
-                    info = resolveCard({
-                        line,
-                        keywordLine,
-                        keywordText,
-                        ordinal: dataLineOrdinal,
-                        observedDataLines,
-                    });
+                    if (deps.resolveDeepCard && line - keywordLine >= 255) {
+                        if (++metrics.cardResolutions > limits.maxTotalCardResolutions) reject('card-resolution-limit');
+                        info = await deps.resolveDeepCard(line, keywordLine);
+                        checkValid();
+                        if (info === undefined) reject('unsafe-line');
+                    } else info = resolveCard({ line, keywordLine, keywordText, ordinal: dataLineOrdinal, observedDataLines });
                 }
 
                 if (info && !isTextCard(info, keyword)) {

@@ -356,15 +356,6 @@ describe('large-file viewer scanner contract', () => {
         } finally { catalog.definitionDescriptorForKeyword = descriptor; }
     });
 
-    function searchSession(provider, file) {
-        const session = { document: { uri: vscode.Uri.file(file) }, generation: 1, searchGeneration: 0,
-            searchMatches: [], signature: { size: 4, mtimeMs: 1 },
-            state: { revision: 0, stale: false, indexing: 'ready', search: { query: '', loading: false } } };
-        provider.sessions.set(process.platform === 'win32' ? file.toLocaleLowerCase() : file, session);
-        provider.publish = () => { session.state = { ...session.state, revision: session.state.revision + 1 }; };
-        return session;
-    }
-
     it('publishes the current matching line, clears the old object target and wraps search steps', async () => {
         const reader = require('../../src/core/scanner/largeFileWindowReader');
         const original = reader.searchLargeFileLiteral;
@@ -541,5 +532,92 @@ describe('large-file viewer scanner contract', () => {
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }
+    });
+});
+
+function searchSession(provider, file) {
+    const session = { document: { uri: vscode.Uri.file(file) }, generation: 1, searchGeneration: 0,
+        searchMatches: [], signature: { size: 4, mtimeMs: 1 },
+        state: { revision: 0, stale: false, indexing: 'ready', search: { query: '', loading: false } } };
+    provider.sessions.set(process.platform === 'win32' ? file.toLocaleLowerCase() : file, session);
+    provider.publish = () => { session.state = { ...session.state, revision: session.state.revision + 1 }; };
+    return session;
+}
+
+describe('large-file viewer request ordering', () => {
+    it('keeps late text matches available without taking the user back from a newer line', async () => {
+        const reader = require('../../src/core/scanner/largeFileWindowReader');
+        const original = reader.searchLargeFileLiteral;
+        const provider = new LargeFileViewerProvider('', { get() {}, update() {} }, {});
+        const s = searchSession(provider, path.join(os.tmpdir(), 'text-search.k'));
+        provider.loadWindow = async (_, line) => { s.state.anchorLine = line; };
+        let resolve;
+        try {
+            reader.searchLargeFileLiteral = () => new Promise(done => { resolve = done; });
+            const search = provider.search(s, 'steel');
+            await provider.navigate(s, 42);
+            resolve({ matches: [{ lineNumber: 504 }], truncated: false, stale: false });
+            await search;
+            assert.equal(s.state.anchorLine, 42);
+            assert.equal(s.state.search.loading, false);
+            assert.equal(s.state.search.count, 1);
+            await provider.searchStep(s, 1);
+            assert.equal(s.state.anchorLine, 504);
+        } finally { reader.searchLargeFileLiteral = original; }
+    });
+
+    it('clears the displayed keyword while a repeat is pending and honors a newer line jump', async () => {
+        let resolve;
+        const provider = new LargeFileViewerProvider('', { get() {}, update() {} }, {
+            readFileIndex: () => new Promise(done => { resolve = done; }),
+        });
+        const s = searchSession(provider, path.join(os.tmpdir(), 'repeat.k'));
+        s.index = { remote: true };
+        provider.loadWindow = async (_, line) => { s.state.anchorLine = line; };
+        const result = { state: 'complete', count: 1, currentIndex: 0, block: { startLine: 504, keyword: '*MAT' } };
+        const first = provider.navigateKeyword(s, 1, 'MAT');
+        resolve(result);
+        await first;
+        assert.equal(s.state.navigationTarget.line, 504);
+        const repeat = provider.navigateKeyword(s, 1, 'MAT');
+        await provider.search(s, '');
+        resolve(result);
+        await repeat;
+        assert.equal(s.state.navigationTarget, undefined);
+        const late = provider.navigateKeyword(s, 1, 'MAT');
+        await provider.navigate(s, 42);
+        resolve(result);
+        await late;
+        assert.equal(s.state.anchorLine, 42);
+        assert.equal(s.state.keywordSearch, undefined);
+    });
+
+    it('ignores stale field and keyword replies, including A → B → A and clearing a search', async () => {
+        let resolve;
+        const provider = new LargeFileViewerProvider('', { get() {}, update() {} }, {
+            readFileIndex: () => new Promise(done => { resolve = done; }),
+        });
+        const s = searchSession(provider, path.join(os.tmpdir(), 'late-response.k'));
+        s.state.anchorLine = 100;
+        s.index = { remote: true };
+        s.fields = new Map(['A', 'B'].map(n => [n, { generation: 1, field: { n }, rawValue: '1',
+            keyword: 'PART', target: n === 'B' ? { targetKind: 'part', id: 1 } : undefined }]));
+        await provider.selectField(s, 'A');
+        const pending = provider.selectField(s, 'B');
+        await provider.selectField(s, 'A');
+        resolve({ state: 'complete', name: 'late' });
+        await pending;
+        assert.equal(s.state.selectedField.token, 'A');
+        provider.loadWindow = async (_, line) => { s.state.anchorLine = line; };
+        const jump = provider.navigateKeyword(s, 1, 'MAT');
+        await provider.search(s, '');
+        resolve({ state: 'complete', count: 1, currentIndex: 0, block: { startLine: 504, keyword: '*MAT' } });
+        await jump;
+        assert.equal(s.state.anchorLine, 100);
+        assert.equal(s.state.keywordSearch, undefined);
+        const external = { line: 123, requestId: 'external' };
+        s.state.navigationTarget = external;
+        await provider.search(s, '');
+        assert.equal(s.state.navigationTarget, external);
     });
 });

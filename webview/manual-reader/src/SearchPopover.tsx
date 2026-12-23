@@ -27,6 +27,7 @@ function HighlightedText({ text, query }: { text: string; query: string }): Reac
 interface SearchPopoverProps {
     query: string;
     submittedQuery: string;
+    submittedMode: ManualSearchMode;
     truncated?: boolean;
     mode: ManualSearchMode;
     language: ManualLanguage;
@@ -43,7 +44,7 @@ interface SearchPopoverProps {
 }
 
 export function SearchPopover({
-    query, submittedQuery, truncated, mode, language, results, pending, error, messages,
+    query, submittedQuery, submittedMode, truncated, mode, language, results, pending, error, messages,
     searchButtonRef, onQueryChange, onModeChange, onSubmit, onNavigate, onClose,
 }: SearchPopoverProps): React.JSX.Element {
     const rootRef = useRef<HTMLElement>(null);
@@ -70,23 +71,39 @@ export function SearchPopover({
         return () => document.removeEventListener('pointerdown', onPointerDown, true);
     }, [onClose, searchButtonRef]);
 
+    const currentResults = !pending && !error && submittedMode === mode && query.trim() === submittedQuery.trim();
     const choose = (index: number) => {
+        if (!currentResults) return;
         const result = results[index];
         if (!result) return;
         onNavigate(result.location);
         onClose();
     };
     const onKeyDown = (event: React.KeyboardEvent) => {
-        if (event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+        const target = event.target;
+        if (target instanceof HTMLButtonElement && target.getAttribute('role') === 'option') {
+            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+            const buttons = Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('.reader-search-results button[role="option"]') ?? []);
+            const current = buttons.indexOf(target);
+            if (current < 0 || !buttons.length) return;
+            event.preventDefault();
+            const next = event.key === 'Home' ? 0
+                : event.key === 'End' ? buttons.length - 1
+                : event.key === 'ArrowDown' ? (current + 1) % buttons.length
+                : (current - 1 + buttons.length) % buttons.length;
+            setActiveIndex(next);
+            buttons[next].focus();
+            return;
+        }
+        if (!(target instanceof HTMLInputElement)) return;
         if (event.key === 'ArrowDown') { event.preventDefault(); setActiveIndex(index => results.length ? (index + 1) % results.length : 0); return; }
         if (event.key === 'ArrowUp') { event.preventDefault(); setActiveIndex(index => results.length ? (index - 1 + results.length) % results.length : 0); return; }
-        if (event.key === 'Home') { event.preventDefault(); setActiveIndex(0); return; }
-        if (event.key === 'End') { event.preventDefault(); setActiveIndex(Math.max(0, results.length - 1)); return; }
         if (event.key === 'Enter') {
             event.preventDefault();
-            if (results.length > 0 && query.trim() === submittedQuery.trim()) choose(activeIndex);
-            else onSubmit();
+            if (results.length && currentResults) choose(activeIndex);
+            else if (!pending) onSubmit();
         }
     };
 
@@ -162,7 +179,8 @@ export function SearchPopover({
                     type="button"
                     role="option"
                     title={[...new Set([title, alternate, explanation && matched, result.volumeTitle])].filter(Boolean).join(' · ')}
-                    aria-selected={index === activeIndex}
+                    aria-disabled={!currentResults}
+                    aria-selected={currentResults && index === activeIndex}
                     key={`${result.location.manualId}:${result.location.sectionId}`}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => choose(index)}

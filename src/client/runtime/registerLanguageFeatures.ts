@@ -165,7 +165,7 @@ export function registerLanguageFeatures({ context, keywordLensChanges, logDebug
     );
 
     context.subscriptions.push(
-        vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaParameterCodeLensProvider())
+        vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaParameterCodeLensProvider(keywordLensChanges.event))
     );
     context.subscriptions.push(
         vscode.languages.registerCodeLensProvider({ language: 'lsdyna' }, new LsdynaKeywordOptionsCodeLensProvider(keywordLensChanges.event))

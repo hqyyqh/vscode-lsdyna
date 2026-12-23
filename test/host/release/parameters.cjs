@@ -27,19 +27,18 @@ exports.check = async (root, checks) => {
     await vscode.commands.executeCommand('editor.action.formatDocument');
     assert.equal(document.getText(), source);
     assert.equal(document.isDirty, false);
-    const rename = await vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', document.uri,
-        new vscode.Position(2, 2), 'other');
-    assert.ok(rename);
-    assert.ok(!rename.entries().flatMap(([, edits]) => edits).some(edit => [5, 6].includes(edit.range.start.line)),
-        'character text must not be renamed');
-    checks.push('parameter-tab-shift-tab-format-preserve-bytes-and-clean-state', 'parameter-rename-preserves-character-text');
-
     const targets = await fetchJson(`http://127.0.0.1:${process.env.LSDYNA_RELEASE_CDP_PORT}/json/list`);
     const target = targets.find(t => t.type === 'page' && t.url.includes('workbench'));
     assert.ok(target);
     const cdp = createCdp(await openSocket(target.webSocketDebuggerUrl));
     const captures = [];
     try {
+        await require('../../support/renamePreview.cjs').renameInWorkbench(cdp, document, new vscode.Position(2, 2), 'other');
+        assert.equal(document.getText(), source.replace('Rbase,2', 'Rother,2'));
+        await vscode.commands.executeCommand('undo');
+        assert.equal(document.getText(), source);
+        assert.equal(document.isDirty, false);
+        checks.push('parameter-tab-shift-tab-format-preserve-bytes-and-clean-state', 'parameter-rename-preserves-character-text');
         await vscode.commands.executeCommand('notifications.clearAll');
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
         await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
@@ -129,9 +128,9 @@ exports.check = async (root, checks) => {
                                 if (document.querySelector('.index-progress')) return '';
                                 const row = [...document.querySelectorAll('.line')].find(row => row.querySelector('.line-number')?.textContent === '4');
                                 if (!document.querySelector('.field-help')) row?.querySelector('button.field')?.click();
-                                const details = document.querySelector('.field-help details');
-                                if (details && !details.open) { details.querySelector('summary')?.click(); return ''; }
-                                return document.querySelector('.field-help p')?.getBoundingClientRect().height
+                                const toggle = document.querySelector('.field-help [aria-expanded="false"][aria-controls="large-field-help-body"]');
+                                if (toggle) { toggle.click(); return ''; }
+                                return document.querySelector('.field-help .fieldHelpText')?.getBoundingClientRect().height
                                     ? document.querySelector('.field-help').innerText : '';
                             })()` }, context.sessionId);
                         if (reply.result?.value) help = reply.result.value;

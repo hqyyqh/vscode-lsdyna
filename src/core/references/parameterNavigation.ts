@@ -1,3 +1,4 @@
+import { open } from 'node:fs/promises';
 import * as path from 'node:path';
 import { createParameterLineScanner } from '../parser/parameterScanner';
 import { classifyParameterKeyword, scanBareParameterReferences } from '../parser/parameterSyntax';
@@ -7,6 +8,35 @@ const { scanBlockLinesFromDisk } = require('./onDemandDefinitionScanner');
 const { throwIfCancellationRequested } = require('../scanner/scannerContracts');
 const sameFile = (a: string, b: string) => process.platform === 'win32'
     ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b);
+
+function collectLocation(items: any[], seen: Set<string>, reasons: Set<string>) {
+    return (file: string, at: number, start: number, end: number) => {
+        const key = JSON.stringify([file, at, start, end]);
+        if (seen.has(key)) return;
+        if (items.length >= 1000) { reasons.add('parameter-reference-limit'); return; }
+        seen.add(key);
+        items.push({ filePath: file, line: at, startCharacter: start, endCharacter: end });
+    };
+}
+
+async function readMeshHits(file: string, rows: any[], visit: Function, token: any) {
+    const fd = await open(file, 'r').catch(() => undefined);
+    if (!fd) return { complete: false, reason: 'on-demand-file-read-failed' };
+    try {
+        for (const row of rows) {
+            throwIfCancellationRequested(token);
+            if (!Number.isSafeInteger(row.length) || row.length < 1 || row.length > 65536 ||
+                !Number.isSafeInteger(row.offset) || row.offset < 0 || !Number.isSafeInteger(row.at) || row.at < 0 ||
+                !Number.isSafeInteger(row.ordinal) || row.ordinal < 1)
+                return { complete: false, reason: 'parameter-reference-read-incomplete' };
+            const bytes = Buffer.alloc(row.length);
+            const read = await fd.read(bytes, 0, bytes.length, row.offset).catch(() => undefined);
+            if (read?.bytesRead !== row.length) return { complete: false, reason: 'parameter-reference-read-incomplete' };
+            await visit(bytes.toString('utf8').replace(/\r$/, ''), row.at, row.ordinal);
+        }
+        return { complete: true };
+    } finally { await fd.close(); }
+}
 
 export async function parameterNavigation(index: any, fileIndexes: Map<string, any>, request: any,
     token?: any, scanBlockLines = scanBlockLinesFromDisk) {
@@ -50,12 +80,7 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
     }
     const ambiguous = selected.size > 1;
     const items: any[] = [], seen = new Set<string>();
-    const add = (file: string, at: number, start: number, end: number) => {
-        const key = JSON.stringify([file, at, start, end]);
-        if (seen.has(key)) return;
-        if (items.length >= 1000) { reasons.add('parameter-reference-limit'); return; }
-        seen.add(key); items.push({ filePath: file, line: at, startCharacter: start, endCharacter: end });
-    };
+    const add = collectLocation(items, seen, reasons);
     for (const binding of selected.values())
         add(binding.filePath, binding.definitionLine, binding.definitionStart, binding.definitionStart + binding.definitionLength);
     if (!references) return { items, reasons: [...reasons], incomplete: reasons.size > 0, ambiguous };
@@ -72,30 +97,30 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
         const formats = new Set(scopes.map(scope => scope.inputFormatMode || 'standard'));
         if (formats.size !== 1) { reasons.add('parameter-input-format-ambiguous'); continue; }
         const scan = createParameterLineScanner(false);
-        scan(formats.has('long') ? '*KEYWORD LONG=Y' : '*KEYWORD', -1);
+        scan(formats.has('long') ? '*KEYWORD LONG=Y' : formats.has('i10') ? '*KEYWORD I10=Y' : '*KEYWORD', -1);
         for (const block of fileIndex.keywordBlocks || []) {
             await step();
             scan(block.rawKeyword || block.keyword, block.startLine);
             const parameterBlock = !!classifyParameterKeyword(block.rawKeyword || block.keyword);
             // Only shared, versioned scan facts may prove a block has no candidates.
-            if (!parameterBlock && block.parameterCandidates === false &&
+            if (!parameterBlock && !block.keyword.includes('AUTOPOSITION_PARAMETER') && block.parameterCandidates === false &&
                 !Number.isInteger(fileIndex.documentVersion) && !block.documentRevision) continue;
             if (Number.isInteger(fileIndex.documentVersion) && scanBlockLines === scanBlockLinesFromDisk) {
                 reasons.add('parameter-live-source-unavailable'); break;
             }
             let read;
             try {
-                read = await scanBlockLines({ ...block, filePath: file }, async (text: string, at: number) => {
+                const visit = async (text: string, at: number, ordinal?: number) => {
                     const lineBytes = Buffer.byteLength(text, 'utf8'); bytes += lineBytes + 1;
                     if (bytes > 64 * 1024 * 1024 || lineBytes > 64 * 1024 || items.length >= 1000) {
                         stopped = true; reasons.add('parameter-reference-limit'); throw new RangeError('Parameter reference limit');
                     }
-                    if (!parameterBlock && !text.includes(name)) return;
+                    if (!parameterBlock && !text.includes(name)) { scan(text, at, false); return; }
                     try { await step(); } catch (error) {
                         if (error.code === 'PARAMETER_QUERY_BUDGET') { stopped = true; reasons.add('parameter-reference-limit'); }
                         throw error;
                     }
-                    const symbols = scan(text, at);
+                    const symbols = scan(text, at, true, ordinal);
                     if (includeDeclaration) for (const definition of symbols.definitions) {
                         if (definition.normalizedName === name)
                             add(file, at, definition.startChar, definition.startChar + definition.length);
@@ -106,7 +131,10 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
                         if (ref.name !== name) continue;
                         add(file, at, ref.startChar, ref.startChar + ref.length);
                     }
-                }, token);
+                };
+                read = Array.isArray(block.parameterRows) && !block.documentRevision && !Number.isInteger(fileIndex.documentVersion)
+                    ? await readMeshHits(file, block.parameterRows, visit, token)
+                    : await scanBlockLines({ ...block, filePath: file }, (text, at) => visit(text, at), token);
             } catch (error) { if (!stopped) throw error; }
             throwIfCancellationRequested(token);
             if (stopped) break;

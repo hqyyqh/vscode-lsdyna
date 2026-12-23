@@ -35,6 +35,7 @@ export class LiveFileSource {
         const signature = await this.signature(filePath);
         if (!Number.isInteger(signature.documentVersion)) return this.diskStructure(filePath, options);
         const keywordBlocks = [];
+        const { isEffectiveEndBlock } = require('../core/parser/includeScanner');
         let offset = 0, bytes = 0;
         while (true) {
             const page = await this.read({ action: 'blocks', filePath, revision: signature.sourceRevision, offset }, options.cancellationToken);
@@ -44,9 +45,10 @@ export class LiveFileSource {
                 bytes += indexJsonBytes(block) * 4;
                 if (bytes > this.maxBytes) throw new RangeError('Document structure budget exceeded');
                 keywordBlocks.push(block); options.onStructureBlock?.(block, true);
+                if (isEffectiveEndBlock(block)) break;
             }
             await options.flushStructure?.();
-            if (page.complete) break;
+            if (page.complete || keywordBlocks.length && isEffectiveEndBlock(keywordBlocks.at(-1))) break;
             if (page.next <= offset) throw new Error('Document cursor did not advance');
             offset = page.next;
         }

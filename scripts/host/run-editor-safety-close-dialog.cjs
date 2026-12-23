@@ -160,11 +160,51 @@ async function stopChildProcess(child, timeoutMs = 5000) {
     return true;
 }
 
+function respondToDialog(child, action) {
+    const dialogResult = JSON.parse(childProcess.execFileSync(
+        'powershell.exe',
+        [
+            '-NoProfile',
+            '-File',
+            path.join(repoRoot, "scripts/host/editor-safety-native-dialog.ps1"),
+            '-OwnerProcessId',
+            String(child.pid),
+            '-Action',
+            action,
+        ],
+        { encoding: 'utf8', timeout: 20000 },
+    ));
+    assert.ok(dialogResult.Instruction.includes('close-unsaved.key'));
+    assert.deepStrictEqual(
+        dialogResult.Buttons.map(button => button.AutomationId),
+        ['CommandButton_100', 'CommandButton_101', 'CommandButton_102'],
+    );
+    assert.ok(dialogResult.Buttons.every(button => button.Name));
+    assert.strictEqual(dialogResult.Closed, true);
+    return dialogResult;
+}
+
+async function focusDeck(devTools) {
+    await dispatchKey(devTools, '1', 'Digit1', 49, 2);
+    // Built-in Ctrl+/ indents comments until the extension has activated.
+    await waitFor(() => evaluate(devTools, `!!document.activeElement?.closest('.monaco-editor') &&
+        [...document.querySelectorAll('.statusbar-item')].some(item =>
+            item.textContent.includes('LS-DYNA') && item.textContent.includes('*NODE'))`),
+        Boolean, 'The focused deck did not show the LS-DYNA *NODE status', 30000);
+}
+
+async function waitForCleanExit(child) {
+    await waitFor(() => child.exitCode, code => code !== null, 'Test window did not close', 15000);
+    assert.strictEqual(child.exitCode, 0);
+}
+
 async function main() {
     if (process.platform !== 'win32') {
         throw new Error('The native dirty-close dialog test requires Windows');
     }
 
+    const action = process.argv[2] || 'Cancel';
+    assert.ok(['Cancel', 'Save', 'Discard'].includes(action));
     const vscodeExecutablePath = resolveVSCodeExecutable();
     const { createTempRun, finishTempRun } = require('./temp-runs.cjs');
     const evidenceDirectory = createTempRun('dynasense-close-dialog-');
@@ -178,7 +218,8 @@ async function main() {
     fs.mkdirSync(extensionsDirectory);
     fs.writeFileSync(
         path.join(userDataDirectory, 'User', 'settings.json'),
-        `${JSON.stringify({ 'files.hotExit': 'off' }, null, 2)}\n`,
+        `${JSON.stringify({ 'files.hotExit': 'off', 'workbench.secondarySideBar.defaultVisibility': 'hidden',
+            'workbench.startupEditor': 'none' }, null, 2)}\n`,
         'utf8',
     );
 
@@ -193,6 +234,7 @@ async function main() {
     const logs = [];
     const child = childProcess.spawn(vscodeExecutablePath, [
         '--new-window',
+        '--locale=en',
         '--disable-extensions',
         '--disable-gpu',
         '--disable-workspace-trust',
@@ -229,7 +271,7 @@ async function main() {
             'Workbench did not open the LS-DYNA deck',
             15000,
         );
-        await delay(1500);
+        await focusDeck(devTools);
 
         await dispatchKey(devTools, '/', 'Slash', 191, 2);
         const dirtyState = await waitFor(
@@ -247,26 +289,19 @@ async function main() {
         // Close the real Workbench window. The save decision is a Windows
         // TaskDialog, so it is intentionally validated outside --extensionTestsPath.
         await dispatchKey(devTools, 'W', 'KeyW', 87, 10);
-        const dialogResult = JSON.parse(childProcess.execFileSync(
-            'powershell.exe',
-            [
-                '-NoProfile',
-                '-File',
-                path.join(repoRoot, "scripts/host/editor-safety-native-dialog.ps1"),
-                '-OwnerProcessId',
-                String(child.pid),
-                '-Action',
-                'Cancel',
-            ],
-            { encoding: 'utf8' },
-        ));
-        assert.ok(dialogResult.Instruction.includes('close-unsaved.key'));
-        assert.deepStrictEqual(
-            dialogResult.Buttons.map(button => button.AutomationId),
-            ['CommandButton_100', 'CommandButton_101', 'CommandButton_102'],
-        );
-        assert.ok(dialogResult.Buttons.every(button => button.Name));
-        assert.strictEqual(dialogResult.Closed, true);
+        const dialogResult = respondToDialog(child, action);
+        if (action !== 'Cancel') {
+            await waitForCleanExit(child);
+            const expected = action === 'Save' ? original.replace('    1', '$    1') : original;
+            assert.strictEqual(fs.readFileSync(deckPath, 'utf8'), expected);
+            const after = workspaceSnapshot(workspaceDirectory);
+            assert.deepStrictEqual(after[path.basename(otherPath)], before[path.basename(otherPath)]);
+            writeEvidence(path.join(evidenceDirectory, 'result.json'), JSON.stringify({
+                vscodeExecutablePath, before, dirtyState, dialog: dialogResult, after, expected,
+            }, null, 2));
+            console.log('[close dialog] verified disk contents after native ' + action);
+            return;
+        }
 
         const cancelledState = await waitFor(
             () => rendererEditorState(devTools),
@@ -277,10 +312,6 @@ async function main() {
                     tab.className.split(/\s+/).includes('dirty')
                 ),
             'Cancel did not keep the dirty editor open',
-        );
-        assert.ok(
-            cancelledState.tabs.some(tab => tab.text.includes('close-unsaved.key')),
-            'Cancel removed the dirty deck tab',
         );
         assert.deepStrictEqual(workspaceSnapshot(workspaceDirectory), before);
 
@@ -325,6 +356,9 @@ async function main() {
         );
         console.log(`[close dialog] evidence: ${evidenceDirectory}`);
         console.log('[close dialog] native Cancel preserved the dirty editor and disk bytes');
+        // Undo left a clean tab. Let the isolated host exit normally so its runtime can be reclaimed.
+        await dispatchKey(devTools, 'W', 'KeyW', 87, 10);
+        await waitForCleanExit(child);
     } finally {
         let stopped = false;
         try {

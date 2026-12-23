@@ -1,3 +1,4 @@
+import { readyLocation } from './fieldEvidence';
 import {
     LARGE_DOCUMENT_LINE_THRESHOLD, createDocumentReadGuard, documentPresentationCache, entityBudget,
     getFileIndexForDocument, includeDirectiveCache,
@@ -118,6 +119,7 @@ function getOpaqueCommentLocation(document, position, options: any = {}) {
         || !Number.isInteger(character) || character < 0) {
         return { state: 'unknown', reason: 'invalid-position' };
     }
+    if (!options.readLine && !options.budget && readyLocation(document, line)) return { state: 'active' };
     const blocks = getReadyKeywordBlocksForDocument(document, {
         allowDiskSnapshot: options.requireLiveSnapshot !== true,
     });

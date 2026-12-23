@@ -1,3 +1,4 @@
+import { prepareNavigationField } from '../hover/fieldContext';
 import { shouldSkipAutomaticDocumentScan } from '../presentation/documentPresentation';
 import { getActiveUri } from '../presentation/documentLinks';
 import { beginEntityReferenceRefresh, handleIndexedEntityIdQueryCommand, inferIndexedEntityQueryTarget, isEntityReferenceNavigationPosition, refreshStoredEntityReferenceQuery, resolveEntityReferenceCursorEditor, validEntityQueryFilePath } from './entityQueries';
@@ -7,7 +8,14 @@ import { keywordManagerInstanceDirectories } from '../keywordOptions/keywordOpti
 import { getMainDeckContextForDocumentPath } from '../project/projectIndexes';
 import { activeLargeFileViewerUri, activeUnsynchronizedLargeFileUri } from './referenceNavigation';
 import { fileIndexScopeEntries, lookupNormalizedFileIndex } from '../project/liveReferenceFiles';
-import { clearParameterReferenceStatus, parameterNavigationState } from './parameterNavigation';
+import { invalidateParameterReferences, parameterNavigationState } from './parameterNavigation';
+async function preparedEntityTarget(editor, requireUnambiguous = false, token?) {
+    const position = editor?.selection?.active;
+    if (!position || !await prepareNavigationField(editor.document, position, token) ||
+        position.line !== editor.selection.active.line || position.character !== editor.selection.active.character) return null;
+    return inferIndexedEntityQueryTarget(editor, { requireUnambiguous });
+}
+
 const vscode = require('vscode');
 const i18n = require('../../../core/i18n');
 const fs = require('fs');
@@ -135,7 +143,7 @@ export function registerEntityReferences({
         if (offerActiveLargeFile()) return Promise.resolve(false);
         const editor = resolveEntityReferenceCursorEditor(lastEntityReferenceCursorEditor);
         if (editor) lastEntityReferenceCursorEditor = editor;
-        const target = inferIndexedEntityQueryTarget(editor);
+        const target = await preparedEntityTarget(editor);
         if (!target) {
             entityReferencesWebviewProvider?.setMessage(i18n.get('entityReferencesCursorUnavailable'));
             entityReferencesWebviewProvider?.focusForm();
@@ -160,9 +168,10 @@ export function registerEntityReferences({
     let objectReferenceOpening = 0;
     let objectReferenceNavigation: any = null;
     const scheduleObjectReferenceFollow = () => {
+        if (objectReferenceOpening || isEntityReferenceNavigationPosition(vscode.window.activeTextEditor, objectReferenceNavigation)) return;
         stopObjectReferenceFollow();
         const generation = objectFollowGeneration;
-        if (objectReferenceOpening || manualObjectReferenceQueries || !entityReferencesWebviewProvider?.isFollowingCursor()) return;
+        if (manualObjectReferenceQueries || !entityReferencesWebviewProvider?.isFollowingCursor()) return;
         objectFollowTimer = setTimeout(async () => {
             const editor = vscode.window.activeTextEditor;
             if (manualObjectReferenceQueries || !editor || !isLsdynaFile(editor.document) || editor.document.isClosed ||
@@ -173,13 +182,14 @@ export function registerEntityReferences({
             const cancellation = new vscode.CancellationTokenSource();
             objectFollowCancellation = cancellation;
             const isCurrent = () => generation === objectFollowGeneration &&
-                !cancellation.token.isCancellationRequested && editor === vscode.window.activeTextEditor &&
-                !editor.document.isClosed &&
+                !cancellation.token.isCancellationRequested &&
+                (objectReferenceOpening || isEntityReferenceNavigationPosition(vscode.window.activeTextEditor, objectReferenceNavigation) ||
+                    editor === vscode.window.activeTextEditor && !editor.document.isClosed) &&
                 entityReferencesWebviewProvider?.isFollowingCursor();
             try { await prepareReferenceDirectory(); } catch (error) { logDebug(`Object reference preparation failed: ${error}`); return; }
             if (!isCurrent()) return;
-            const target = inferIndexedEntityQueryTarget(editor, { requireUnambiguous: true });
-            if (!target) return; // Whitespace and unrelated fields keep the last useful result.
+            const target = await preparedEntityTarget(editor, true, cancellation.token);
+            if (!target || !isCurrent()) return; // Whitespace and unrelated fields keep the last useful result.
             const preference = entityReferencesWebviewProvider.getScopePreference();
             const scope = preference === 'auto' ? (selectedProjectRoot ? 'project' : 'file') : preference;
             const scopeIdentity = scopeIdentityForPreference(scope);
@@ -275,7 +285,7 @@ export function registerEntityReferences({
             return false;
         }
         entityReferenceProvider.setActive(activeNode);
-        stopObjectReferenceFollow();
+        if (!activeNode.session.scanning) stopObjectReferenceFollow();
         const navigation = activeNode.location;
         objectReferenceNavigation = navigation;
         objectReferenceOpening++;
@@ -409,8 +419,7 @@ export function registerEntityReferences({
             entityReferencesWebviewProvider,
         ),
         vscode.window.onDidChangeActiveTextEditor(editor => {
-            ++parameterNavigationState.parameterReferenceQuery;
-            clearParameterReferenceStatus();
+            invalidateParameterReferences();
             if (editor && isLsdynaFile(editor.document)) lastEntityReferenceCursorEditor = editor;
             entityReferencesWebviewProvider.setLargeFileOffer();
             refreshEntityReferenceScopeContext();
@@ -426,16 +435,12 @@ export function registerEntityReferences({
             }
         }),
         vscode.workspace.onDidCloseTextDocument(document => {
-            if (document === parameterNavigationState.parameterReferenceDocument) {
-                ++parameterNavigationState.parameterReferenceQuery;
-                clearParameterReferenceStatus();
-                parameterNavigationState.parameterReferenceDocument = undefined;
-            }
+            if (document === parameterNavigationState.parameterReferenceDocument) invalidateParameterReferences();
             getKeywordIndexProvider()?.disposeDocument(document);
             keywordManagerInstanceDirectories.delete(document);
             if (lastEntityReferenceCursorEditor?.document === document) {
                 lastEntityReferenceCursorEditor = null;
-                stopObjectReferenceFollow();
+                if (!objectReferenceOpening) stopObjectReferenceFollow();
             }
         }),
         vscode.window.tabGroups.onDidChangeTabs?.(() => {
@@ -446,6 +451,7 @@ export function registerEntityReferences({
     refreshEntityReferenceScopeContext();
     const markEntityReferenceQueriesStaleForFile = filePath => {
         if (!filePath) return;
+        if (parameterNavigationState.parameterReferenceDocument) invalidateParameterReferences();
         if (!entityReferenceProvider.getActiveSession()?.scanning) stopObjectReferenceFollow();
         entityReferenceProvider.markStaleForPath(filePath);
         const contextState = getMainDeckContextForDocumentPath(filePath);

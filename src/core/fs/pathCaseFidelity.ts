@@ -236,7 +236,7 @@ export function isIncludeResolveAccepted(
     mode: PathCaseCheckMode
 ): boolean {
     if (!result || result.status === 'missing') return false;
-    if (result.status === 'case-mismatch' && mode === 'strict') return false;
+    if (mode === 'strict') return result.status === 'exact';
     return result.status === 'exact' || result.status === 'case-mismatch' || result.status === 'skipped';
 }
 

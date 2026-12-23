@@ -129,6 +129,7 @@ function createIncludeDirectiveState(basePath) {
         activeTransformEntry: null,
         inputFormatOverride: null,
         opaqueActive: false,
+        ended: false,
     };
 }
 
@@ -362,6 +363,7 @@ function flushPathEntry(state) {
  * @param {number} lineIndex - 0-indexed line number.
  */
 function processIncludeDirectiveLine(state, line, lineIndex) {
+    if (state.ended) return;
     if (state.opaqueActive) {
         if (!isColumnZeroKeywordBoundary(line)) return;
         state.opaqueActive = false;
@@ -386,6 +388,7 @@ function processIncludeDirectiveLine(state, line, lineIndex) {
         flushPathEntry(state);
         finalizeActiveTransformEntry(state);
         const normalizedKeyword = classification.normalizedKeyword;
+        if (!classification.indent && normalizedKeyword === '*END') { state.ended = true; return; }
         const attachedOverride = normalizedKeyword.endsWith('+')
             ? 'long'
             : normalizedKeyword.endsWith('-')
@@ -412,18 +415,14 @@ function processIncludeDirectiveLine(state, line, lineIndex) {
     if (state.pendingInclude) {
         if (!trimmed || trimmed.startsWith('$')) return;
         appendIncludeEntry(state.pendingInclude, line, lineIndex);
-        if (!state.pendingInclude.awaitingContinuation) {
-            flushIncludeEntry(state);
-        }
+        if (!state.pendingInclude.awaitingContinuation) flushIncludeEntry(state);
         return;
     }
 
     if (state.pendingPath) {
         if (!trimmed || trimmed.startsWith('$')) return;
         appendPathEntry(state.pendingPath, line, lineIndex);
-        if (!state.pendingPath.awaitingContinuation) {
-            flushPathEntry(state);
-        }
+        if (!state.pendingPath.awaitingContinuation) flushPathEntry(state);
         return;
     }
 
@@ -431,16 +430,12 @@ function processIncludeDirectiveLine(state, line, lineIndex) {
 
     if (state.keyword === '*INCLUDE_PATH') {
         state.pendingPath = startPathEntry(line, lineIndex, false);
-        if (!state.pendingPath.awaitingContinuation) {
-            flushPathEntry(state);
-        }
+        if (!state.pendingPath.awaitingContinuation) flushPathEntry(state);
         return;
     }
     if (state.keyword === '*INCLUDE_PATH_RELATIVE') {
         state.pendingPath = startPathEntry(line, lineIndex, true);
-        if (!state.pendingPath.awaitingContinuation) {
-            flushPathEntry(state);
-        }
+        if (!state.pendingPath.awaitingContinuation) flushPathEntry(state);
         return;
     }
 
@@ -456,9 +451,7 @@ function processIncludeDirectiveLine(state, line, lineIndex) {
             state.keywordLine,
             state.inputFormatOverride
         );
-        if (!state.pendingInclude.awaitingContinuation) {
-            flushIncludeEntry(state);
-        }
+        if (!state.pendingInclude.awaitingContinuation) flushIncludeEntry(state);
     } else if (state.activeTransformEntry && isTransformIncludeKeyword(state.keyword)) {
         applyIncludeTransformDataCard(
             state.activeTransformEntry.transform,
@@ -492,9 +485,25 @@ function finalizeIncludeDirectiveState(state) {
  */
 function collectIncludeDirectivesFromLineReader(lineCount, getLine, basePath) {
     const state = createIncludeDirectiveState(basePath);
-    for (let i = 0; i < lineCount; i++) {
+    for (let i = 0; i < lineCount && !state.ended; i++) {
         processIncludeDirectiveLine(state, getLine(i), i);
     }
+    return finalizeIncludeDirectiveState(state);
+}
+
+async function collectIncludeDirectivesForRename(lines: string[], basePath: string, cancelled: () => boolean, retained?: number[]) {
+    const state = createIncludeDirectiveState(basePath);
+    for (let n = 0; n < (retained || lines).length && !state.ended; n++) {
+        const i = retained ? retained[n] : n;
+        if (n % 2048 === 0) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (cancelled()) throw new Error('cancelled');
+        }
+        if ((state.pendingInclude || state.pendingPath) && classifyKeywordLine(lines[i]).isKeyword)
+            throw new Error('incomplete include');
+        processIncludeDirectiveLine(state, lines[i], i);
+    }
+    if (state.pendingInclude || state.pendingPath) throw new Error('incomplete include');
     return finalizeIncludeDirectiveState(state);
 }
 
@@ -509,6 +518,7 @@ async function collectIncludeDirectivesFromKeywordBlocks(
 
     for (const block of keywordBlocks) {
         throwIfCancellationRequested(options.cancellationToken);
+        if (isEffectiveEndBlock(block)) break;
         if (!block.keyword || !block.keyword.startsWith('*INCLUDE')) continue;
 
         const text = await readKeywordBlockText(block);
@@ -533,6 +543,7 @@ async function collectIncludeDirectivesFromDocumentBlocks(document, blocks, shou
             started = performance.now();
         }
         if (shouldCancel()) return null;
+        if (isEffectiveEndBlock(block)) break;
         if (!String(block.keyword || '').replace(/^\*/, '').startsWith('INCLUDE') || block.opaqueKind) continue;
         for (let line = block.startLine; line <= block.endLine; line++) {
             processIncludeDirectiveLine(state, document.lineAt(line).text, line);
@@ -573,7 +584,7 @@ function collectIncludeDirectivesFromBuffer(buffer, basePath) {
     let offset = 0;
     let lineIndex = 0;
 
-    while (offset < buffer.length) {
+    while (offset < buffer.length && !state.ended) {
         const nextNewLine = buffer.indexOf(0x0A, offset);
         const lineEnd = nextNewLine === -1 ? buffer.length : nextNewLine;
 
@@ -647,12 +658,18 @@ function bufferContainsIncludeKeyword(buffer) {
     return false;
 }
 
+function isEffectiveEndBlock(block) {
+    return !block.opaqueKind && !block.keywordStartChar && (block.keyword === '*END' || block.keyword === 'END');
+}
+
 module.exports = {
+    isEffectiveEndBlock,
     collectIncludeDirectivesFromDocumentBlocks,
     collectIncludeDirectivesFromBuffer,
     collectIncludeDirectivesFromFile,
     collectIncludeDirectivesFromKeywordBlocks,
     collectIncludeDirectivesFromLineReader,
+    collectIncludeDirectivesForRename,
     getIncludeEntryRanges,
     includeEntryContainsLine,
 };

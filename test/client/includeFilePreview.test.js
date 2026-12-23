@@ -76,4 +76,20 @@ describe('include preview resource ownership', () => {
             }
         });
     }
+    it('blocks preview and navigation links when strict pathCaseCheck rejects a case mismatch', async () => {
+        document = fakeDoc('*INCLUDE\nCHILD.K\n', path.join(root, 'main.k'));
+        document.languageId = 'lsdyna';
+        vscode.workspace.getConfiguration = () => ({
+            get: (key, fallback) => key === 'include.pathCaseCheck' ? 'strict' : fallback,
+        });
+        const result = await hover();
+        const text = result.contents[0].value;
+        assert.ok(!text.includes('extension.openIncludeNewTab'));
+        assert.ok(!text.includes('extension.openIncludeSplit'));
+        assert.ok(!text.includes('extension.openIncludeFolder'));
+        assert.ok(!text.includes('```lsdyna'));
+        assert.ok(text.includes(process.platform === 'win32'
+            ? i18n.get('includePathCaseMismatch', 'CHILD.K', 'child.k')
+            : i18n.get('fileNotFound', 'CHILD.K')));
+    });
 });

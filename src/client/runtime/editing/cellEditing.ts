@@ -1,3 +1,4 @@
+import { pendingField, prepareEditAtCursor } from './editContext';
 import {
     canApplyDocumentEdit, hoverActionsState, isLsdynaFile,
 } from '../workspace';
@@ -108,6 +109,8 @@ async function handleCardCellDelete(direction) {
     if (!editor || !isLsdynaFile(editor.document)) {
         return vscode.commands.executeCommand(direction === 'left' ? 'deleteLeft' : 'deleteRight');
     }
+    if (pendingField(editor.document, editor.selection.active.line) &&
+        !await prepareEditAtCursor(editor, editor.selection.active.line)) return;
     if (!isActiveLsdynaSemanticLocation(
         editor.document,
         editor.selection.active,
@@ -116,11 +119,7 @@ async function handleCardCellDelete(direction) {
         ensureCardCellEditGuard().clearNav();
         return vscode.commands.executeCommand(direction === 'left' ? 'deleteLeft' : 'deleteRight');
     }
-    // Keybindings exclude multiple selections, but commands can also be invoked
-    // directly. Never let a cell rewrite modify only the primary selection.
-    if (!editor.selections || editor.selections.length !== 1) {
-        return;
-    }
+    if (editor.selections?.length !== 1) return;
     const guard = ensureCardCellEditGuard();
     const plan = guard.planDelete(editor.document, editor.selection, direction);
     if (!plan) {
@@ -376,6 +375,8 @@ async function handleCardCellType(args) {
     ) {
         return vscode.commands.executeCommand('default:type', args);
     }
+    if (editor.selections?.length === 1 && pendingField(document, editor.selection.active.line) &&
+        !await prepareEditAtCursor(editor, editor.selection.active.line)) return;
     const guard = ensureCardCellEditGuard();
     const nav = guard.getNav(editor.document);
     const documentKey = editor.document.uri?.toString?.();
@@ -546,38 +547,21 @@ async function handleCardCellPostEdit(event) {
     if (!editor || editor.document !== document || !isLsdynaFile(document)) return;
 
     const guard = ensureCardCellEditGuard();
-    if (!guard.getNav(document)) return;
-    if (!isActiveLsdynaSemanticLocation(
-        document,
-        editor.selection.active,
-        { requireLiveSnapshot: true },
-    )) {
-        guard.clearNav();
-        vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', false);
-        return;
-    }
-    if (!editor.selections || editor.selections.length !== 1) {
-        guard.clearNav();
-        vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', false);
-        return;
-    }
-
-    const plan = guard.planPostEditCorrection(
-        document,
-        event.contentChanges,
-        event.reason,
-    );
-    if (!plan) {
-        vscode.commands.executeCommand(
-            'setContext',
-            'lsdyna.cellEditActive',
-            guard.shouldCellEditActive(editor),
-        );
-        return;
-    }
-
+    const nav = guard.getNav(document);
+    if (!nav) return;
     const releaseBarrier = beginCardCellPostEditBarrier(document);
     try {
+        if (editor.selections?.length !== 1 ||
+            (pendingField(document, nav.line) && !await prepareEditAtCursor(editor, nav.line)) ||
+            !isActiveLsdynaSemanticLocation(document, editor.selection.active, { requireLiveSnapshot: true })) {
+            if (guard.getNav(document) === nav) guard.clearNav();
+            return;
+        }
+        const plan = guard.planPostEditCorrection(document, event.contentChanges, event.reason);
+        if (!plan) {
+            vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', guard.shouldCellEditActive(editor));
+            return;
+        }
         // A corrective edit after native paste forms a second undo unit even with
         // both undo-stop flags disabled. Remove the proven native operation first,
         // then apply the safe fixed-width result as the sole user-visible undo unit.

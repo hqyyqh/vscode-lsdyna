@@ -311,6 +311,19 @@ async function assertExplicitFormattingIsScopedAndUndoable() {
 }
 
 async function assertOverlappingFormatSelectionsAreAtomicAndUndoable() {
+    // Keep VS Code from merging the fixture's selections while the command checks the file.
+    const config = vscode.workspace.getConfiguration('editor');
+    const key = 'multiCursorMergeOverlapping';
+    const previous = config.inspect(key).globalValue;
+    await config.update(key, false, vscode.ConfigurationTarget.Global);
+    try {
+        await checkOverlappingSelections();
+    } finally {
+        await config.update(key, previous, vscode.ConfigurationTarget.Global);
+    }
+}
+
+async function checkOverlappingSelections() {
     const {
         document: otherDocument,
     } = await openFixture('format-selection-other-condition.key');

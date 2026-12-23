@@ -8,7 +8,7 @@ export type RecordDraft = { version: number; start: number; end: number; text: s
 const MAX_BYTES = 2 * 1024 * 1024;
 export async function hashFile(file: string): Promise<string> {
     const hash = crypto.createHash('sha256');
-    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+    for await (const chunk of fs.createReadStream(file, { highWaterMark: 1024 * 1024 })) hash.update(chunk);
     return hash.digest('hex');
 }
 

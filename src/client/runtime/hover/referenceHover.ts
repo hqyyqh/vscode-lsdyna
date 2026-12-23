@@ -230,6 +230,27 @@ function resolveHoverAnalysis(
     };
 }
 
+export function parameterHoverContext(context) {
+    if (context.project) return { referenceIndex: context.project.referenceIndex, projectScoped: true,
+        rootFile: context.rootFile, projectContextSelected: context.state === 'selected' };
+    return context.state === 'ambiguous' ? { projectScoped: false, rootFile: null, projectContextAmbiguous: true } : null;
+}
+
+export function parameterHoverActions(document, position, parameterAtCursor, editable: boolean, count?: number) {
+    const target = { uri: document.uri.toString(), version: document.version, line: position.line,
+        character: parameterAtCursor.range.start.character, name: parameterAtCursor.name };
+    const link = (action: string, label: string, key?: string) => {
+        const args = encodeURIComponent(JSON.stringify([[target], action]));
+        const hint = key ? ' "' + i18n.get('parameterDefaultKey', key) + '"' : '';
+        return '[' + label + '](command:extension.parameterAction?' + args + hint + ')' + (key ? ' `' + key + '`' : '');
+    };
+    const references = count === undefined ? i18n.get('parameterFindReferences')
+        : i18n.get(count === 1 ? 'renameRefOne' : 'renameRefMany', count);
+    return [parameterAtCursor.kind !== 'definition' && link('definition', i18n.get('renameGoDefinition')),
+        link('references', references, 'Shift+F12'), editable && link('rename', i18n.get('renameHoverAction'), 'F2')]
+        .filter(Boolean).join(' · ');
+}
+
 export {
     buildMainDeckContextHoverMarkdown, buildParameterReferenceHoverMarkdown, createReferenceReadGuard,
     getReferenceIndexForDocument, resolveHoverAnalysis,

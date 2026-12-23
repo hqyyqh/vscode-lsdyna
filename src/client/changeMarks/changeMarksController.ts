@@ -58,6 +58,24 @@ function defaultConfig(): ChangeMarksConfig {
     };
 }
 
+function uriKey(document: any): string {
+    const uri = document?.uri;
+    if (!uri) return '';
+    if (typeof uri.toString === 'function') {
+        try {
+            return String(uri.toString());
+        } catch {
+            // fall through
+        }
+    }
+    if (uri.fsPath != null) return String(uri.fsPath);
+    return String(uri);
+}
+
+function keyFromUri(uri: any): string {
+    return uriKey(uri ? { uri } : null);
+}
+
 export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
     const vscode = deps.vscode;
     const store = createChangeMarksSessionStore();
@@ -88,24 +106,6 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
         } catch {
             return defaultConfig();
         }
-    }
-
-    function uriKey(document: any): string {
-        const uri = document?.uri;
-        if (!uri) return '';
-        if (typeof uri.toString === 'function') {
-            try {
-                return String(uri.toString());
-            } catch {
-                // fall through
-            }
-        }
-        if (uri.fsPath != null) return String(uri.fsPath);
-        return String(uri);
-    }
-
-    function keyFromUri(uri: any): string {
-        return uriKey(uri ? { uri } : null);
     }
 
     function now(): number {
@@ -216,7 +216,7 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
         if (!rec) {
             const text = safeGetText(document);
             if (text == null) return null;
-            rec = store.open(key, text);
+            rec = store.open(key, text, document.isDirty);
         }
         return rec;
     }
@@ -243,9 +243,10 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
             paintDocument(document, emptyChangeMarks());
             return;
         }
-        ensureSession(document);
+        const rec = ensureSession(document);
         const text = safeGetText(document);
         if (text == null) return;
+        if (rec && document.isDirty === false && !document.isUntitled) rec.savedText = text;
         const marks = store.applyCurrent(uriKey(document), text);
         paintDocument(document, marks);
     }
@@ -274,11 +275,11 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
         } else if (!activeDocument && recentlyClosedSource) {
             considerSaveAsTarget(document, null);
         }
-        store.open(key, text);
+        store.open(key, text, document.isDirty);
         paintDocument(document, emptyChangeMarks());
     }
 
-    function onDidChange(document: any) {
+    function onDidChange(document: any, contentChanged: boolean) {
         if (!document) return;
         if (!isEligible(document)) {
             const key = uriKey(document);
@@ -286,9 +287,15 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
             paintDocument(document, emptyChangeMarks());
             return;
         }
-        if (!store.get(uriKey(document))) {
+        // VS Code can send new text before its dirty flag. Trust clean status on
+        // the separate dirty-state event (undo), or after debounce (disk reload).
+        const key = uriKey(document);
+        const rec = store.get(key);
+        if (!rec || (!contentChanged && document.isDirty === false && !document.isUntitled)) {
             const text = safeGetText(document);
-            if (text != null) store.open(uriKey(document), text);
+            if (text == null) return;
+            if (rec) rec.savedText = text;
+            else store.open(key, text, contentChanged || document.isDirty);
         }
         scheduleRecompute(document);
     }
@@ -321,7 +328,7 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
                 // We saw a plausible lineage but could not prove it strongly enough
                 // (for example, the lifecycle signal expired). Prefer a clean target
                 // baseline over falsely presenting the whole copied file as inserted.
-                marks = store.resetOrigin(key, text);
+                marks = store.open(key, text).marks;
             } else {
                 marks = store.save(key, text);
             }
@@ -443,7 +450,7 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
 
         sub(vscode.workspace.onDidOpenTextDocument((doc: any) => onDidOpen(doc)));
         sub(vscode.workspace.onDidChangeTextDocument((e: any) => {
-            if (e?.document) onDidChange(e.document);
+            if (e?.document) onDidChange(e.document, !!e.contentChanges?.length);
         }));
         sub(vscode.workspace.onDidSaveTextDocument((doc: any) => onDidSave(doc)));
         sub(vscode.workspace.onDidCloseTextDocument((doc: any) => onDidClose(doc)));
@@ -506,7 +513,7 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
                 const text = safeGetText(doc);
                 const key = uriKey(doc);
                 if (text == null || !key) continue;
-                store.open(key, text);
+                store.open(key, text, doc.isDirty);
             } catch {
                 // ignore individual document seed failures
             }
@@ -536,7 +543,12 @@ export function createChangeMarksController(deps: ChangeMarksControllerDeps) {
             : (deps.getMessage?.('changeMarksDiffUnsaved') || 'Unsaved changes');
         const left = vscode.Uri.parse(`${SCHEME}:${kind}?snapshot=${randomUUID()}`);
         const diffKey = uriKey({ uri: left });
-        diffBaselines.set(diffKey, kind === 'origin' ? session.originText : session.savePointText);
+        const baseline = kind === 'origin' ? session.originText : session.savedText;
+        if (baseline === undefined) {
+            await vscode.window.showWarningMessage(deps.getMessage?.('savedBaselineUnavailable'));
+            return;
+        }
+        diffBaselines.set(diffKey, baseline);
         // ponytail: FIFO cap at 20 diff snapshots; raise if >20 concurrent diffs are needed.
         while (diffBaselines.size > 20) diffBaselines.delete(diffBaselines.keys().next().value!);
         try {

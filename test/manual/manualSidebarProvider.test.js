@@ -236,7 +236,7 @@ describe('ManualSidebarProvider', () => {
 
             assert.ok(view.webview.html.includes('<html lang="en">'));
             assert.ok(view.webview.html.includes('Searching keywords and titles only. Click to include indexed excerpts.'));
-            assert.ok(view.webview.html.includes('Including indexed excerpts'));
+            assert.ok(view.webview.html.includes('Searching excerpts too (not full PDF text)'));
             assert.ok(view.webview.html.includes('>Excerpts</button>'));
             assert.ok(view.webview.html.includes('Search keywords…'));
             assert.ok(view.webview.html.includes('aria-label="Searching keywords and titles only. Click to include indexed excerpts."'));
@@ -358,7 +358,7 @@ describe('ManualSidebarProvider', () => {
                 fixture('unknown', 'Unknown'), fixture('binding', key, 'section', key)];
             reply(search('initial stress section', 'fulltext'), { results });
             assert.deepStrictEqual([...document.querySelectorAll('.search-result')].map(b => b.dataset.sectionId),
-                ['definition', 'unknown', 'binding', 'r10', 'other', 'summary']);
+                ['definition', 'unknown', 'binding', 'other', 'r10', 'summary']);
             assert.equal(document.querySelectorAll('.result-exact').length, 1);
             assert.equal(document.querySelector('.result-exact').closest('button').dataset.sectionId, 'definition');
             assert.equal(document.querySelectorAll('small.result-keyword').length, 2);

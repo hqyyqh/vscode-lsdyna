@@ -52,7 +52,7 @@ exports.check = async (root, extension) => {
                         return result?.text && result;
                     });
                     assert.ok(dom.labels.includes(key));
-                    assert.deepEqual(dom.options, ['basic', 'adaptiveFiles', 'adaptiveParsing'].map(m => strings['config.scan.' + m]));
+                    assert.deepEqual(dom.options, ['basic', 'adaptiveFiles'].map(m => strings['config.scan.' + m]));
                     rows.push({ theme, zoom, width, ...dom });
                     const image = await cdp.call('Page.captureScreenshot', { format: 'png' });
                     fs.writeFileSync(path.join(evidence, [theme, zoom, width].join('-') + '.png'), Buffer.from(image.data, 'base64'));
@@ -64,7 +64,7 @@ exports.check = async (root, extension) => {
         for (const language of ['en', 'zh-cn', 'auto']) {
             await config.update('lsdyna.language', language, vscode.ConfigurationTarget.Global);
             const labels = await evaluate("Array.from(document.querySelectorAll('.setting-item select option'),o=>o.textContent)");
-            assert.deepEqual(labels, ['basic', 'adaptiveFiles', 'adaptiveParsing'].map(m => strings['config.scan.' + m]));
+            assert.deepEqual(labels, ['basic', 'adaptiveFiles'].map(m => strings['config.scan.' + m]));
             rows.push({ language, labels });
         }
         const background = process.env.LSDYNA_SCAN_BACKGROUND === '1';

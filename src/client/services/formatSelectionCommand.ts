@@ -10,7 +10,7 @@ export function createFormatSelectionCommand({
     getFieldData,
     planAutomaticAlignment,
     splitIncludePathEntry,
-    getOpaqueCommentLocation,
+    resolveFieldLocation, resolveFieldContextAsync, prepareHeader, knownInputFormat,
     notifyUnsafeFormatOnce,
     isDocumentReadonlyForAutomaticEdit,
 }) {
@@ -27,7 +27,7 @@ export function createFormatSelectionCommand({
             return active === editor &&
                 active?.document === document &&
                 document.version === capturedVersion &&
-                currentUri === capturedUri;
+                currentUri === capturedUri && !document.isClosed;
         };
 
         if (
@@ -48,6 +48,8 @@ export function createFormatSelectionCommand({
             return ignoredKeywords.some(prefix => upper.startsWith(String(prefix).toUpperCase()));
         };
 
+        const token = { get isCancellationRequested() { return !stillValid(); } };
+        const locate = line => resolveFieldLocation(document, { line, character: document.lineAt(line).text.length }, token);
         const plan = await planLsdynaFormatting({
             document,
             selections: capturedSelections,
@@ -55,37 +57,33 @@ export function createFormatSelectionCommand({
             fileIndex: getFileIndexForDocument(document),
         }, {
             classifyKeywordLine,
-            resolveCard: ({
-                lineNum,
-                keywordLine,
-                dataLineOrdinal,
-                observedDataLines,
-                globalInputFormat,
-                readLine,
-            }) => keywordSchema.getCardInfoForDocumentLine(
-                document,
-                lineNum,
-                getFieldData(),
-                {
-                    keywordLine,
-                    dataLineOrdinal,
-                    observedDataLines,
-                    globalInputFormat,
-                    readLine,
-                    cellEdit: true,
-                },
-            ),
+            resolveCard: args => keywordSchema.getCardInfoForDocumentLine(document, args.lineNum, getFieldData(),
+                { ...args, cellEdit: true }),
+            locate,
+            resolveDeepCard: async (line, keywordLine) => {
+                const location = await locate(line);
+                if (location.status !== 'resolved' || location.keywordLine !== keywordLine) return;
+                const schema = getFieldData();
+                const result = await resolveFieldContextAsync(document, line, schema, { location, cancellationToken: token });
+                if (result.status !== 'resolved') return;
+                return keywordSchema.resolveCardFromContext(result.context, schema, null, 'cell-edit').cardInfo || null;
+            },
+            headerMode: async () => await prepareHeader(document, stillValid) ? knownInputFormat(document) : null,
             alignLine: planAutomaticAlignment,
             splitIncludePathEntry,
             shouldSkipKeyword,
             isStillValid: stillValid,
-            resolveOpaqueState: position => getOpaqueCommentLocation(
-                document,
-                position,
-                { requireLiveSnapshot: true },
-            ).state,
         });
 
+        // VS Code can echo earlier programmatic selections while the scan runs.
+        // Check the final selection immediately before publishing or applying the plan.
+        if (!stillValid()) return;
+        const selections = editor.selections || [];
+        const same = (a, b) => a.line === b.line && a.character === b.character;
+        if (capturedSelections.length !== selections.length ||
+            !capturedSelections.every((s, i) => s === selections[i] ||
+                (same(s.anchor || s.start, selections[i].anchor || selections[i].start) &&
+                    same(s.active || s.end, selections[i].active || selections[i].end)))) return;
         if (plan.status === 'rejected') {
             if (plan.reason === 'unsafe-line') notifyUnsafeFormatOnce(document);
             if (plan.reason !== 'cancelled') {
@@ -94,7 +92,7 @@ export function createFormatSelectionCommand({
             }
             return;
         }
-        if (!stillValid() || plan.edits.length === 0) return;
+        if (plan.edits.length === 0) return;
 
         const mappedSelections = capturedSelections.map(selection => {
             const anchor = mapPositionThroughFormattingEdits(

@@ -1,3 +1,6 @@
+import { classifyParameterKeyword } from '../../../core/parser/parameterSyntax';
+import { resolveFieldLocation } from '../presentation/fieldLocation';
+import { HEADER_SCAN_LINES, knownInputFormat, readyLocation } from '../presentation/fieldEvidence';
 import {
     getCardInfoForDocumentLineWithSuggest,
 } from './hoverActions';
@@ -13,7 +16,6 @@ import {
 const { classifyKeywordLine, isKeywordCommentLine } = require('../../../core/parser/keywordLine');
 const keywordSchema = require('../../../core/keywordSchema');
 const {
-    globalInputFormatFromKeywordLine,
     keywordInputFormat,
     stripKeywordInputFormatMarker,
 } = require('../../../core/parser/inputFormat');
@@ -29,6 +31,17 @@ function getCardInfoForDocumentLineWithSuggestAsync(document, lineNum, schema, o
 export function resolveFieldContextAsync(document, lineNum, schema, options) {
     return resolveWithCheckpoints(document, options,
         () => fieldContextForLine(document, lineNum, schema, options));
+}
+
+// Warm the same version-bound evidence for direct F12, references and parameters.
+export async function prepareNavigationField(document, position, cancellationToken?) {
+    if (position.line < HEADER_SCAN_LINES || isKeywordLineText(document.lineAt(position.line).text)) return true;
+    const location = readyLocation(document, position.line) ?? await resolveFieldLocation(document, position, cancellationToken);
+    if (location.status !== 'resolved') return false;
+    if (classifyParameterKeyword(location.keywordText)) return true;
+    const result = await resolveFieldContextAsync(document, position.line, getFieldData(), { location, cancellationToken });
+    return !document.isClosed && location.version === document.version && !cancellationToken?.isCancellationRequested &&
+        result.status !== 'truncated';
 }
 
 async function resolveWithCheckpoints(document, options, read) {
@@ -57,6 +70,8 @@ async function resolveWithCheckpoints(document, options, read) {
 
 function findEnclosingKeywordLine(document, lineNum, options: any = {}) {
     if (!document || lineNum <= 0 || lineNum >= document.lineCount) return null;
+    const ready = readyLocation(document, lineNum);
+    if (ready && !options.indexedOnly) return ready.keywordLine;
     if (!isActiveLsdynaSemanticLocation(document, { line: lineNum, character: 0 })) return null;
 
     // Project scans already provide block starts. A live edit can only reuse the
@@ -111,28 +126,8 @@ function getCardInfoForLine(document, lineNum) {
     return getCardInfoForKnownKeywordLine(document, lineNum, null, getFieldData());
 }
 
-const globalInputFormatCache = new WeakMap();
-
 function documentGlobalInputFormat(document) {
-    if (!document) return 'standard';
-    const cached = globalInputFormatCache.get(document);
-    if (cached && cached.version === document.version) return cached.mode;
-
-    let mode = 'standard';
-    const maxScan = Math.min(document.lineCount, 200);
-    for (let i = 0; i < maxScan; i++) {
-        const text = document.lineAt(i).text;
-        if (!isKeywordLineText(text)) continue;
-        const kw = classifyKeywordLine(text).normalizedKeyword;
-        if (kw === '*KEYWORD') {
-            mode = globalInputFormatFromKeywordLine(text, mode);
-        }
-        // First keyword line decides whether a deck header is present.
-        break;
-    }
-
-    globalInputFormatCache.set(document, { version: document.version, mode });
-    return mode;
+    return document && knownInputFormat(document) || 'standard';
 }
 
 function keywordUsesNonStandardInputFormat(document, keywordText) {

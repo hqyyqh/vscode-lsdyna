@@ -11,17 +11,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - At a fixed-width field boundary, typing immediately after a value now extends it without prompting. After entering a number, press Space to move to the next field and keep its contents, or Tab to select it for replacement. The active field is highlighted.
   在定宽字段交界处，紧接已有值输入即可续写，无需再选择写入哪个字段。输入数值后，按空格进入下一字段并保留原值，按 Tab 则选中下一字段以便替换。当前编辑的字段会高亮显示。
+- When you rename a parameter with `F2`, you can add related main decks found in the project to one preview. The preview lists the value in each main deck. For files included by multiple selected decks, it shows the deck count. Long filenames wrap in narrow panes.
+  按 `F2` 重命名参数时，可将工程中发现的关联主文件加入同一预览。预览会列出各主文件中的参数值。若多个已选主文件引用了同一文件，文件名旁会显示引用它的主文件数量。窄窗口中的长文件名会自动换行。
+- If any file to be edited is 50 MiB or larger, confirming the rename saves all affected files to disk. Use **Undo Last Saved Parameter Rename** in the same session to restore them.
+  只要有一个待修改的文件达到或超过 50 MiB，确认重命名后就会直接保存整组修改。可在当前会话中执行**撤销上次已保存的参数重命名**来恢复这些文件。
+- Parameter CodeLens actions are now off by default. Find References and Rename remain available on hover and in the context menu. Enable `lsdyna.codeLens.parameters` to show them above definitions.
+  参数定义上方的操作默认隐藏。仍可通过悬停或右键菜单查找引用、重命名参数。启用 `lsdyna.codeLens.parameters` 可在定义上方显示这些操作。
 - Manual search groups results by volume and distinguishes exact keyword matches, related entries and excerpts. Narrow panes keep the keyword and the matching text in view.
-  手册搜索结果按卷分组，区分精确匹配的关键词、相关条目和正文摘录。侧栏较窄时仍能看清关键词和命中内容。
+  手册搜索结果按卷分组，区分精确匹配的关键字、相关条目和正文摘录。侧栏较窄时仍能看清关键字和命中内容。
 - Long bilingual chapters open faster. The reader reuses prepared text and narrows the list of possible translations before matching each passage.
   双语手册长章节打开更快。阅读器复用已处理的文本，在逐段匹配前先筛选候选译文。
 - Navigation lists give filenames, keywords and line numbers more room. When paths share a filename, the lists show the directories needed to tell them apart.
-  导航列表优先显示文件名、关键词和行号。同名文件会显示便于区分的上级目录。
+  导航列表优先显示文件名、关键字和行号。同名文件会显示便于区分的上级目录。
 - Unknown keywords now produce warnings by default. You can still choose the diagnostic severity in Settings.
-  未知关键词默认显示为警告。仍可在设置中调整诊断严重程度。
+  未知关键字默认显示为警告。仍可在设置中调整诊断严重程度。
 
 ### Fixed / 修复
 
+- In Entity References, you can open a result in the current editor or to the side while the search continues.
+  “对象引用”搜索尚未结束时，即可点击已显示的结果跳转或在侧边打开。
+- Parameter rename now checks comma-separated fields against the column widths for the active keyword format. In large files, you can use `F2`, `F12` and `Shift+F12` on parameters even when automatic scanning is skipped.
+  重命名参数时，逗号分隔的字段会按当前关键字格式校验列宽。即使大文件跳过了自动扫描，仍可用 `F2` 重命名参数、用 `F12` 转到定义、用 `Shift+F12` 查找引用。
+- Fixed the comparison with saved text after undo in the large file viewer and fixed an issue where a delayed update could overwrite newer input in the keyword editor.
+  修复了大文件查看器中撤销后与已保存内容对比不准确的问题，以及编辑关键字时较晚返回的结果可能覆盖新输入的问题。
 - Fixed an issue that could drop digits when typing quickly across fields. Once a field is full, extra digits no longer spill into the next field.
   修复了跨字段快速输入时可能漏掉数字的问题。字段已满时，继续输入的数字不会写入下一字段。
 - Back and Forward now restore the reading position even after a quick chapter switch. Changing the reading language, text size or pane width keeps the same passage in view when a matching paragraph is available.

@@ -20,6 +20,55 @@ const {
     LsdynaParameterCodeLensProvider
 } = extensionModule._internals;
 
+describe('Local rename candidates', () => {
+    const { listDeckCandidates } = require('../../src/client/runtime/navigation/renameRoots');
+    it('discovers unindexed parents, inherits paths and rechecks new and dirty decks', async () => {
+        const discover = require('../../src/client/runtime/navigation/renameDiscovery').createRenameDiscovery();
+        const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dynasense-decks-'));
+        const previous = vscodeMock.workspace.textDocuments;
+        const write = (name, contents) => {
+            const file = path.join(dir, name);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, contents);
+            return fs.realpathSync(file);
+        };
+        try {
+            const body = write('Shared/Body.key', '*NODE\n1,&speed,0,0');
+            const front = write('Front/main.key', '*INCLUDE\n../Shared/Body.key');
+            const side = write('Side/main.key', '*INCLUDE_PATH\n../Shared\n*INCLUDE\nmid.deck');
+            write('Side/mid.deck', '*INCLUDE\nBody.key');
+            write('Other/Body.key', '*NODE\n1,&speed,0,0');
+            const other = write('Other/main.k', '*INCLUDE\nBody.key');
+            const parents = async () => (await discover([dir], new Set([front]), new Set([body]), {}, new Map())).parents(body).sort();
+            vscodeMock.workspace.textDocuments = [];
+            assert.deepEqual(await parents(), [side]);
+            const rear = write('Rear/main.k', '*INCLUDE\n../Shared/Body.key');
+            assert.deepEqual(await parents(), [rear, side].sort());
+            const doc = fakeDoc('*INCLUDE\n../Shared/Body.key', other);
+            vscodeMock.workspace.textDocuments = [{ ...doc, isDirty: true, uri: { scheme: 'file', fsPath: other } }];
+            assert.deepEqual(await parents(), [other, rear, side].sort());
+            write('Rear/main.k', '*END');
+            assert.deepEqual(await parents(), [other, side].sort());
+        } finally {
+            vscodeMock.workspace.textDocuments = previous;
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+    it('lists siblings and nested decks without depending on VS Code search', async () => {
+        const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dynasense-decks-'));
+        try {
+            fs.mkdirSync(path.join(dir, 'nested'));
+            const names = ['main.KeY', 'other.DYNA', 'data.inc', path.join('nested', 'side.k')];
+            for (const name of [...names, 'notes.txt']) fs.writeFileSync(path.join(dir, name), '');
+            const paths = names.map(name => path.join(dir, name));
+            assert.deepEqual(await listDeckCandidates(dir, false), paths.slice(0, 2));
+            assert.deepEqual(await listDeckCandidates(dir, true), paths.sort());
+            for (let i = 0; i < 65; i++) fs.writeFileSync(path.join(dir, i + '.k'), '');
+            assert.equal((await listDeckCandidates(dir, false)).length, 64);
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    });
+});
+
 // ---------------------------------------------------------------------------
 // findParameterDefinitions
 // ---------------------------------------------------------------------------
@@ -197,6 +246,28 @@ describe('parameter completion edit boundaries', () => {
         assert.equal(await provider.provideCompletionItems(doc, position), null);
     });
 });
+
+async function assertGroupedActions(doc, codeLensProvider) {
+    const original = vscodeMock.workspace.getConfiguration;
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dynasense-lens-'));
+    const file = path.join(dir, 'params.key');
+    fs.writeFileSync(file, doc.getText());
+    const target = fakeDoc(doc.getText(), file);
+    target.uri.scheme = 'file';
+    let lenses;
+    try {
+        vscodeMock.workspace.getConfiguration = () => ({
+            get: (key, fallback) => key === 'codeLens.parameters' ? true : fallback,
+        });
+        lenses = await codeLensProvider.provideCodeLenses(target);
+    } finally {
+        vscodeMock.workspace.getConfiguration = original;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+    assert.equal(lenses.length, 2);
+    assert.deepStrictEqual(lenses.map(lens => lens.command.arguments[1]), ['references', 'rename']);
+    assert.deepStrictEqual(lenses[1].command.arguments[0].map(entry => entry.name), ['p1', 'p2', 'p3', 'p4']);
+}
 
 describe('parameter navigation and rename providers', () => {
     afterEach(() => extensionModule._internals.setReferenceQueryClientForTesting(null));
@@ -477,7 +548,7 @@ describe('parameter navigation and rename providers', () => {
                 name
             );
         }
-        assert.equal(codeLensProvider.provideCodeLenses(doc).length, 4);
+        await assertGroupedActions(doc, codeLensProvider);
 
         const p3Column = dataLine.indexOf('p3');
         const renameEdit = renameProvider.provideRenameEdits(
@@ -568,16 +639,22 @@ describe('parameter navigation and rename providers', () => {
 });
 
 describe('LsdynaParameterCodeLensProvider', () => {
-    it('localizes the on-demand parameter reference action in Chinese', () => {
+    it('skips symbol scanning by default even in a dense file', async () => {
+        const doc = fakeDoc('*PARAMETER\n' + 'Rfoo,1\n'.repeat(1000));
+        doc.lineAt = () => assert.fail('No CodeLens scan while disabled');
+        assert.deepEqual(await new LsdynaParameterCodeLensProvider().provideCodeLenses(doc), []);
+    });
+
+    it('localizes the on-demand parameter reference action in Chinese', async () => {
         const originalGetConfiguration = vscodeMock.workspace.getConfiguration;
         vscodeMock.workspace.getConfiguration = () => ({
-            get: (key, defaultValue) => key === 'language' ? 'zh-cn' : defaultValue
+            get: (key, fallback) => key === 'language' ? 'zh-cn' : key === 'codeLens.parameters' ? true : fallback
         });
         i18n.updateLanguage();
 
         try {
             const provider = new LsdynaParameterCodeLensProvider();
-            const lenses = provider.provideCodeLenses(fakeDoc('*PARAMETER\nR  t  1.0\n*KEYWORD\n&t  &t\n'));
+            const lenses = await provider.provideCodeLenses(fakeDoc('*PARAMETER\nR  t  1.0\n*KEYWORD\n&t  &t\n'));
 
             assert.equal(lenses.length, 1);
             assert.equal(lenses[0].command.title, '查找引用');
@@ -586,4 +663,28 @@ describe('LsdynaParameterCodeLensProvider', () => {
             i18n.updateLanguage();
         }
     });
+});
+
+it('finds a parameter after a long expression prefix without expanding the menu scan budget', async () => {
+    const { getScopedParameterAtCursor } = require('../../src/client/runtime/navigation/parameterNavigation');
+    const rows = ['*PARAMETER_EXPRESSION', 'Rbase,1', ...Array(2700).fill('$'.repeat(100)), 'Rother,&base'];
+    const doc = fakeDoc(rows.join('\n'));
+    const at = new vscodeMock.Position(rows.length - 1, rows.at(-1).length);
+    assert.equal((await getScopedParameterAtCursor(doc, at, () => true)).name, 'base');
+    assert.equal(await getScopedParameterAtCursor(doc, at, () => true, true), null);
+});
+
+it('queries the name when Go to Definition starts just after its last character', async () => {
+    const doc = fakeDoc('*PARAMETER\nRbase,2\n*NODE\n1,&base,0,0');
+    const seen = [];
+    extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: async request => {
+        seen.push([request.name, request.declaration, request.character]);
+        return { status: 'ready', items: [] };
+    } });
+    try {
+        const provider = new LsdynaDefinitionProvider();
+        await provider.provideDefinition(doc, new vscodeMock.Position(1, 5));
+        await provider.provideDefinition(doc, new vscodeMock.Position(3, 7));
+        assert.deepEqual(seen, [['base', true, 1], ['base', false, 2]]);
+    } finally { extensionModule._internals.setReferenceQueryClientForTesting(null); }
 });

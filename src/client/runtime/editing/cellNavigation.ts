@@ -1,3 +1,4 @@
+import { pendingField, prepareEditAtCursor, prepareEditLine } from './editContext';
 import {
     cellNavigationState, clearInlineEditChoiceSession, ensureCardCellEditGuard, executeNativeTab,
     fixedCellPreview, hasRecentCardCellSelectionGrace, isInlineEditChoiceSessionValid,
@@ -10,13 +11,13 @@ import {
     findEnclosingKeywordLine, getCardInfoForDocumentLineWithSuggestAsync, getCardInfoForLine,
 } from '../hover/fieldContext';
 import {
-    isActiveLsdynaSemanticLocation,
+    isActiveLsdynaSemanticLocation, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
 import {
     documentUsesGlobalLongFormat, getCardFieldsForLine, getReadOnlyNavigationFields,
 } from '../hover/completion';
 import {
-    canApplyDocumentEdit, getFieldData, isKeywordLineText, isLsdynaFile, logDebug, workspaceState,
+    canApplyDocumentEdit, getFieldData, hoverActionsState, isKeywordLineText, isLsdynaFile, logDebug, workspaceState,
 } from '../workspace';
 import {
     tabMeaningCandidateDetail,
@@ -135,9 +136,7 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
     const wasActiveEditor = vscode.window.activeTextEditor === editor;
     let requestedDocumentVersion = editor.document?.version;
     let requestedSelection = editor.selection;
-    if (editor.selections && editor.selections.length > 1) {
-        return;
-    }
+    if (editor.selections?.length > 1) return;
     if (!isTabSelectionEligible(editor, requestedSelection)) {
         return direction === 0 ? undefined : executeNativeTab(direction);
     }
@@ -191,6 +190,8 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
 
     const line = document.lineAt(lineNum);
     const text = line.text;
+    if (pendingField(document, lineNum) && !await prepareEditAtCursor(editor, lineNum)) return;
+    if (!editIsCurrent() || lineFormattingState.vimOwnsEditorInput) return;
     const parameterKeywordLine = findEnclosingKeywordLine(document, lineNum);
     const parameterKeyword = parameterKeywordLine !== null && parameterKeywordLine !== lineNum
         ? classifyParameterKeyword(document.lineAt(parameterKeywordLine).text) : null;
@@ -219,11 +220,10 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
     }
     if (workspaceState.referenceQueryClient) {
         await getCardInfoForDocumentLineWithSuggestAsync(document, lineNum, getFieldData());
-        if (!editIsCurrent() || lineFormattingState.vimOwnsEditorInput) return;
+        if (!editIsCurrent() || lineFormattingState.vimOwnsEditorInput ||
+            (selection !== editor.selection && !selection.isEqual?.(editor.selection))) return;
     }
-    if (getCardInfoForLine(document, lineNum)?.isTextCard) {
-        return executeNativeTab(direction);
-    }
+    if (getCardInfoForLine(document, lineNum)?.isTextCard) return executeNativeTab(direction);
 
     const card = getCardFieldsForLine(document, lineNum);
     if (!card) {
@@ -239,9 +239,7 @@ async function handleTabAlignment(editor, direction = 1, resolvedAmbiguity = nul
             return;
         }
     }
-    if (!card || card.length === 0) {
-        return executeNativeTab(direction);
-    }
+    if (!card?.length) return executeNativeTab(direction);
 
     // Skip alignment for title/filename fields (single wide field)
     if (card.length === 1 && card[0].w >= 40) {
@@ -472,38 +470,36 @@ function handleSelectionChange(e) {
     const text = line.text;
     const trimmed = text.trimStart();
     const isCardLine = !isKeywordLineText(text) && !trimmed.startsWith('$');
-    const cardFields = isCardLine ? getCardFieldsForLine(currentDoc, currentLineNum) || getReadOnlyNavigationFields(currentDoc, currentLineNum) : null;
-    const isWideField = cardFields && cardFields.length === 1 && cardFields[0].w >= 40;
-    // Route every recognized fixed-card data line through the command. The
-    // handler itself distinguishes intact, repairable, ambiguous, and unsafe
-    // rows so it can either navigate, ask, or delegate to native Tab.
-    const hasCard = !!(cardFields && cardFields.length > 0) && !isWideField;
-
-    vscode.commands.executeCommand('setContext', 'lsdyna.shouldAlignTab', hasCard);
-    if (!hasCard && isCardLine && workspaceState.referenceQueryClient) {
-        void getCardInfoForDocumentLineWithSuggestAsync(currentDoc, currentLineNum, getFieldData()).then(() => {
-            if (currentDoc.isClosed || currentDoc.version !== currentDocumentVersion ||
-                vscode.window.activeTextEditor !== editor || editor.selection.active.line !== currentLineNum) return;
-            const fields = getCardFieldsForLine(currentDoc, currentLineNum) || getReadOnlyNavigationFields(currentDoc, currentLineNum);
-            vscode.commands.executeCommand('setContext', 'lsdyna.shouldAlignTab',
-                !!fields?.length && !(fields.length === 1 && fields[0].w >= 40));
+    const selectionSyncGeneration = ++cellNavigationState.cellSelectionSyncGeneration;
+    let pending = isCardLine && pendingField(currentDoc, currentLineNum);
+    const updateKeys = () => {
+        const fields = isCardLine && (getCardFieldsForLine(currentDoc, currentLineNum) ||
+            getReadOnlyNavigationFields(currentDoc, currentLineNum));
+        const hasCard = !!fields?.length && !(fields.length === 1 && fields[0].w >= 40);
+        vscode.commands.executeCommand('setContext', 'lsdyna.shouldAlignTab', pending || hasCard);
+        vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive',
+            pending || !!(editor.selection.start && editor.selection.end && ensureCardCellEditGuard().shouldCellEditActive(editor)));
+        return hasCard;
+    };
+    const current = () => selectionSyncGeneration === cellNavigationState.cellSelectionSyncGeneration &&
+        !currentDoc.isClosed && currentDoc.version === currentDocumentVersion &&
+        vscode.window.activeTextEditor === editor && editor.selection.active.line === currentLineNum;
+    const hasCard = updateKeys();
+    if (!shouldSkipAutomaticDocumentScan(currentDoc) && (pending || (!hasCard && isCardLine && workspaceState.referenceQueryClient))) {
+        const cancellationToken = { get isCancellationRequested() { return !current(); } };
+        const prepare = pending ? prepareEditLine(currentDoc, currentLineNum, current)
+            : getCardInfoForDocumentLineWithSuggestAsync(currentDoc, currentLineNum, getFieldData(), { cancellationToken });
+        void prepare.then(ok => {
+            if (!current()) return;
+            pending = pending && !ok;
+            updateKeys();
+            hoverActionsState.statusDashboardRef?.scheduleRefresh?.();
         }).catch(error => logDebug(`Field navigation preparation failed: ${error?.message || error}`));
-    }
-
-    try {
-        vscode.commands.executeCommand(
-            'setContext',
-            'lsdyna.cellEditActive',
-            ensureCardCellEditGuard().shouldCellEditActive(editor),
-        );
-    } catch (_) {
-        vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', false);
     }
 
     // VS Code can deliver queued programmatic selection events after Tab has already
     // established a newer A selection. Coalesce them so an older caret snapshot
     // cannot erase the fresh navigation mark during rapid input or automation.
-    const selectionSyncGeneration = ++cellNavigationState.cellSelectionSyncGeneration;
     if (cellSelectionSyncTimer) clearTimeout(cellSelectionSyncTimer);
     const syncCellSelection = () => {
         if (selectionSyncGeneration !== cellNavigationState.cellSelectionSyncGeneration) return;
@@ -526,7 +522,7 @@ function handleSelectionChange(e) {
             vscode.commands.executeCommand(
                 'setContext',
                 'lsdyna.cellEditActive',
-                guard.shouldCellEditActive(latestEditor),
+                pending || guard.shouldCellEditActive(latestEditor),
             );
         } catch (_) {
             vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', false);

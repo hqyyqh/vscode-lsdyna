@@ -1,3 +1,4 @@
+import { findEnclosingKeywordLine } from '../hover/fieldContext';
 import { pathAction } from '../../services/pathQuickPick';
 import {
     isKeywordLineText,
@@ -238,16 +239,10 @@ function getStatusDashboardCursorContext(editor, editable = true) {
 
     const document = editor.document;
     const lineNum = Math.max(0, Math.min(editor.selection.active.line, document.lineCount - 1));
-    let keyword = '';
-    for (let index = lineNum; index >= 0; index--) {
-        const classification = classifyKeywordLine(document.lineAt(index).text);
-        if (classification.isKeyword) {
-            keyword = classification.normalizedKeyword || classification.rawKeyword || '';
-            break;
-        }
-    }
-
     const text = document.lineAt(lineNum).text;
+    const line = isKeywordLineText(text) ? lineNum : findEnclosingKeywordLine(document, lineNum);
+    const classification = line === null ? null : classifyKeywordLine(document.lineAt(line).text);
+    const keyword = classification?.normalizedKeyword || classification?.rawKeyword || '';
     const trimmed = text.trimStart();
     const isCardLine = !isKeywordLineText(text) && !trimmed.startsWith('$');
     if (!isCardLine) {
@@ -307,8 +302,7 @@ function buildStatusDashboardDiagnosticItems(editor, diagnosticsList, dashboardC
         {
             id: 'openProblems',
             label: i18n.get('statusDashboardOpenProblemsLabel'),
-            description: i18n.get('statusDashboardOpenProblemsDescription'),
-            searchText: i18n.get('statusDashboardOpenProblemsDetail'),
+            searchText: [i18n.get('statusDashboardOpenProblemsDescription'), i18n.get('statusDashboardOpenProblemsDetail')].join(' '),
         },
         {
             id: 'copyDiagnostics',

@@ -76,7 +76,7 @@ export function formatSectionDisplayTitle(
     const en = (titleEn || '').trim();
     const zh = (titleZh || '').trim();
     if (locale === 'zh' && zh && zh.toLocaleLowerCase() !== en.toLocaleLowerCase() && !isPureKeywordHeading(en)) {
-        return `${zh} / ${en}`;
+        return `${zh.replace(/[:：]\s*$/, '')} / ${en}`;
     }
     return en || zh;
 }

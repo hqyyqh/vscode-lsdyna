@@ -445,7 +445,7 @@ module.exports = function registerProviders() {
             assert.deepEqual(items, []);
         });
 
-        it('skips native indented dollar comments when locating a data record', () => {
+        it('skips native indented dollar comments when locating a data record', async () => {
             const document = fakeDoc(
                 '*SECTION_SHELL\n' +
                 '$#\n' +
@@ -454,7 +454,7 @@ module.exports = function registerProviders() {
                 '/project/main.k'
             );
 
-            assert.equal(findNextDataLineInKeywordBlock(document, 2), 3);
+            assert.equal(await findNextDataLineInKeywordBlock(document, 2), 3);
         });
 
         it('localizes row template completion documentation in Chinese', async () => {

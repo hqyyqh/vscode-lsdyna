@@ -27,7 +27,9 @@ describe('keyword page display paths', () => {
     });
 });
 
-describe('bounded project sessions', () => {
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+describe('project subscription lifecycle', () => {
     it('finishes every concurrent subscription when the initial row exceeds the budget', async () => {
         for (const bytes of [0, 1]) {
             let builds = 0;
@@ -97,6 +99,9 @@ describe('bounded project sessions', () => {
             assert(progress.some((files,i)=>i>0 && files.length===0));
         }
     });
+});
+
+describe('bounded project sessions', () => {
     const request = (sessions, value) => sessions.request({ protocolVersion: INDEX_PROTOCOL_VERSION, ...value });
     it('retries only unpublished viewer scans and releases cancelled or failed subscriptions', async () => {
         const { followLargeFileIndex } = require('../../out/client/services/projectSessionClient');
@@ -176,7 +181,6 @@ describe('bounded project sessions', () => {
             } finally { await sessions.clear(); }
         }
     });
-    const tick = () => new Promise(resolve => setImmediate(resolve));
     async function drain(sessions, handle) {
         let after = 0, page, rows = new Map();
         do {
@@ -363,6 +367,21 @@ describe('bounded project sessions', () => {
             assert(results.every(result => result.page.state === 'complete'));
             assert.equal(calls.get(child), 1);
             assert(results.every(result => result.rows.some(row => row.filePath === child && row.keyword === '*NODE')));
+        } finally { await sessions.clear(); }
+    });
+
+    it('rejects a snapshot invalidated while source revisions are being checked', async () => {
+        const root = path.resolve('undo-during-read.k');
+        const sessions = new ProjectSessions(async () => ({
+            fileIndexes: new Map(), graph: { includeOccurrences: [] },
+        }), undefined, async () => {
+            sessions.invalidate(root);
+            return true;
+        });
+        try {
+            const handle = await sessions.open(root);
+            await assert.rejects(sessions.snapshot(handle.lease, handle.generation), { name: 'ScanChangedError' });
+            sessions.release(handle.lease);
         } finally { await sessions.clear(); }
     });
 

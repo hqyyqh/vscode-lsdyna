@@ -24,7 +24,11 @@ import { planOfficialFieldChoicesForDocument } from './editing/cardMaintenance';
 import { releaseLiveFileIndexForClosedDocument, updateActiveFileIndexForDocumentChange } from './project/projectCache';
 import { documentUriIdentity } from './navigation/parameterContext';
 import { keywordManagerInstanceDirectories } from './keywordOptions/keywordOptions';
-import { LsdynaDefinitionProvider, LsdynaReferenceProvider, LsdynaRenameProvider } from './navigation/parameterNavigation';
+import { setRenameStorage } from './navigation/renameRoots';
+import { undoSavedRename } from './navigation/renameDisk';
+import { renameParameter, showRenameError } from './navigation/renameParameter';
+import { targetParameter, registerParameterMenu } from './navigation/parameterActions';
+import { LsdynaDefinitionProvider, LsdynaReferenceProvider } from './navigation/parameterNavigation';
 import { inlineEditChoiceSession } from './editing/choiceState';
 import {
     cardCellEditGuard, cellNavigationState, clearInlineEditChoiceSession, ensureCardCellEditGuard,
@@ -308,7 +312,7 @@ async function activate(context) {
         vscode.workspace.onDidChangeConfiguration(e => {
             const affects = key => e && typeof e.affectsConfiguration === 'function' && e.affectsConfiguration(key);
             const languageChanged = refreshRuntimeLanguageIfNeeded({ force: affects('lsdyna.language') });
-            if (languageChanged || affects('lsdyna.codeLens.showOnAllKeywords')) keywordLensChanges.fire();
+            if (languageChanged || affects('lsdyna.codeLens') || affects('files.readonlyInclude') || affects('files.readonlyExclude')) keywordLensChanges.fire();
             if (affects('lsdyna.additionalExtensions')) {
                 associateLsdynaLanguages();
                 views.workspaceWatcherManager?.rebuild(
@@ -425,8 +429,12 @@ async function activate(context) {
     context.subscriptions.push(
         vscode.languages.registerReferenceProvider({ language: 'lsdyna' }, new LsdynaReferenceProvider())
     );
+    setRenameStorage(context.workspaceState);
+    registerParameterMenu(context);
     context.subscriptions.push(
-        vscode.languages.registerRenameProvider({ language: 'lsdyna' }, new LsdynaRenameProvider())
+        vscode.commands.registerCommand('extension.undoSavedRename', () => undoSavedRename().catch(error => showRenameError(error))),
+        vscode.commands.registerCommand('extension.parameterAction', targetParameter),
+        vscode.commands.registerCommand('extension.renameParameter', () => renameParameter())
     );
 
     ({ refreshActiveIncludeDecorations } = registerIncludeDecorations({ context, logDebug, keywordIndexProvider }));

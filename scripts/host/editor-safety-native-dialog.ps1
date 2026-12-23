@@ -3,7 +3,7 @@ param(
     [int]$OwnerProcessId,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Cancel')]
+    [ValidateSet('Cancel', 'Save', 'Discard')]
     [string]$Action
 )
 
@@ -80,13 +80,14 @@ public static class EditorSafetyNativeWindows
 '@
 
 function Find-NativeDialog {
-    [EditorSafetyNativeWindows]::GetAll() |
+    $matchesForOwner = @([EditorSafetyNativeWindows]::GetAll() |
         Where-Object {
             $_.ProcessId -eq $OwnerProcessId -and
             $_.ClassName -eq '#32770' -and
             $_.Visible
-        } |
-        Select-Object -First 1
+        })
+    if ($matchesForOwner.Count -gt 1) { throw "Multiple native dialogs in the test host" }
+    $matchesForOwner
 }
 
 $deadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -138,10 +139,11 @@ foreach ($requiredId in $requiredButtonIds) {
         throw "Native dirty-close dialog is missing '$requiredId'"
     }
 }
-if (-not $instruction -or -not $instruction.Name) {
+if ($buttons.Count -ne 3 -or -not $instruction -or $instruction.Name -notlike '*close-unsaved.key*') {
     throw "Unexpected native dirty-close instruction: $($instruction.Name)"
 }
 
+$dispatch = 'WM_CLOSE'
 if ($Action -eq 'Cancel') {
     $posted = [EditorSafetyNativeWindows]::PostMessage(
         [System.IntPtr]$dialog.Handle,
@@ -152,6 +154,19 @@ if ($Action -eq 'Cancel') {
     if (-not $posted) {
         throw "WM_CLOSE failed for native dialog $($dialog.Handle)"
     }
+} else {
+    $targetId = if ($Action -eq 'Save') { 'CommandButton_100' } else { 'CommandButton_101' }
+    $caption = if ($Action -eq 'Save') { 'Save' } else { "Don't Save" }
+    $candidates = @($elements | Where-Object {
+        $_.Current.AutomationId -eq $targetId -and $_.Current.Name -ceq $caption -and
+        $_.Current.ProcessId -eq $OwnerProcessId -and $_.Current.IsEnabled
+    })
+    if ($candidates.Count -ne 1) { throw "Cannot identify a single $Action button" }
+    # TaskDialog exposes these as command links without UIA InvokePattern.
+    $dispatch = 'TDM_CLICK_BUTTON'
+    $buttonId = if ($Action -eq 'Save') { 100 } else { 101 }
+    if (-not [EditorSafetyNativeWindows]::PostMessage([System.IntPtr]$dialog.Handle, 0x0466,
+        [System.IntPtr]$buttonId, [System.IntPtr]::Zero)) { throw "Cannot press $Action" }
 }
 
 $closeDeadline = [DateTime]::UtcNow.AddSeconds(3)
@@ -173,6 +188,6 @@ if ($remaining) {
         $buttons | Select-Object Name, AutomationId
     )
     Action = $Action
-    Dispatch = 'WM_CLOSE'
+    Dispatch = $dispatch
     Closed = $true
 } | ConvertTo-Json -Depth 4

@@ -13,6 +13,7 @@ export type SessionRecord = {
     uri: string;
     originText: string;
     savePointText: string;
+    savedText: string | undefined;
     marks: ChangeMarksDiffResult;
 };
 
@@ -29,21 +30,27 @@ function cloneMarks(marks: ChangeMarksDiffResult): ChangeMarksDiffResult {
     };
 }
 
+function keyOf(uri: string | { toString(): string }): string {
+    return typeof uri === 'string' ? uri : uri.toString();
+}
+
+function recompute(rec: SessionRecord, currentText: string): ChangeMarksDiffResult {
+    rec.marks = computeChangeMarks(rec.originText, rec.savePointText, currentText);
+    return rec.marks;
+}
+
 export function createChangeMarksSessionStore() {
     /** @type {Map<string, SessionRecord>} */
     const sessions = new Map();
 
-    function keyOf(uri: string | { toString(): string }): string {
-        return typeof uri === 'string' ? uri : uri.toString();
-    }
-
-    function open(uri: string | { toString(): string }, text: string): SessionRecord {
+    function open(uri: string | { toString(): string }, text: string, dirty = false): SessionRecord {
         const key = keyOf(uri);
         const t = text == null ? '' : String(text);
         const rec: SessionRecord = {
             uri: key,
             originText: t,
             savePointText: t,
+            savedText: dirty ? undefined : t,
             marks: emptyChangeMarks(),
         };
         sessions.set(key, rec);
@@ -58,11 +65,6 @@ export function createChangeMarksSessionStore() {
         sessions.delete(keyOf(uri));
     }
 
-    function recompute(rec: SessionRecord, currentText: string): ChangeMarksDiffResult {
-        rec.marks = computeChangeMarks(rec.originText, rec.savePointText, currentText);
-        return rec.marks;
-    }
-
     function applyCurrent(uri: string | { toString(): string }, currentText: string): ChangeMarksDiffResult | null {
         const rec = get(uri);
         if (!rec) return null;
@@ -73,6 +75,7 @@ export function createChangeMarksSessionStore() {
         const rec = get(uri);
         if (!rec) return null;
         rec.savePointText = currentText == null ? '' : String(currentText);
+        rec.savedText = rec.savePointText;
         return recompute(rec, rec.savePointText);
     }
 
@@ -100,6 +103,7 @@ export function createChangeMarksSessionStore() {
             uri: destinationKey,
             originText: sourceRec.originText,
             savePointText: t,
+            savedText: t,
             marks: emptyChangeMarks(),
         };
         sessions.set(destinationKey, rec);

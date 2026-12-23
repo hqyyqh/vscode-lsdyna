@@ -117,7 +117,7 @@ parentPort.on('message', async (message) => {
             }
             if (message.options.action === 'invalidate') entityQueries.invalidateProgressive(message.options.rootFile);
             const result = assertIndexPayload(await (message.options.action === 'source-analysis'
-                ? entityQueries.sourceAnalysis(message.options, cancellationToken)
+                ? entityQueries.sourceAnalysisWithRetry(message.options, cancellationToken)
                 : String(message.options.action).startsWith('query-')
                 ? entityQueries.projectQuery(message.options, cancellationToken)
                 : projectSessions.request(message.options, cancellationToken)));

@@ -7,6 +7,8 @@ const { vscodeMock: vscode } = require('../support/helpers');
 const { LargeFileViewerProvider } = require('../../src/client/LargeFileViewerProvider');
 const { LargeFileEditDocument } = require('../../src/core/edit/largeFileEditDocument');
 
+const recoveryError = () => ({ message: require('../../src/core/i18n').get('largeFileRecoverySaveAs') });
+
 describe('large viewer recovery and native editing', () => {
     let root, file, provider, document, original, calls, warnings, session, old;
     beforeEach(async () => {
@@ -130,8 +132,8 @@ describe('large viewer recovery and native editing', () => {
             assert.equal(await fs.readFile(document.edits.contentPath, 'utf8'), recovered);
         }
         vscode.workspace.textDocuments = [];
-        await assert.rejects(provider.saveCustomDocument(document), /copy|副本/);
-        await assert.rejects(provider.saveCustomDocumentAs(document, { ...document.uri, scheme: 'file' }, { isCancellationRequested: false }), /copy|副本/);
+        await assert.rejects(provider.saveCustomDocument(document), recoveryError());
+        await assert.rejects(provider.saveCustomDocumentAs(document, { ...document.uri, scheme: 'file' }, { isCancellationRequested: false }), recoveryError());
         const secondBackup = await provider.backupCustomDocument(document, { destination: vscode.Uri.file(path.join(root, 'second-backup')) });
         const second = await provider.openCustomDocument(document.uri, { backupId: secondBackup.id });
         assert.equal(await fs.readFile(second.edits.contentPath, 'utf8'), recovered);

@@ -1,3 +1,4 @@
+import { getSearchPath, resolveIncludeForNavigation } from './includeSearchPaths';
 import { pathAction, pickFileLocation } from '../../services/pathQuickPick';
 import { keywordStructureState, shouldSkipAutomaticDocumentScan } from '../presentation/documentPresentation';
 import { hoverActionsState, workspaceState } from '../workspace';
@@ -11,6 +12,20 @@ const path = require('path');
 const { normalizePathKey } = require('../../providers/includeTreeProvider');
 const { showIncludeSearchPick, showKeywordSearchPick } = require('../../services/treeSearchQuickPick');
 const { LsdynaKeywordIndexProvider } = require('../../providers/keywordIndexProvider');
+
+async function checkIncludeTarget(filePath, origin) {
+    const doc = origin && vscode.workspace.textDocuments.find(doc => doc.uri.fsPath === origin.source);
+    if (origin && (!doc || doc.version !== origin.version)) {
+        vscode.window.showWarningMessage(i18n.get('includeRefreshHover'));
+        return false;
+    }
+    const match = await resolveIncludeForNavigation(origin?.name ?? filePath, doc ? getSearchPath(doc) : [path.dirname(filePath)], doc?.uri);
+    if (!match.ok || match.fullPath !== filePath || doc && (doc.isClosed || doc.version !== origin.version)) {
+        vscode.window.showWarningMessage(match.message || i18n.get('includeRefreshHover'));
+        return false;
+    }
+    return true;
+}
 
 export function registerProjectCommands({
     context,
@@ -326,36 +341,21 @@ context.subscriptions.push(
         })
     );
 
-    context.subscriptions.push(
-        vscode.commands.registerCommand('extension.openIncludeNewTab', async (filePath) => {
+    for (const [id, action, options, errorKey] of [
+        ['extension.openIncludeNewTab', 'vscode.open', { preview: false }, 'failedToOpenFile'],
+        ['extension.openIncludeSplit', 'vscode.open', { viewColumn: vscode.ViewColumn.Beside, preview: false }, 'failedToSplitOpenFile'],
+        ['extension.openIncludeFolder', 'revealFileInOS', undefined, 'failedToRevealFolder'],
+    ] as const) {
+        context.subscriptions.push(vscode.commands.registerCommand(id, async (filePath, origin) => {
             try {
-                const uri = vscode.Uri.file(filePath);
-                await vscode.commands.executeCommand('vscode.open', uri, { preview: false });
+                if ((origin || getLsdynaConfigurationValue('include.pathCaseCheck', 'crossPlatform') === 'strict') &&
+                    !await checkIncludeTarget(filePath, origin)) return;
+                await vscode.commands.executeCommand(action, vscode.Uri.file(filePath), ...options ? [options] : []);
             } catch (err) {
-                return vscode.window.showErrorMessage(i18n.get('failedToOpenFile', err.message));
+                return vscode.window.showErrorMessage(i18n.get(errorKey, err.message));
             }
-        })
-    );
-    context.subscriptions.push(
-        vscode.commands.registerCommand('extension.openIncludeSplit', async (filePath) => {
-            try {
-                const uri = vscode.Uri.file(filePath);
-                await vscode.commands.executeCommand('vscode.open', uri, { viewColumn: vscode.ViewColumn.Beside, preview: false });
-            } catch (err) {
-                return vscode.window.showErrorMessage(i18n.get('failedToSplitOpenFile', err.message));
-            }
-        })
-    );
-    context.subscriptions.push(
-        vscode.commands.registerCommand('extension.openIncludeFolder', async (filePath) => {
-            try {
-                const uri = vscode.Uri.file(filePath);
-                await vscode.commands.executeCommand('revealFileInOS', uri);
-            } catch (err) {
-                return vscode.window.showErrorMessage(i18n.get('failedToRevealFolder', err.message));
-            }
-        })
-    );
+        }));
+    }
 
     context.subscriptions.push(
         // Fire-and-forget: same latency for hover cards and Manual Reader PDF button.

@@ -1,4 +1,7 @@
 import {
+    getLsdynaConfigurationValue,
+} from '../configuration';
+import {
     getIncludeDirectiveData,
 } from './includeDirectives';
 import {
@@ -7,6 +10,7 @@ import {
 import {
     activeEffectiveSearchPathCache,
 } from '../workspace';
+const i18n = require('../../../core/i18n');
 
 /**
  * Fetches search path directories for resolving *INCLUDE* names in this document.
@@ -50,6 +54,34 @@ function getEffectiveSearchPaths(document) {
     return localPaths;
 }
 
+/** Resolve an include path honoring `lsdyna.include.pathCaseCheck === 'strict'`. */
+async function resolveIncludeForNavigation(name: string, paths: string[], resource?: any): Promise<{
+    ok: boolean;
+    fullPath?: string;
+    reason?: 'case-mismatch' | 'skipped' | 'missing';
+    message?: string;
+}> {
+    const { resolveIncludeWithCaseCheck, resolveIncludeOsPath, isIncludeResolveAccepted } = require('../../../core/fs/pathCaseFidelity');
+    const strict = getLsdynaConfigurationValue('include.pathCaseCheck', 'crossPlatform', resource) === 'strict';
+    if (!strict) {
+        const fullPath = await resolveIncludeOsPath(name, paths);
+        return fullPath
+            ? { ok: true, fullPath }
+            : { ok: false, reason: 'missing', message: i18n.get('fileNotFound', name) };
+    }
+    const result = await resolveIncludeWithCaseCheck(name, paths);
+    if (isIncludeResolveAccepted(result, 'strict')) {
+        return { ok: true, fullPath: result.resolvedPath };
+    }
+    if (result?.status === 'case-mismatch') {
+        return { ok: false, reason: 'case-mismatch', message: i18n.get('includePathCaseMismatch', result.deckRelative, result.diskRelative) };
+    }
+    if (result?.status === 'skipped') {
+        return { ok: false, reason: 'skipped', message: i18n.get('includeStrictCheckSkipped', name) };
+    }
+    return { ok: false, reason: 'missing', message: i18n.get('fileNotFound', name) };
+}
+
 export {
-    getEffectiveSearchPaths, getSearchPath,
+    getEffectiveSearchPaths, getSearchPath, resolveIncludeForNavigation,
 };

@@ -289,8 +289,8 @@ module.exports = function registerMaterials() {
         assert.equal(view.canApply, false);
         assert.match(view.message, /源文件内容已变化|source changed/i);
         const relocated = buildKeywordOptionsViewState({ ...model, sourceAnchorInvalid: true });
-        assert.match(relocated.message, /无法确认原关键字位置|original keyword location can no longer be confirmed/i);
-        assert.match(relocated.message, /未应用的修改未写入|Unapplied changes were not written/i);
+        assert.equal(relocated.message, require('../../../src/core/i18n').get('keywordManagerSourceLocationChanged'));
+        assert.match(relocated.message, /未写入修改|No edits were written/i);
         assert.equal(relocated.status, 'stale');
         assert.equal(relocated.hasDrafts, true);
         assert.equal(relocated.canApply, false);

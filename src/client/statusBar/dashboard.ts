@@ -413,14 +413,12 @@ function buildDashboardItems(context: DashboardContext = {}): DashboardItem[] {
     const scanIncludes: DashboardItem = {
         id: 'scanIncludes',
         label: labels.scanIncludesLabel,
-        description: labels.scanIncludesDescription,
-        searchText: labels.scanIncludesDetail,
+        searchText: [labels.scanIncludesDescription, labels.scanIncludesDetail].join(' '),
     };
     const scanKeywordIndex: DashboardItem = {
         id: 'scanKeywordIndex',
         label: labels.scanKeywordIndexLabel,
-        description: labels.scanKeywordIndexDescription,
-        searchText: labels.scanKeywordIndexDetail,
+        searchText: [labels.scanKeywordIndexDescription, labels.scanKeywordIndexDetail].join(' '),
     };
     const toggleTab: DashboardItem = {
         id: 'toggleTabNavigation',
@@ -442,8 +440,7 @@ function buildDashboardItems(context: DashboardContext = {}): DashboardItem[] {
     const showOutput: DashboardItem = {
         id: 'showOutput',
         label: labels.showOutputLabel,
-        description: labels.showOutputDescription,
-        searchText: labels.showOutputDetail,
+        searchText: [labels.showOutputDescription, labels.showOutputDetail].join(' '),
     };
     const mainDeckContextItem: DashboardItem | null =
         context.mainDeckContextState === 'selected' ||

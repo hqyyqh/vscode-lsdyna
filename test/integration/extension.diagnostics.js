@@ -78,6 +78,24 @@ describe('language client lifecycle', () => {
     });
 });
 
+describe('include directory corrections', () => {
+    it('offers a directory case fix past an opaque END and suppresses it after a real END', async () => {
+        const root = makeTemp(path.join(os.tmpdir(), 'lsdyna-directory-case-'));
+        const realPath = path.join(root, 'Parts');
+        fs.mkdirSync(realPath);
+        const doc = fakeDoc('*COMMENT\n *END\n*INCLUDE_PATH_RELATIVE\nparts\n*END\n*INCLUDE_PATH\nparts', path.join(root, 'main.k'));
+        doc.languageId = 'lsdyna';
+        const diagnostics = await collectIncludePathCaseDiagnostics(doc, { mode: 'strict',
+            resolveIncludeWithCaseCheck: async () => ({ status: 'case-mismatch', realPath, resolvedPath: realPath,
+                deckRelative: 'parts', diskRelative: 'Parts' }) });
+        assert.deepEqual(diagnostics.map(d => d.range.start.line), [3]);
+        const provider = new LsdynaIncludePathCaseCodeActionProvider();
+        const [action] = provider.provideCodeActions(doc, diagnostics[0].range, { diagnostics });
+        provider.resolveCodeAction(action);
+        assert.equal(action.edit.edits[0].text, 'Parts');
+    });
+});
+
 describe('updateDocumentDiagnostics', () => {
     it('deletes stale diagnostics when a document is no longer LS-DYNA', async () => {
         const deleted = [];

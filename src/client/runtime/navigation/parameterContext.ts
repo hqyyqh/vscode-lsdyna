@@ -1,3 +1,4 @@
+import { knownInputFormat, readyLocation } from '../presentation/fieldEvidence';
 import { matchesFieldLocation, noteOrdinal } from '../presentation/fieldLocation';
 import {
     getMainDeckContextForDocumentPath,
@@ -141,10 +142,11 @@ function staticRepeat(keywordText: string, schema) {
 }
 
 function fieldContextForLine(document, lineNum, schema, options: any = {}) {
-    const location = matchesFieldLocation(options.location, document, lineNum) ? options.location : null;
+    const location = matchesFieldLocation(options.location, document, lineNum) ? options.location : readyLocation(document, lineNum);
     const block = location ? null : findReadyFieldBlock(document, lineNum);
     const keywordLine = location?.keywordLine ?? (Number.isInteger(options.keywordLine) ? options.keywordLine : block?.startLine);
     const readOptions = {
+        globalInputFormat: location ? knownInputFormat(document) : undefined,
         keywordLine, keywordBlockEnd: location?.keywordBlockEnd ?? (block && block.startLine === keywordLine ? block.endLine : undefined),
         includeCommentHeaders: options.includeCommentHeaders === true,
         cancellationToken: options.cancellationToken,

@@ -1,3 +1,5 @@
+import { HEADER_SCAN_LINES } from '../presentation/fieldEvidence';
+import { pendingField, prepareEditLine } from './editContext';
 import {
     getLsdynaConfigurationValue,
 } from '../configuration';
@@ -251,26 +253,26 @@ function matchesConfiguredReadonlyPattern(document, settingName) {
 }
 
 async function formatLineIfNeeded(document, lineNum) {
-    if (isFormattingLine) return;
-    if (lineNum >= document.lineCount) return;
+    const current = documentEditGuard.createDocumentEditGuard(document);
+    if (isFormattingLine || lineNum >= document.lineCount || lineNum < 0) return;
     if (await isDocumentReadonlyForAutomaticEdit(document)) return;
-    if (isFormattingLine || lineFormattingState.vimOwnsEditorInput) return;
-    if (document.isClosed || lineNum < 0 || lineNum >= document.lineCount) return;
+    if (!current() || isFormattingLine || lineFormattingState.vimOwnsEditorInput) return;
+    const text = document.lineAt(lineNum).text;
+    const isFieldHeaderLine = isFieldHeaderCommentLine(text);
+    if (((isFieldHeaderLine && lineNum >= HEADER_SCAN_LINES) || pendingField(document, lineNum)) && !await prepareEditLine(document, lineNum, current)) return;
+    if (!current() || isFormattingLine || lineFormattingState.vimOwnsEditorInput) return;
     if (!isActiveLsdynaSemanticLocation(
         document,
         { line: lineNum, character: document.lineAt(lineNum).text.length },
         { requireLiveSnapshot: true },
     )) return;
 
-    const line = document.lineAt(lineNum);
-    const text = line.text;
     const trimmed = text.trimStart();
 
     // Skip keywords
     if (isKeywordLineText(text)) return;
     if (shouldPreserveTextCardLine(document, lineNum)) return;
     const isCommentLine = trimmed.startsWith('$');
-    const isFieldHeaderLine = isFieldHeaderCommentLine(text);
     if (isCommentLine && !isFieldHeaderLine) return;
 
     const fieldContext = fieldContextForLine(document, lineNum, getFieldData());
@@ -292,14 +294,11 @@ async function formatLineIfNeeded(document, lineNum) {
         }
     }
 
-    let targetLineNum = lineNum;
-
-    if (isFieldHeaderLine) {
-        const nextDataLine = findNextDataLineInKeywordBlock(document, lineNum + 1);
-        if (nextDataLine === null) return;
-        targetLineNum = nextDataLine;
-    }
-
+    const targetLineNum = isFieldHeaderLine ? await findNextDataLineInKeywordBlock(document, lineNum + 1, current) : lineNum;
+    if (targetLineNum === null) return;
+    if (targetLineNum !== lineNum && pendingField(document, targetLineNum) &&
+        !await prepareEditLine(document, targetLineNum, current)) return;
+    if (!current() || isFormattingLine || lineFormattingState.vimOwnsEditorInput) return;
     const cardFields = getCardFieldsForLine(document, targetLineNum);
     if (!cardFields || cardFields.length === 0) return;
 

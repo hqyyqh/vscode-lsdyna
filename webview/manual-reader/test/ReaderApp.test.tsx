@@ -40,6 +40,37 @@ describe('ReaderApp', () => {
         { location: { manualId: 'vol', sectionId: 'node', anchorId: null }, titleEn: 'Node Example', titleZh: '节点示例', preview: 'A material example.', matchedLanguages: ['en'], score: 1600 },
     ];
 
+    it('Enter activates the focused search control instead of the first result', async () => {
+        const client = transport();
+        const user = userEvent.setup();
+        render(<ReaderApp initialState={{ ...state, search: { ...state.search, query: 'material', results: searchResults } }} transport={client} />);
+        await user.click(screen.getByRole('button', { name: 'Search manuals' }));
+        const results = document.querySelectorAll<HTMLButtonElement>('.reader-search-results button[role="option"]');
+        expect(results[1]).toHaveTextContent('节点示例');
+        results[1].focus();
+        expect(results[1]).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(client.request).toHaveBeenCalledWith('reader/navigate', expect.objectContaining({ target: searchResults[1].location }));
+        expect(client.request).not.toHaveBeenCalledWith('reader/navigate', expect.objectContaining({ target: searchResults[0].location }));
+    });
+
+    it('ArrowDown and ArrowUp move focus among search result buttons', async () => {
+        const client = transport();
+        const user = userEvent.setup();
+        render(<ReaderApp initialState={{ ...state, search: { ...state.search, query: 'material', results: searchResults } }} transport={client} />);
+        await user.click(screen.getByRole('button', { name: 'Search manuals' }));
+        const results = document.querySelectorAll<HTMLButtonElement>('.reader-search-results button[role="option"]');
+        results[0].focus();
+        await user.keyboard('{ArrowDown}');
+        expect(results[1]).toHaveFocus();
+        await user.keyboard('{ArrowUp}');
+        expect(results[0]).toHaveFocus();
+        await user.keyboard('{End}');
+        expect(results[1]).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(client.request).toHaveBeenCalledWith('reader/navigate', expect.objectContaining({ target: searchResults[1].location }));
+    });
+
     it('retains chapter identity and separate navigation groups', () => {
         render(<ReaderApp initialState={state} transport={transport()} />);
         expect(screen.getByText('Volume I')).toBeInTheDocument();
@@ -241,7 +272,11 @@ describe('ReaderApp', () => {
         expect(screen.queryByText('Selected material model.')).not.toBeInTheDocument();
         expect(screen.getAllByText(/material/i, { selector: 'mark' }).length).toBeGreaterThan(0);
         const input = screen.getByRole('searchbox');
-        await user.type(input, '{ArrowDown}{ArrowUp}{End}{Home}{End}{Enter}');
+        await user.type(input, '{ArrowDown}{ArrowUp}{End}{Home}');
+        expect((input as HTMLInputElement).selectionStart).toBe(0);
+        await user.keyboard('{End}');
+        expect(document.querySelector<HTMLButtonElement>('.reader-search-results button[role="option"]')!).toHaveAttribute('aria-selected', 'true');
+        await user.keyboard('{ArrowDown}{Enter}');
 
         expect(client.request).toHaveBeenCalledWith('reader/navigate', { revision: 4, position: expect.any(Object), target: searchResults[1].location });
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
@@ -278,6 +313,19 @@ describe('ReaderApp', () => {
         await act(async () => { vi.advanceTimersByTime(300); });
         expect(client.request).toHaveBeenCalledWith('reader/search', { revision: 4, query: 'dt2ms', scope: 'both', mode: 'keyword' });
         vi.useRealTimers();
+    });
+
+    it('does not navigate stale keyword results after changing mode', async () => {
+        const client = transport();
+        const user = userEvent.setup();
+        render(<ReaderApp initialState={{ ...state, search: { ...state.search, query: 'material', mode: 'keyword', results: searchResults } }} transport={client} />);
+        await user.click(screen.getByRole('button', { name: 'Search manuals' }));
+        await user.click(screen.getByRole('button', { name: /Search keywords and titles/i }));
+        await user.click(document.querySelector<HTMLButtonElement>('.reader-search-results button[role="option"]')!);
+        await user.click(screen.getByRole('searchbox'));
+        await user.keyboard('{Enter}');
+        expect(client.request).not.toHaveBeenCalledWith('reader/navigate', expect.anything());
+        expect(screen.getByRole('searchbox')).toBeVisible();
     });
 
     it('toggles keyword and fulltext search mode from the input control', async () => {

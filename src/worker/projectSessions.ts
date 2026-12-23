@@ -179,20 +179,19 @@ export class ProjectSessions {
     }
 
     private async valid(entry: Entry, token?: any) {
-        if (entry.state === 'scanning') return true;
-        if (entry.state !== 'complete') return false;
+        if (entry.state !== 'complete') return entry.state === 'scanning';
         if (entry.manifest) return this.validManifest(entry.manifest, token);
-        if (!entry.snapshot) return false;
-        if (!await this.filesUnchanged([...entry.snapshot.fileIndexes].map(([file, index]: any) =>
+        const snapshot = entry.snapshot;
+        if (!snapshot || !await this.filesUnchanged([...snapshot.fileIndexes].map(([file, index]: any) =>
             ({ file, revision: index.sourceRevision })), token)) return false;
         const { resolveIncludeFromSearchPathsAsync } = require('../core/project/projectIndexer');
         const resolutions = new Map();
-        for (const row of entry.snapshot.graph.includeOccurrences) {
+        for (const row of snapshot.graph.includeOccurrences) {
             throwIfCancellationRequested(token);
             if (await resolveIncludeFromSearchPathsAsync(row.fileName,
-                entry.snapshot.effectiveSearchPathsByFile.get(row.fromFile), resolutions) !== (row.missing ? null : row.filePath)) return false;
+                snapshot.effectiveSearchPathsByFile.get(row.fromFile), resolutions) !== (row.missing ? null : row.filePath)) return false;
         }
-        return true;
+        return entry.state === 'complete' && entry.snapshot === snapshot;
     }
 
     private retire(entry: Entry, retainStructure = false) {
@@ -275,7 +274,7 @@ export class ProjectSessions {
                 const snapshot = await this.build(rootFile, { singleFileOnly: options.singleFileOnly === true,
                     get reconcileChanges() { return current.reconcileChanges === true; },
                     includeGraphOnly: options.includeGraphOnly === true, previousFileIndexes,
-                    highWaterMark: 64 * 1024,
+                    highWaterMark: 1024 * 1024, yieldInterval: 16384,
                     largeFileThresholdBytes: options.largeFileThresholdBytes, structureOnly: true,
                     cancellationToken: current.token,
                     onStructureQueued: (filePath, order) => current.fileOrder.set(filePath, order),
@@ -508,16 +507,17 @@ export class ProjectSessions {
         await entry.ready;
         if (entry.generation !== generation || this.leases.get(lease) !== entry)
             throw new Error('Expired project session');
-        if (!entry.snapshot || !['complete', 'incomplete'].includes(entry.state))
-            throw new Error('Project structure is not current');
-        if (!await this.filesUnchanged([...entry.snapshot.fileIndexes].map(([file, index]: any) =>
-            ({ file, revision: index.sourceRevision })))) {
+        const snapshot = entry.snapshot;
+        if (!snapshot || !['complete', 'incomplete'].includes(entry.state) ||
+            !await this.filesUnchanged([...snapshot.fileIndexes].map(([file, index]: any) =>
+                ({ file, revision: index.sourceRevision }))) || entry.snapshot !== snapshot || entry.state === 'stale') {
             const error = new Error('Project structure is not current');
-            error.name = 'ScanChangedError'; throw error;
+            if (snapshot || entry.state === 'stale') error.name = 'ScanChangedError';
+            throw error;
         }
         if (entry.generation !== generation || this.leases.get(lease) !== entry)
             throw new Error('Expired project session');
-        return entry.snapshot;
+        return snapshot;
     }
 
     async loadStructure(rootFile: string, options: any, token?: any) {

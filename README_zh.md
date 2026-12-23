@@ -38,7 +38,7 @@
 | `$` 或 `$#` | 生成注释头 | 一键补全卡片的字段名注释头 |
 | Ctrl + / | 切换行注释 | 快速为当前行添加或去除 LS-DYNA 的 `$` 注释符 |
 | Ctrl + Alt + Up/Down | 跳转关键字 | 快速跳到上一个 / 下一个关键字 |
-| F2 | 重命名参数 | 在当前文件中一键重命名 &param 参数 |
+| F2 | 重命名参数 | 重命名当前文件或整个工程中的参数（跨文件时先预览确认；含 50 MiB 以上大文件时直接保存并支持撤销）。 |
 
 在引用文件树中扫描主文件后，可在支持的数值字段中输入 `&` 补全参数。支持“转到定义”、“查看定义”和“查找引用”在已扫描的引用文件树中导航参数。
 
@@ -110,30 +110,27 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 <details>
 <summary>全部设置与默认值</summary>
 
-设置界面现提供 29 项选项：12 项日常选项和 17 项高级选项。退出公开设置的缓存参数仍兼容已有的明确配置，并沿用原有上下限；新用户使用内置默认值。VS Code 可能将旧 JSON 键标记为未知。变更标记统一采用 250 毫秒更新延迟。可在配置提示中选择**不再提醒**；已有的 `lsdyna.health.showFirstRunNotice: false` 仍受尊重。原有的未审核数据设置不再启用未经审核的数据，开发调试需使用已有的环境变量入口。
-
-原有的 `lsdyna.scanner.fullScanLargeFiles` 开关已退出设置：关键字和引用指令发现本就读取整个文件，包括大文件的中间部分，已有开关值不影响这一行为。取消操作、扫描预算和不完整结果提示仍然有效；这不代表对象引用分析一定完整。
-
-如需清理旧配置，请打开 **首选项：打开用户设置(JSON)**，并同时检查工作区设置。`lsdyna.scanner.fullScanLargeFiles` 和 `lsdyna.changeMarks.debounceMs` 已不再控制行为，可以移除。如果仍需关闭配置提示，请保留已有的 `lsdyna.health.showFirstRunNotice: false`。删除旧缓存上限前，请先查看[兼容默认值和迁移说明](CONTRIBUTING.md#legacy-cache-settings--旧版缓存兼容设置)。插件不会自动改写你的设置。
+设置界面共 31 项，分为五组。前三组包含 13 项日常设置，后两组包含 18 项高级设置。
 
 ### 编辑
 
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `lsdyna.enableTabNavigation` | `true` | 启用 LS-DYNA 卡片中的智能 Tab 跳转和字段覆盖选中。关闭后，Tab 只插入普通空格或制表符。 |
-| `lsdyna.enableCellEditProtect` | `true` | 开启后，使用 Delete 或 Backspace 清空选中的定宽字段时会填充空格，后续字段不会左移。只有字段经 Tab 选中后，输入才会覆盖整个字段；输入 * 或 `$` 始终遵循普通编辑行为。此设置不依赖 Tab 跳转。 |
-| `lsdyna.enableFieldHover` | `true` | 鼠标停留在定宽卡片字段上时显示字段说明。若不希望改数时频繁弹出说明，可关闭此项，并从 DynaSense 快捷操作中重新开启。 |
+| `lsdyna.enableTabNavigation` | `true` | 在卡片定宽字段间按 Tab 跳格并选中当前字段（启用 VSCodeVim 时由 Vim 接管）。 |
+| `lsdyna.enableCellEditProtect` | `true` | 按 Delete/Backspace 清空选中定宽字段时自动补空格，防止后续列错位（启用 VSCodeVim 时由 Vim 接管）。 |
+| `lsdyna.enableFieldHover` | `true` | 悬停定宽卡片字段时显示说明；可随时在状态栏快捷操作中开关。 |
 | `lsdyna.columnGuides.enabled` | `true` | 在已确认的固定宽度字段边界显示列辅助线。 |
 
 ### 外观
 
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `lsdyna.changeMarks.enabled` | `true` | 在编辑器左侧标记栏显示本次编辑的变更。默认情况下，琥珀色表示未保存，绿色表示文件打开后已保存；实心条表示修改，空心条表示新增，三角形表示附近有删除行。无需 Git。 |
-| `lsdyna.changeMarks.colorScheme` | `"adaptive"` | 为所有本次变更标记选择一套配色。每个预设都会自动适配浅色、深色、高对比度和高对比度浅色主题。 |
+| `lsdyna.changeMarks.enabled` | `true` | 在行号旁标记本次会话的改动（未保存/已保存），无需 Git。 |
+| `lsdyna.changeMarks.colorScheme` | `"adaptive"` | 选择变更标记的配色预设（均自动适配当前主题）。 |
 | `lsdyna.changeMarks.showLineBackground` | `true` | 为有标记的行添加极淡的整行底色。关闭后仅保留标志边栏中的标记。 |
-| `lsdyna.statusBar.level` | `"simple"` | 状态栏中显示当前 LS-DYNA 文件信息的详细程度。关闭时隐藏；简洁模式显示问题或当前关键字；详细模式还显示字段序号和最近一次引用文件树扫描根目录。 |
-| `lsdyna.codeLens.showOnAllKeywords` | `false` | 在每个 LS-DYNA 关键字上方显示“选中卡片”和“格式化”操作；支持可选后缀的关键字还会显示“配置选项”。关闭后仍可从关键字悬停提示、编辑器右键菜单或命令面板执行这些操作。 |
+| `lsdyna.statusBar.level` | `"simple"` | 控制状态栏显示当前 LS-DYNA 文件信息的详细程度。 |
+| `lsdyna.codeLens.showOnAllKeywords` | `false` | 在已识别的关键字上方显示“选中卡片”。支持相应操作的关键字还会显示“格式化”和“关键字管理器”。 |
+| `lsdyna.codeLens.parameters` | `false` | 参数上方：引用/重命名 |
 | `lsdyna.navigation.pulseOnJump` | `true` | 跳转到关键字引用后短暂高亮目标行。 |
 
 ### 手册与语言
@@ -153,8 +150,8 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 | `lsdyna.unknownKeywordSeverity` | `"warning"` | 不在内置库或自定义有效列表中的关键字所使用的诊断级别。不影响以 ** 开头的格式错误或小写关键字警告。 |
 | `lsdyna.warnLowercaseKeyword` | `false` | 当关键字含小写字母（如 *node）时给出警告。LS-DYNA 关键字大小写不敏感，故默认关闭；若团队约定关键字全大写可开启。 |
 | `lsdyna.include.pathCaseCheck` | `"crossPlatform"` | 如何检查 `*INCLUDE` 和 `*INCLUDE_PATH` 的路径大小写。Windows 常能打开大小写不一致的路径，Linux 上的 LS-DYNA 通常不能。 |
-| `lsdyna.autoFormat` | `"disabled"` | 实验性：选择 LS-DYNA 卡片自动格式化的触发时机。除非你接受光标离开当前行时自动改写，否则建议保持关闭。 |
-| `lsdyna.clearAutoIndentOnEnter` | `false` | 按 Enter 后清除编辑器自动复制的缩进。默认关闭，以保留有意缩进和粘贴内容。 |
+| `lsdyna.autoFormat` | `"disabled"` | 实验性：离开行时自动格式化定宽卡片，可能改写间距，建议保持关闭（启用 VSCodeVim 时不生效）。 |
+| `lsdyna.clearAutoIndentOnEnter` | `false` | 按 Enter 后清除自动缩进；默认关闭以保留手动缩进与粘贴内容（启用 VSCodeVim 时由 Vim 接管）。 |
 
 ### 高级：显示与性能
 
@@ -165,12 +162,22 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 | `lsdyna.changeMarks.showOverviewRuler` | `true` | 同时在滚动条概览标尺上显示变更标记。 |
 | `lsdyna.changeMarks.showMinimap` | `true` | 使用所选配色在缩略图中显示未保存和打开文件后已保存的修改。修改、新增和删除的形状仍仅在编辑器左侧标记栏中区分。 |
 | `lsdyna.changeMarks.maxLineCount` | `100000` | 文档行数超过此值时不计算变更标记（保护超大网格文件）。 |
-| `lsdyna.largeFile.enableRendering` | `true` | 无论文件有多少行，都保持语法高亮、悬停说明和补全功能。处理超过 10 万行的文件时，可关闭此项以节省内存；显式格式化命令另有不可绕过的安全上限。 |
+| `lsdyna.largeFile.enableRendering` | `true` | 大文件同样保持语法高亮、悬停与补全；超过 10 万行时可关闭以省内存。 |
 | `lsdyna.hover.previewMaxLines` | `20` | `*INCLUDE` 文件悬停预览中显示的最大行数。 |
-| `lsdyna.scan.acceleration` | `"basic"` | 控制扫描项目（主文件及其引用文件）时的提速方式。默认最多同时扫描 4 个文件；选择 `adaptiveFiles` 可在本机 CPU 和内存充足时自动提高到最多 16 个文件，系统繁忙时回落；`adaptiveParsing` 仅在开发或测试环境中额外为关键字密集且解析较慢的引用文件启用后台解析线程，正常安装使用时与 `adaptiveFiles` 相同。 |
-| `lsdyna.cache.entityIndexMemoryMaxMiB` | `"auto"` | 模型索引的内存管理预算（MiB），由查询缓存、未保存文档索引、结果页、索引构建和恢复批次及 SQLite 共用。此值不是 VS Code 进程总内存上限。重启扩展后生效。 |
+| `lsdyna.scan.acceleration` | `"basic"` | 控制项目扫描并发速度（标准最多 4 文件；自动提速按资源动态升至 16 文件）。 |
+| `lsdyna.cache.entityIndexMemoryMaxMiB` | `"auto"` | 模型索引内存上限（默认 auto 自动适配，也可填 128–4096 MiB；重载窗口生效）。 |
 | `lsdyna.cache.entityIndexDiskMaxMiB` | `4096` | 模型索引共用的磁盘预算（MiB），包括数据库、日志和临时构建文件。预算不足时，查询回退到扫描方式。重启扩展后生效。 |
 
+<details>
+<summary>旧版配置清理说明</summary>
+
+退出公开设置的缓存参数仍兼容已有的明确配置，并沿用原有上下限；新用户使用内置默认值。VS Code 可能将旧 JSON 键标记为未知。变更标记统一采用 250 毫秒更新延迟。可在配置提示中选择**不再提醒**；已有的 `lsdyna.health.showFirstRunNotice: false` 仍受尊重。原有的未审核数据设置不再启用未经审核的数据，开发调试需使用已有的环境变量入口。
+
+原有的 `lsdyna.scanner.fullScanLargeFiles` 开关已退出设置：关键字和引用指令发现本就读取整个文件，包括大文件的中间部分，已有开关值不影响这一行为。取消操作、扫描预算和不完整结果提示仍然有效；这不代表对象引用分析一定完整。
+
+如需清理旧配置，请打开 **首选项：打开用户设置(JSON)**，并同时检查工作区设置。`lsdyna.scanner.fullScanLargeFiles` 和 `lsdyna.changeMarks.debounceMs` 已不再控制行为，可以移除。如果仍需关闭配置提示，请保留已有的 `lsdyna.health.showFirstRunNotice: false`。删除旧缓存上限前，请先查看[兼容默认值和迁移说明](CONTRIBUTING.md#legacy-cache-settings--旧版缓存兼容设置)。插件不会自动改写你的设置。
+
+</details>
 
 </details>
 

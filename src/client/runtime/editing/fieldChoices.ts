@@ -1,3 +1,5 @@
+import { HEADER_SCAN_LINES } from '../presentation/fieldEvidence';
+import { resolveFieldLocation } from '../presentation/fieldLocation';
 import { activeCellAtCaret } from '../../services/cardCellEditSession';
 import { getLsdynaConfigurationValue } from '../configuration';
 import { semanticEvidencePageLinks } from '../diagnostics/structureAnalysis';
@@ -93,6 +95,12 @@ function fieldChoiceCaret(document, position) {
 async function planPreparedOfficialFieldChoices(document, position, options: any = {}) {
     const current = createDocumentReadGuard(document, options.cancellationToken);
     if (!current()) return null;
+    if (!options.location && position.line >= HEADER_SCAN_LINES) {
+        const location = await resolveFieldLocation(document, position, options.cancellationToken);
+        if (!current() || location.status !== 'resolved' ||
+            (Number.isInteger(options.keywordLine) && options.keywordLine !== location.keywordLine)) return null;
+        options = { ...options, location, keywordLine: location.keywordLine };
+    }
     if (!Number.isInteger(options.keywordLine) && !readyCardEditBlockIndex(document)) {
         // The keyword tree can be closed; share the editor's version-bound structure.
         const presentation = await prepareDocumentPresentation(document);

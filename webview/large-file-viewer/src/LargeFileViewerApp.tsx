@@ -63,6 +63,8 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
     const [viewportSize, setViewportSize] = useState({ height: 300, lineHeight: 20 });
     const viewport = useRef<HTMLDivElement>(null);
     const gotoInput = useRef<HTMLInputElement>(null);
+    const composing = useRef(false);
+    const inComposition = (event: KeyboardEvent) => composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
     const searchInput = useRef<HTMLInputElement>(null);
     const desiredLine = useRef<number | null>(null);
     const assignedScrollTop = useRef<number | null>(null);
@@ -279,7 +281,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
             (gotoNumber <= (state.confirmedLineCount || 0) || state.lines.some(row => row.lineNumber === gotoNumber - 1))));
     const submitGoto = (event: FormEvent) => {
         event.preventDefault();
-        if (canGoto) {
+        if (!composing.current && canGoto) {
             setCursor(null);
             setLineTarget(Math.min(lastLine, gotoNumber - 1));
             navigate(gotoNumber - 1);
@@ -287,7 +289,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
     };
     const submitSearch = async (event: FormEvent, direction: -1 | 1 = 1) => {
         event.preventDefault();
-        if (state.stale || state.indexing !== 'ready') return;
+        if (composing.current || state.stale || state.indexing !== 'ready') return;
         if (modeReset.current) {
             const sequence = ++actionSequence.current;
             await modeReset.current;
@@ -298,6 +300,7 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
             ? transport.searchStep(next.revision, 1) : transport.search(next.revision, searchText.trim()));
     };
     const searchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+        if (inComposition(event)) return;
         if (event.key === 'Enter' && searchMode === 'keyword' && !state.stale) {
             void submitSearch(event, event.shiftKey ? -1 : 1);
             return;
@@ -328,7 +331,12 @@ export function LargeFileViewerApp({ transport }: { transport: LargeFileViewerTr
         .slice(state.navigationTarget.startColumn, state.navigationTarget.endColumn).trim();
     const showTarget = lineTarget === null && !state.stale && targetText && !targetText.startsWith('*');
     const statusLine = (showTarget && state.navigationTarget ? state.navigationTarget.line : displayLine) + 1;
-    return <main lang={state.locale} className={state.columnGuidesEnabled === false ? 'no-column-guides' : undefined} onKeyDown={event => {
+    return <main lang={state.locale} className={state.columnGuidesEnabled === false ? 'no-column-guides' : undefined}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onBlur={() => { composing.current = false; }}
+        onKeyDown={event => {
+        if (inComposition(event)) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
             event.preventDefault(); event.stopPropagation();
             setSearchMode('text'); searchInput.current?.focus(); searchInput.current?.select();
@@ -557,7 +565,7 @@ function FieldHelp({ state, query }: { state: LargeFileViewerState; query: () =>
                     <button type="button" className="fieldHelpLangToggle"
                         title={showEnglish ? '查看中文说明' : '查看英文原文'}
                         aria-label={showEnglish ? '切换至中文' : '切换至英文'}
-                        onClick={() => setShowEnglish(value => !value)}>{showEnglish ? '[中] 译文' : '[EN] 原文'}</button>
+                        onClick={() => setShowEnglish(value => !value)}>{showEnglish ? '中文说明' : '英文原文'}</button>
                     <span className="toolbarDivider" aria-hidden="true">|</span>
                 </>}
                 <button type="button" className="fieldHelpLangToggle" title={toggleLabel} aria-label={toggleLabel}

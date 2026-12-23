@@ -98,7 +98,7 @@ async function executeDetailedHover(document, position, expectedFragment) {
     const { LsdynaFieldHoverProvider } = activated.exports._internals;
     const hovers = [await new LsdynaFieldHoverProvider().provideDetailedHover(document, position)];
     const hover = (hovers || []).find(candidate =>
-        hoverMarkdown(candidate).includes(expectedFragment)
+        hoverMarkdown(candidate).replace(/\\-/g, '-').includes(expectedFragment)
     );
     assert.ok(
         hover,
@@ -306,7 +306,7 @@ function keywordManagerProductApi() {
     return productApi;
 }
 
-async function discardKeywordManagerDraft(document, original, workspaceBefore) {
+async function discardKeywordManagerDraft(document, original, workspaceBefore, { afterUndo = false } = {}) {
     const productApi = keywordManagerProductApi();
     const api = require(path.join(vscode.extensions.getExtension('hqyyqh.dynasense').extensionPath, 'out/extension'))._internals;
     const { document: discardDocument } = await openFixture('option-title-other-condition.key');
@@ -331,7 +331,7 @@ async function discardKeywordManagerDraft(document, original, workspaceBefore) {
         };
         const discarded = await vscode.commands.executeCommand('extension.lsdynaChooseKeywordOptions', 1);
         assert.ok(discarded);
-        assert.strictEqual(discardPrompts, 1);
+        if (!afterUndo) assert.strictEqual(discardPrompts, 1);
         assert.strictEqual(discardApplyAttempts, 0);
         assert.strictEqual(discarded.sourceDocument, discardDocument);
         assert.strictEqual(discarded.uri, discardDocument.uri.toString(true));
@@ -344,7 +344,7 @@ async function discardKeywordManagerDraft(document, original, workspaceBefore) {
         assert.strictEqual(document.getText(), original);
         assert.strictEqual(document.isDirty, false);
         assert.deepStrictEqual(workspaceSnapshot(), workspaceBefore);
-        console.log(JSON.stringify({ name: 'alias-explicit-discard-transition', simulatedChoice: true, prompts: discardPrompts, workspaceApplyEditAttempts: discardApplyAttempts }));
+        console.log(JSON.stringify({ name: 'alias-explicit-discard-transition', afterUndo, simulatedChoice: discardPrompts === 1, prompts: discardPrompts, workspaceApplyEditAttempts: discardApplyAttempts }));
     } finally {
         productApi.window.showWarningMessage = originalShowWarningMessage;
         productApi.workspace.applyEdit = originalDiscardApplyEdit;

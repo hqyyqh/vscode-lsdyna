@@ -71,7 +71,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
     private visibleCounts = new Map<string, { definition: number; reference: number }>();
     private visibleQueryRevision?: string;
     private visibleQueryKey?: string;
-    private locationsByToken = new Map<string, { session: any; location: any }>();
+    private locationsByToken = new Map<string, { session: any; location: any; since: number }>();
     private tokensByLocation = new WeakMap<object, string>();
     private pathLabelSource: any[] | undefined;
     private pathLabels = new Map<string, string>();
@@ -425,9 +425,12 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             this.messenger.onRequest(EntityReferencesClearRequest, request =>
                 this.accepts(request.revision) && this.actions.clear(), sender),
             this.messenger.onRequest(EntityReferencesOpenRequestType, request => {
-                if (!this.accepts(request.revision)) return false;
                 const resolved = this.locationsByToken.get(request.locationId);
-                return resolved ? this.actions.open(resolved.session, resolved.location, request.side) : false;
+                // Progress can overtake a click. Only accept a row retained by this query.
+                if (!resolved || !Number.isInteger(request.revision) || request.revision < resolved.since ||
+                    request.revision > this.revision || this.model.getActiveSession() !== resolved.session ||
+                    !['partial', 'ready'].includes(resolved.session.state) || !resolved.session.locations.includes(resolved.location)) return false;
+                return this.actions.open(resolved.session, resolved.location, request.side);
             }, sender),
             this.messenger.onRequest(EntityReferencesOpenLargeFileRequestType, request => {
                 if (!this.accepts(request.revision) || request.token !== this.largeFileOffer?.token) return false;
@@ -492,7 +495,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             token = crypto.randomUUID();
             this.tokensByLocation.set(location, token);
         }
-        this.locationsByToken.set(token, { session, location });
+        if (!this.locationsByToken.has(token)) this.locationsByToken.set(token, { session, location, since: this.revision });
         const roleLabel = i18n.get(location.role === 'definition'
             ? 'entityIdQueryDefinition'
             : 'entityIdQueryReference');

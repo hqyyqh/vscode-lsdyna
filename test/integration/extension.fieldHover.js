@@ -1119,15 +1119,15 @@ describe('LsdynaFieldHoverProvider expanded details', () => {
         }
     });
 
-    it('falls back to default field hover for non-existent include files', async () => {
+    it('names a missing include file without offering unverified navigation commands', async () => {
         const doc = fakeDoc('*INCLUDE\nmissing_file.key\n', '/project/main.k');
         doc.languageId = 'lsdyna';
         const provider = new LsdynaFieldHoverProvider();
 
         const hover = await provider.provideDetailedHover(doc, { line: 1, character: 3 });
         assert.ok(hover);
-        assert.ok(hover.contents[0].value.includes('<span style="color:var(--vscode-textLink-foreground);">**FILENAME**</span>'));
-        assert.ok(hover.contents[0].value.includes('<sub>1&#8209;80</sub>'));
+        assert.strictEqual(hover.contents[0].value, i18n.get('fileNotFound', 'missing_file.key'));
+        assert.ok(!hover.contents[0].isTrusted);
     });
 
     it('prefers the structured chapter over live PDF bookmarks on keyword and field hovers', async () => {

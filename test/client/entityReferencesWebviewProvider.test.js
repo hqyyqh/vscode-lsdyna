@@ -705,3 +705,27 @@ describe('entity follow lifecycle', () => {
         assert.equal(prepares, 0, 'only an actual query or search prepares the shared directory');
     });
 });
+
+describe('Progressive result navigation', () => {
+    it('allows progress to overtake a click only while its result is retained', async () => {
+        const calls = [], model = new LsdynaEntityReferenceProvider(), webview = view();
+        const provider = new EntityReferencesWebviewProvider(process.cwd(), model, () => ['curve'], actions(calls));
+        provider.resolveWebviewView(webview);
+        const filePath = path.resolve('model.key');
+        const identity = { targetKind: 'curve', id: 1, scope: { kind: 'single-file', filePath } };
+        const result = { state: 'partial', scanning: true, release() {}, revision: 'stream',
+            page: { epoch: 1, counts: { definition: 0, reference: 1 }, next: {} },
+            locations: [{ role: 'reference', filePath, line: 2, startCharacter: 0, endCharacter: 1 }] };
+        model.publish(identity, result);
+        const state = provider.viewState();
+        const click = id => webview.webview.receive({ id, method: 'entityReferences/open', receiver: { type: 'extension' },
+            params: { revision: state.revision, locationId: state.references[0].locationId, side: true } });
+        model.publish(identity, { ...result, state: 'complete', scanning: false });
+        await click('during');
+        model.publish({ ...identity, id: 2 }, { ...result, revision: 'next' });
+        await click('replaced');
+        assert.deepEqual(webview.webview.posted.filter(m => m.id).map(m => m.result), [true, false]);
+        provider.dispose();
+        model.dispose();
+    });
+});

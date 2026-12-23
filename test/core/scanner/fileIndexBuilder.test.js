@@ -189,3 +189,15 @@ describe('buildFileIndex', () => {
         assert.equal(gaps.some(gap => gap.keyword === '*NODE'), false);
     });
 });
+
+describe('physical and effective keyword boundaries', () => {
+    it('ignores retired includes, definitions and curves after the first effective END', async () => {
+        const dir = makeTempDirectory(path.join(os.tmpdir(), 'lsdyna-end-'));
+        const file = path.join(dir, 'main.k');
+        fs.writeFileSync(file, '*KEYWORD\n*COMMENT\n *END\n*NODE\n       1\n*END\n*INCLUDE\nretired.k\n*DEFINE_CURVE\n77\n0,0\n');
+        const index = await buildFileIndex(file);
+        assert.deepEqual(index.keywordBlocks.map(block => block.keyword), ['*KEYWORD', '*COMMENT', '*NODE', '*END']);
+        assert.deepEqual(index.includeEntries, []);
+        assert.deepEqual(index.referenceDefinitions.curves || [], []);
+    });
+});

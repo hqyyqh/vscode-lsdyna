@@ -89,6 +89,13 @@ test('offers actionable empty-view CTAs without inline comboboxes and preserves 
     expect(screen.getByText('跟随光标已开启')).toBeVisible();
 });
 
+test('shows only one follow-cursor button in empty state when following is off', async () => {
+    const { api } = transport(state({ following: false }));
+    render(<EntityReferencesApp transport={api} />);
+    expect(await screen.findByRole('button', { name: '开启跟随光标' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '跟随光标已关闭' })).not.toBeInTheDocument();
+});
+
 test('shows the cursor preference when results are pinned and unpinned', async () => {
     const value = resultState(), t = transport(value);
     render(<EntityReferencesApp transport={t.api} />);
@@ -121,6 +128,20 @@ test.each(['ready', 'partial', 'missing', 'incomplete'] as const)(
         expect(screen.queryByRole('button', { name: '修改' })).not.toBeInTheDocument();
     },
 );
+
+test('opens a partial result and its side action before the sidebar search completes', async () => {
+    const t = transport(state());
+    let finish!: (value: boolean) => void;
+    vi.mocked(t.api.search).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<EntityReferencesApp transport={t.api} />);
+    await userEvent.click(await screen.findByRole('button', { name: '查找对象' }));
+    act(() => t.publish({ ...resultState('partial'), revision: 4, scanning: true }));
+    await userEvent.click(screen.getByRole('button', { name: /\*LOAD_CURVE/ }));
+    expect(t.api.open).toHaveBeenCalledWith(4, 'reference-token', false);
+    await userEvent.click(screen.getAllByRole('button', { name: '在侧边打开' }).at(-1)!);
+    expect(t.api.open).toHaveBeenCalledWith(4, 'reference-token', true);
+    await act(async () => finish(true));
+});
 
 test('opens result locations with the current revision', async () => {
     const { api } = transport(resultState());

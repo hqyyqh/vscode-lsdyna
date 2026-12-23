@@ -64,6 +64,18 @@ export class EntityQueryWorker {
         throwIfCancellationRequested(token);
     }
     async indexStore() { await this.initialize(); return this.store; }
+    async sourceAnalysisWithRetry(request: any, token?: any) {
+        // Undo can invalidate a lease during validation. Only retry unpublished, read-only work.
+        try {
+            const result = await this.sourceAnalysis(request, token);
+            if (result.status !== 'stale') return result;
+        } catch (error) {
+            if (error.name !== 'ScanChangedError') throw error;
+        }
+        throwIfCancellationRequested(token);
+        return this.sourceAnalysis(request, token);
+    }
+
     async sourceAnalysis(request: any, token?: any) {
         if (!path.isAbsolute(request.rootFile || '') || !path.isAbsolute(request.filePath || '') ||
             !Number.isSafeInteger(request.line) || request.line < 0 ||
@@ -80,7 +92,7 @@ export class EntityQueryWorker {
         const targetKinds = source?.referenceValue?.targetKinds || source?.referenceInfo?.targetKinds ||
             (request.mode === 'preview' ? ['curve', 'table'] : []);
         try {
-        let snapshot = await this.loadStructure(request.rootFile, { singleFileOnly: request.scope === 'single-file' }, token);
+        let snapshot = await this.loadStructure(request.rootFile, { singleFileOnly: request.scope === 'single-file', reconcileChanges: true }, token);
         if (['parameter-completion', 'parameter-navigation'].includes(request.mode)) {
             const completion = request.mode === 'parameter-completion';
             if (!Number.isSafeInteger(request.character) || request.character < 0 ||

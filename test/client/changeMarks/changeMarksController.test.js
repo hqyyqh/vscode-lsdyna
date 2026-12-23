@@ -561,37 +561,6 @@ describe('changeMarksController', () => {
         controller.dispose();
     });
 
-    it('keeps each diff baseline through source close, reset and reopen, including an empty baseline', async () => {
-        for (const original of ['ORIGINAL', '']) {
-            const doc = createMockDocument(original);
-            const editor = createMockEditor(doc);
-            const vscode = createMockVscode(editor);
-            const controller = createChangeMarksController({ vscode, isLsdynaDocument: () => true,
-                getConfig: () => fullConfig(), getMessage: key => key });
-            controller.register({ subscriptions: [] });
-            const provider = vscode._contentProviders.get('lsdyna-change-marks');
-            doc._setText('CHANGED');
-            await controller.showDiffSinceOpened(editor);
-            const [origin] = vscode._cmdHandlers.get('vscode.diff');
-            await controller.showDiffUnsaved(editor);
-            const [savepoint] = vscode._cmdHandlers.get('vscode.diff');
-            await controller.resetOrigin(editor);
-            vscode._lifecycle.close(doc);
-            vscode._lifecycle.open(doc);
-            for (const baseline of [origin, savepoint]) {
-                assert.strictEqual(provider.provideTextDocumentContent(baseline), original);
-                vscode._lifecycle.close({ uri: baseline });
-                assert.throws(() => provider.provideTextDocumentContent(baseline), /changeMarksDiffUnavailable/);
-            }
-            await controller.showDiffSinceOpened(editor);
-            const [reopened] = vscode._cmdHandlers.get('vscode.diff');
-            assert.notStrictEqual(reopened.toString(), origin.toString());
-            assert.strictEqual(provider.provideTextDocumentContent(reopened), 'CHANGED');
-            controller.dispose();
-            assert.throws(() => provider.provideTextDocumentContent(reopened), /changeMarksDiffUnavailable/);
-        }
-    });
-
     it('rejects unknown diff URIs and releases a baseline when opening the diff fails', async () => {
         const doc = createMockDocument('ORIGINAL');
         const editor = createMockEditor(doc);
@@ -675,5 +644,75 @@ describe('changeMarksController', () => {
             assert.ok(!t.opts.backgroundColor, 'no background when disabled');
         }
         controller.dispose();
+    });
+});
+
+describe('independent change mark baselines', () => {
+    it('recovers a missing saved baseline after undo and follows clean reloads without a save event', async () => {
+        const doc = createMockDocument('restored draft');
+        doc.isDirty = true;
+        const editor = createMockEditor(doc);
+        const vscode = createMockVscode(editor);
+        const warnings = [];
+        vscode.window.showWarningMessage = async message => warnings.push(message);
+        const controller = createChangeMarksController({ vscode, isLsdynaDocument: () => true,
+            getConfig: () => fullConfig(), getMessage: key => key });
+        controller.register({ subscriptions: [] });
+        const provider = vscode._contentProviders.get('lsdyna-change-marks');
+        await controller.showDiffUnsaved(editor);
+        assert.deepStrictEqual(warnings, ['savedBaselineUnavailable']);
+        assert.ok(!vscode._cmdHandlers.has('vscode.diff'));
+        for (const saved of ['', 'reloaded from disk']) {
+            doc.isDirty = false;
+            doc._setText(saved);
+            if (saved === '') vscode._lifecycle.change({ document: doc, contentChanges: [] });
+            else {
+                vscode._lifecycle.change({ document: doc, contentChanges: [{}] });
+                controller.recomputeNow(doc);
+            }
+            doc._setText('next edit');
+            vscode._lifecycle.change({ document: doc, contentChanges: [{}] });
+            doc.isDirty = true;
+            vscode._lifecycle.change({ document: doc, contentChanges: [] });
+            await controller.showDiffUnsaved(editor);
+            assert.strictEqual(warnings.length, 1);
+            const [baseline] = vscode._cmdHandlers.get('vscode.diff');
+            assert.strictEqual(provider.provideTextDocumentContent(baseline), saved);
+        }
+        controller.dispose();
+    });
+
+    it('keeps each diff baseline through source close, reset and reopen, including an empty baseline', async () => {
+        for (const original of ['ORIGINAL', '']) {
+            const doc = createMockDocument(original);
+            const editor = createMockEditor(doc);
+            const vscode = createMockVscode(editor);
+            const controller = createChangeMarksController({ vscode, isLsdynaDocument: () => true,
+                getConfig: () => fullConfig(), getMessage: key => key });
+            controller.register({ subscriptions: [] });
+            const provider = vscode._contentProviders.get('lsdyna-change-marks');
+            doc._setText('CHANGED');
+            await controller.showDiffSinceOpened(editor);
+            const [origin] = vscode._cmdHandlers.get('vscode.diff');
+            await controller.showDiffUnsaved(editor);
+            const [savepoint] = vscode._cmdHandlers.get('vscode.diff');
+            await controller.resetOrigin(editor);
+            await controller.showDiffUnsaved(editor);
+            const [afterReset] = vscode._cmdHandlers.get('vscode.diff');
+            assert.strictEqual(provider.provideTextDocumentContent(afterReset), original);
+            vscode._lifecycle.close(doc);
+            vscode._lifecycle.open(doc);
+            for (const baseline of [origin, savepoint]) {
+                assert.strictEqual(provider.provideTextDocumentContent(baseline), original);
+                vscode._lifecycle.close({ uri: baseline });
+                assert.throws(() => provider.provideTextDocumentContent(baseline), /changeMarksDiffUnavailable/);
+            }
+            await controller.showDiffSinceOpened(editor);
+            const [reopened] = vscode._cmdHandlers.get('vscode.diff');
+            assert.notStrictEqual(reopened.toString(), origin.toString());
+            assert.strictEqual(provider.provideTextDocumentContent(reopened), 'CHANGED');
+            controller.dispose();
+            assert.throws(() => provider.provideTextDocumentContent(reopened), /changeMarksDiffUnavailable/);
+        }
     });
 });

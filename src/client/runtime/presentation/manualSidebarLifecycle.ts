@@ -1,5 +1,7 @@
 'use strict';
 
+import { resolveFieldLocation } from './fieldLocation';
+import { shouldSkipAutomaticDocumentScan } from './documentPresentation';
 import { findEnclosingKeywordLine } from '../hover/fieldContext';
 import { resolveManualPackRoot } from '../hover/manualContext';
 const vscode = require('vscode');
@@ -33,12 +35,19 @@ function openSidebarPdf(manualPackManager, manualId: string, pdfPage: number): v
 }
 
 export function createManualSidebarLifecycle({ context, manualPackManager }) {
-    let manualSidebarProvider;
-    let sidebarKeywordTimer;
+    let manualSidebarProvider, sidebarKeywordTimer;
 
-    const syncEditorKeyword = (editor = vscode.window.activeTextEditor) => {
-        if (!manualSidebarProvider?.isVisible()) return;
-        const kw = resolveEditorKeywordAtCursor(editor);
+    const syncEditorKeyword = async (editor = vscode.window.activeTextEditor) => {
+        if (!manualSidebarProvider?.isVisible() || editor !== vscode.window.activeTextEditor) return;
+        let kw = resolveEditorKeywordAtCursor(editor);
+        const position = editor?.selection?.active;
+        if (!kw && position && editor.document.languageId === 'lsdyna' && !shouldSkipAutomaticDocumentScan(editor.document)) {
+            const current = () => manualSidebarProvider?.isVisible() && editor === vscode.window.activeTextEditor &&
+                editor.selection.active.line === position.line;
+            const location = await resolveFieldLocation(editor.document, position, { get isCancellationRequested() { return !current(); } });
+            if (!current() || location.status === 'cancelled') return;
+            if (location.status === 'resolved') kw = classifyKeywordLine(location.keywordText).normalizedKeyword;
+        }
         if (!kw || IGNORED_SIDEBAR_KEYWORDS.has(kw)) { manualSidebarProvider.setCurrentKeywordContext(null); return; }
         try {
             const packRoot = resolveManualPackRoot();

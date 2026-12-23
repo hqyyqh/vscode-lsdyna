@@ -88,6 +88,7 @@ describe('manualSidebarTree', () => {
 
         assert.equal(formatSectionDisplayTitle('*MAT_ELASTIC (*MAT_001)', '*MAT_ELASTIC (*MAT_001)', 'zh'), '*MAT_ELASTIC (*MAT_001)');
         assert.equal(formatSectionDisplayTitle('Mandatory Card 2', '必选卡片 2', 'zh'), '必选卡片 2 / Mandatory Card 2');
+        assert.equal(formatSectionDisplayTitle('R10', '为创建 LS-DYNA R10 而新增的功能：', 'zh'), '为创建 LS-DYNA R10 而新增的功能 / R10');
         assert.equal(formatSectionDisplayTitle('*CONTACT', '接触', 'zh'), '*CONTACT');
         assert.equal(formatSectionDisplayTitle('Mandatory Card 2', '必选卡片 2', 'en'), 'Mandatory Card 2');
 

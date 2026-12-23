@@ -371,8 +371,8 @@ function resultVolume(items, query) {
     else if (item.match) related.push(item);
     else titles.push(item);
   }
-  const direct = exact.concat(titles);
-  const mixed = excerpts.length && (direct.length || related.length);
+  related.sort((a, b) => Number(!!b.keyword) - Number(!!a.keyword));
+  const direct = exact.concat(titles), mixed = excerpts.length && (direct.length || related.length);
   for (const [rows, label] of [[direct, mixed && labels.titles], [related, (direct.length || mixed) && labels.related], [excerpts, mixed && labels.excerpts]]) {
     if (!rows.length) continue;
     if (label) {

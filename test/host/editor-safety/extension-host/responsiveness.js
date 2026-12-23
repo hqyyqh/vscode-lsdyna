@@ -252,13 +252,10 @@ async function assertFunctionalHoverMatrix() {
     assert.ok(includeMarkdown.includes('command:extension.openIncludeSplit'));
     assert.ok(includeMarkdown.includes('command:extension.openIncludeFolder'));
 
-    const missingInclude = await executeDetailedHover(
-        document,
-        new vscode.Position(11, 4),
-        '$(symbol-field)',
-    );
+    const missingInclude = await executeDetailedHover(document, new vscode.Position(11, 4), 'missing-hover.key');
     const missingIncludeMarkdown = hoverMarkdown(missingInclude);
-    assert.ok(missingIncludeMarkdown.includes('FILENAME'));
+    assert.strictEqual(document.getText(missingInclude.range), 'missing-hover.key');
+    assert.ok(missingIncludeMarkdown.includes(language === 'zh-cn' ? '未找到' : 'File&nbsp;not&nbsp;found'));
     assert.ok(!missingIncludeMarkdown.includes('command:extension.openIncludeNewTab'));
 
     const nodeKeyword = await executeDetailedHover(

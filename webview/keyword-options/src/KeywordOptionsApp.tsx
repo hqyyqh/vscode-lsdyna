@@ -33,7 +33,7 @@ function KeywordFieldEditor({ field, busy, resetVersion, cancelBlurVersion, reta
     useLayoutEffect(() => { clearTimeout(blurCommit.current); }, [cancelBlurVersion]);
     useEffect(() => {
         const previous = previousHost.current;
-        setValue(current => current === previous ? hostValue : current);
+        setValue(current => retainedValue ?? (current === previous ? hostValue : current));
         previousHost.current = hostValue;
     }, [hostValue]);
     useEffect(() => setValue(retainedValue ?? hostValue), [field.fieldId, resetVersion]);
@@ -314,17 +314,33 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
     };
     const submitField = (fieldId: string, value: string): Promise<boolean> => {
         const active = fieldSubmissions.current.get(fieldId);
-        if (active) return active.value === value ? active.result : Promise.resolve(false);
+        if (active) {
+            // A queued local draft (e.g. revert 0 -> 1 -> 0) will be flushed by the active loop; await it.
+            const pending = localFieldDrafts.current.get(fieldId);
+            return active.value === value || pending?.value === value ? active.result : Promise.resolve(false);
+        }
         const instanceId = stateRef.current?.selectedInstanceId ?? null;
-        const result = mutate(() => transport.updateField(stateRef.current?.revision ?? state.revision, fieldId, value), false)
-            .then(accepted => {
+        const sendLatest = async () => {
+            let submitted = value;
+            for (;;) {
+                const accepted = await mutate(() => transport.updateField(
+                    stateRef.current?.revision ?? state.revision, fieldId, submitted), false);
                 if (!accepted || !instanceIsCurrent(instanceId)) return false;
-                if (localFieldDrafts.current.get(fieldId)?.value === value) {
+                const draft = localFieldDrafts.current.get(fieldId);
+                if (!draft || resetPending.current) return true;
+                if (draft.instanceId !== instanceId) return false;
+                if (draft.value === submitted) {
                     localFieldDrafts.current.delete(fieldId);
                     setLocalDraftCount(localFieldDrafts.current.size);
+                    return true;
                 }
-                return true;
-            }).finally(() => fieldSubmissions.current.delete(fieldId));
+                // A newer edit (including reverting to the original value) owns the next write.
+                if (!localDraftIsCurrent(fieldId, submitted, instanceId)) return false;
+                draft.hostValue = submitted;
+                submitted = draft.value;
+            }
+        };
+        const result = sendLatest().finally(() => fieldSubmissions.current.delete(fieldId));
         fieldSubmissions.current.set(fieldId, { value, result });
         return result;
     };
@@ -344,7 +360,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
     };
     const recordLocalFieldDraft = (field: KeywordManagerFieldState, value: string) => {
         const hostValue = field.draft ?? field.value;
-        if (value === hostValue) localFieldDrafts.current.delete(field.fieldId);
+        if (value === hostValue && !fieldSubmissions.current.has(field.fieldId)) localFieldDrafts.current.delete(field.fieldId);
         else localFieldDrafts.current.set(field.fieldId, { value, hostValue, instanceId: state.selectedInstanceId });
         setLocalDraftCount(localFieldDrafts.current.size);
     };
@@ -462,7 +478,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
             }}>{state.labels.selectorReload}</button>}
         </p>}
 
-        {state.mode === 'dimensions' && (state.dimensions || []).length > 0 && <section className="options" aria-label="options">
+        {state.mode === 'dimensions' && (state.dimensions || []).length > 0 && <section className="options" aria-label={isZh ? '关键字选项' : 'Keyword options'}>
             <div className="controlsGrid">
                 {(state.dimensions || []).map(dimension => {
                     const isSingle = dimension.selectionMode === 'single';
@@ -511,8 +527,8 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
             </select>
         </section>}
         {(state.formCandidates?.length ?? 0) > 0 && <details className="options candidateLayouts">
-            <summary>{isZh ? '查看候选布局（只读）' : 'View candidate layouts (read-only)'}</summary>
-            <p>{isZh ? '当前卡片内容无法唯一确定布局；查看候选项不会启用编辑。' : 'The current card lines do not determine a unique layout. Viewing candidates does not enable editing.'}</p>
+            <summary>{isZh ? '可能的卡片结构（只读）' : 'Possible card layouts (read-only)'}</summary>
+            <p>{isZh ? '当前卡片对应多种可能结构，仅供查看，请在文件中编辑。' : 'Multiple card layouts may apply. Viewing them does not enable editing; edit in the source file.'}</p>
             <ul>{state.formCandidates.map(candidate => <li key={candidate.ruleId}>{candidate.label}</li>)}</ul>
         </details>}
         {(state.controls || []).some(control => control.visible && control.kind !== 'field') &&
@@ -578,8 +594,8 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
         {(state.layoutDiagnostics || []).flatMap(diagnostic => diagnostic.requiredCards || []).map((card, index) =>
             <p className="requiredCard" key={index}>{card.condition} → {card.fields.join(' / ')}</p>)}
         {(state.unresolvedRecords || []).length > 0 && <section className="unresolvedRecords"
-            aria-label={state.locale === 'zh' ? '字段归属未确定的原文（只读）' : 'Unresolved source records (read-only)'}>
-            <p>{state.locale === 'zh' ? '字段归属未确定的原文（只读）' : 'Unresolved source records (read-only)'}</p>
+            aria-label={state.locale === 'zh' ? '未识别的卡片行（只读）' : 'Unrecognized card lines (read-only)'}>
+            <p>{state.locale === 'zh' ? '未识别的卡片行（只读）' : 'Unrecognized card lines (read-only)'}</p>
             {state.unresolvedRecords!.map(record => <pre key={record.line}><span>L{record.line + 1} </span>{record.text}</pre>)}
         </section>}
         </details>}
@@ -639,7 +655,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                     {isZh ? '修改预览' : 'Change preview'}
                     {' · '}
                     {[
-                        state.preview.changedFields > 0 && (isZh ? `${state.preview.changedFields} 项字段修改` : `${state.preview.changedFields} field(s) changed`),
+                        state.preview.changedFields > 0 && (isZh ? `${state.preview.changedFields} 项字段修改` : `${state.preview.changedFields} ${state.preview.changedFields === 1 ? 'field' : 'fields'} changed`),
                         state.preview.added > 0 && (isZh ? `新增 ${state.preview.added} 项` : `${state.preview.added} added`),
                         state.preview.discarded > 0 && (isZh ? `丢弃 ${state.preview.discarded} 项` : `${state.preview.discarded} discarded`),
                     ].filter(Boolean).join(' · ') || (state.targetKeyword !== state.currentKeyword ? `${state.currentKeyword} → ${state.targetKeyword}` : (isZh ? '结构调整' : 'Structural update'))}

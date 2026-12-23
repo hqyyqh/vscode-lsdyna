@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('fs');
-const { collectIncludeDirectivesFromKeywordBlocks } = require('../parser/includeScanner');
+const { collectIncludeDirectivesFromKeywordBlocks, isEffectiveEndBlock } = require('../parser/includeScanner');
 const { scanCurveTableDefinitionsFromFileIndex } = require('../references/curveTableDefinitionScanner');
 const { scanParameterEventsFromFileIndex } = require('../references/parameterDefinitionScanner');
 const { scanRegistryReferenceOccurrencesFromFileIndex } = require('../references/registryReferenceScanner');
@@ -84,6 +84,27 @@ async function mayContainInclude(filePath: string, options: FileIndexBuildOption
         return false;
     } finally { stream.destroy(); }
 }
+async function collectNativeReadEvents(keywordBlocks, read) {
+    const { nativeEmEventKeywords, nativeEmReadEvent } = require('../semantics/nativeEmReadState');
+    const nativeReadEvents = [];
+    let nativeGlobalFormat = 'standard';
+    for (const block of keywordBlocks) {
+        const keyword = String(block.keyword).replace(/^\*/, '').toUpperCase();
+        if (keyword === 'KEYWORD') {
+            nativeGlobalFormat = globalInputFormatFromKeywordLine(block.rawKeyword || block.keyword, nativeGlobalFormat);
+            nativeReadEvents.push({ kind: 'input-format', startLine: block.startLine,
+                rawKeyword: block.rawKeyword || block.keyword });
+            continue;
+        }
+        if (!nativeEmEventKeywords.has(keyword)) continue;
+        const text = await read(block, { maxBytes: 4096 });
+        const event = nativeEmReadEvent(block, text, nativeGlobalFormat);
+        if (event) nativeReadEvents.push({ ...event, variants: Object.fromEntries(['standard','long','i10']
+            .map(format => [format, nativeEmReadEvent(block, text, format)])) });
+    }
+    return nativeReadEvents;
+}
+
 async function buildFileStructure(filePath, options: FileIndexBuildOptions = {}) {
     throwIfCancellationRequested(options.cancellationToken);
     const startedAt = Date.now();
@@ -109,11 +130,14 @@ async function buildFileStructure(filePath, options: FileIndexBuildOptions = {})
         onTruncated: () => { throw new RangeError('Structural block exceeds reader budget'); },
         cancellationToken: options.cancellationToken,
     };
-    const keywordBlocks = options.liveSource?.keywordBlocks || await scanKeywordSkeletonFromFile(filePath, {
+    let ended = false;
+    const physicalBlocks = options.liveSource?.keywordBlocks || await scanKeywordSkeletonFromFile(filePath, {
         ...options,
         onBlock: (block, complete) => {
-            options.onStructureBlock?.(block, complete);
             if (collectLargeFileLineMap && complete) closedBlocks.push(block);
+            if (ended) return;
+            options.onStructureBlock?.(block, complete);
+            if (complete && isEffectiveEndBlock(block)) ended = true;
             if (complete && options.onIncludePending && block.keyword.startsWith('*INCLUDE')) pendingIncludeBlocks.push(block);
         },
         onYield: async () => {
@@ -142,6 +166,8 @@ async function buildFileStructure(filePath, options: FileIndexBuildOptions = {})
             },
         } : {}),
     });
+    const endIndex = physicalBlocks.findIndex(isEffectiveEndBlock);
+    const keywordBlocks = endIndex < 0 ? physicalBlocks : physicalBlocks.slice(0, endIndex + 1);
     const handle = options.liveSource ? undefined : await fs.promises.open(filePath, 'r');
     const read = async (block, readOptions: any = {}) => {
         // ponytail: conservatively reserve 16x source bytes for structural metadata;
@@ -159,23 +185,7 @@ async function buildFileStructure(filePath, options: FileIndexBuildOptions = {})
     try {
         const includeResult = await collectIncludeDirectivesFromKeywordBlocks(filePath, keywordBlocks, block => read(block), { cancellationToken: options.cancellationToken });
         const parameterEvents = await scanParameterEventsFromFileIndex({ filePath, keywordBlocks }, block => read(block), { cancellationToken: options.cancellationToken });
-        const { nativeEmEventKeywords, nativeEmReadEvent } = require('../semantics/nativeEmReadState');
-        const nativeReadEvents = [];
-        let nativeGlobalFormat = 'standard';
-        for (const block of keywordBlocks) {
-            const keyword = String(block.keyword).replace(/^\*/, '').toUpperCase();
-            if (keyword === 'KEYWORD') {
-                nativeGlobalFormat = globalInputFormatFromKeywordLine(block.rawKeyword || block.keyword, nativeGlobalFormat);
-                nativeReadEvents.push({ kind: 'input-format', startLine: block.startLine,
-                    rawKeyword: block.rawKeyword || block.keyword });
-                continue;
-            }
-            if (!nativeEmEventKeywords.has(keyword)) continue;
-            const text = await read(block, { maxBytes: 4096 });
-            const event = nativeEmReadEvent(block, text, nativeGlobalFormat);
-            if (event) nativeReadEvents.push({ ...event, variants: Object.fromEntries(['standard','long','i10']
-                .map(format => [format, nativeEmReadEvent(block, text, format)])) });
-        }
+        const nativeReadEvents = await collectNativeReadEvents(keywordBlocks, read);
         return {
             filePath,
             ...(options.liveSource ? { documentVersion: stat.documentVersion, documentRevision: stat.sourceRevision } : {}),

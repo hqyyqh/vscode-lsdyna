@@ -25,12 +25,15 @@ exports.check = async (root, checks) => {
     assert.equal(definitions[0].uri.fsPath.toLowerCase(), mainFile.toLowerCase());
     assert.equal(definitions[0].range.start.line, 2);
     const refs = await vscode.commands.executeCommand('vscode.executeReferenceProvider', main.uri, new vscode.Position(2, 2));
-    assert.ok(refs.some(ref => ref.uri.fsPath.toLowerCase() === childFile.toLowerCase() && ref.range.start.line === 1));
-    assert.ok(!refs.some(ref => ref.uri.fsPath.toLowerCase() === childFile.toLowerCase() && ref.range.start.line === 5));
-    assert.ok(!refs.some(ref => ref.uri.fsPath.toLowerCase() === mainFile.toLowerCase() && ref.range.start.line === 8));
+    // Find References lists same-name uses. Go to Definition and F2 use the active binding.
+    const hits = refs.map(ref => [path.basename(ref.uri.fsPath), ref.range.start.line]).sort();
+    assert.deepEqual(hits, [['child.k', 1], ['child.k', 5], ['parameters.k', 8]]);
+    const replacement = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', main.uri,
+        new vscode.Position(8, 4));
+    assert.deepEqual(replacement.map(def => [path.basename(def.uri.fsPath), def.range.start.line]), [['parameters.k', 6]]);
     const local = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', child.uri, new vscode.Position(5, 4));
     assert.equal(local[0].uri.fsPath.toLowerCase(), childFile.toLowerCase()); assert.equal(local[0].range.start.line, 3);
-    checks.push('cross-file-bare-definition-and-binding-specific-references');
+    checks.push('cross-file-bare-and-scoped-definitions-with-same-name-references');
     const samples = [];
     for (let i = 0; i < 20; i++) { const start = performance.now(); await definition(); samples.push(performance.now() - start); }
     samples.sort((a,b)=>a-b);

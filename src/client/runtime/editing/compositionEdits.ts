@@ -1,3 +1,4 @@
+import { pendingField, prepareEditAtCursor } from './editContext';
 import {
     canApplyDocumentEdit,
 } from '../workspace';
@@ -113,10 +114,9 @@ async function finalizeCardCellComposition(document, state) {
         }
         const currentLine = document.lineAt(state.lineNum).text;
         const insertedFromLine = readCardCellCompositionText(state, currentLine);
-        const insertedText = insertedFromLine !== null
-            ? insertedFromLine
-            : state.lastInsertedText;
-        if (insertedText === null) return;
+        const insertedText = insertedFromLine ?? state.lastInsertedText;
+        if (insertedText === null || (pendingField(document, state.lineNum) &&
+            !await prepareEditAtCursor(state.editor, state.lineNum))) return;
         const plan = planCardCellComposition(document, state, insertedText);
         if (!plan) return;
 

@@ -125,6 +125,7 @@ const INTERNAL_COMMANDS = new Set([
     'extension.goToKeywordUsage',
     'extension.setLsdynaTablePreviewView',
     'extension.hoverMore',
+    'extension.parameterAction',
     'extension.toggleHoverDetails',
     'extension.toggleCurveHover',
     'extension.toggleFieldHelp',

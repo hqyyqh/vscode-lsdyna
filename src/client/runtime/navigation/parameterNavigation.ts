@@ -1,4 +1,4 @@
-import { matchesFieldLocation } from '../presentation/fieldLocation';
+import { fieldScanBudget, matchesFieldLocation, resolveFieldLocation } from '../presentation/fieldLocation';
 import {
     isActiveLsdynaSemanticLocation, prepareDocumentPresentation, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
@@ -9,10 +9,10 @@ import {
     documentUsesGlobalLongFormat,
 } from '../hover/completion';
 import {
-    findEnclosingKeywordLine,
+    findEnclosingKeywordLine, prepareNavigationField,
 } from '../hover/fieldContext';
 import {
-    createDocumentReadGuard, getFieldData,
+    createDocumentReadGuard,
 } from '../workspace';
 import {
     queryScopedParameters,
@@ -35,11 +35,12 @@ const {
     buildCompactReferenceHover,
     uncertaintyReasonLabel,
 } = require('../../../core/references/fieldReferenceHover');
-const keywordSchema = require('../../../core/keywordSchema');
+import { matchesTokenCursor, parameterReplacement } from '../../../core/parser/parameterRename';
 
 const parameterNavigationState = {
     parameterReferenceQuery: 0,
     parameterReferenceDocument: undefined,
+    lastCount: undefined as { line: number; character: number; count: number; root: string; version: number } | undefined,
 };
 
 /**
@@ -125,47 +126,65 @@ function getParameterAtCursor(document, position, location?) {
 // --- Parameter providers ---
 
 /** Read only the current record/expression, including names declared in another file. */
-function getScopedParameterAtCursor(document, position) {
-    if (shouldSkipAutomaticDocumentScan(document) || !isActiveLsdynaSemanticLocation(document, position)) return null;
+async function getScopedParameterAtCursor(document, position, current, automatic = false) {
+    const skipped = shouldSkipAutomaticDocumentScan(document);
+    if (automatic && skipped) return null;
     const text = document.lineAt(position.line).text;
-    if (text.length > 64 * 1024) return null;
-    if (/^\s*[$*]/.test(text)) return null;
-    const word = /[A-Za-z_][A-Za-z0-9_]{0,8}/g;
-    let candidate;
-    for (const match of text.matchAll(word)) if (position.character >= match.index &&
-        position.character < match.index + match[0].length) candidate = match[0];
+    if ((automatic && text.length > 64 * 1024) || !/[a-z_]/i.test(text) || /^\s*[$*]/.test(text)) return null;
+    let keywordLine = skipped ? null : findEnclosingKeywordLine(document, position.line);
+    if (keywordLine === null) {
+        if (automatic) return null;
+        const location = await resolveFieldLocation(document, position, { get isCancellationRequested() { return !current(); } });
+        if (!current() || location.status !== 'resolved' || location.keywordLine === position.line) return null;
+        keywordLine = location.keywordLine;
+    }
+    const hit = token => matchesTokenCursor(text, token, position.character);
     const { createParameterLineScanner } = require('../../../core/parser/parameterScanner');
     const { scanBareParameterReferences } = require('../../../core/parser/parameterSyntax');
     const scan = createParameterLineScanner(false);
     scan(documentUsesGlobalLongFormat(document) ? '*KEYWORD LONG=Y' : '*KEYWORD', -1);
-    const keywordLine = findEnclosingKeywordLine(document, position.line);
-    if (keywordLine === null) return null;
     const keyword = document.lineAt(keywordLine).text;
     scan(keyword, keywordLine);
     if (classifyParameterKeyword(keyword)?.expression) {
-        if (position.line - keywordLine > 240) return null;
+        const yieldNeeded = fieldScanBudget();
         let characters = 0;
         for (let line = keywordLine + 1; line < position.line; line++) {
             const preceding = document.lineAt(line).text;
-            if ((characters += preceding.length) > 256 * 1024) return null;
+            if (automatic && (characters += preceding.length) > 256 * 1024) return null;
             scan(preceding, line);
+            if (yieldNeeded(preceding)) {
+                await new Promise<void>(resolve => setImmediate(resolve));
+                if (!current()) return null;
+            }
         }
     }
     const symbols = scan(text, position.line);
-    const definition = symbols.definitions.find(def => position.character >= def.startChar &&
-        position.character < def.startChar + def.length);
-    if (definition) return { name: definition.normalizedName, declaration: true };
-    const references = [...symbols.references, ...symbols.expressionSegments.flatMap(segment =>
-        scanBareParameterReferences(segment, new Set(candidate ? [candidate] : [])))];
-    const reference = references.find(ref => position.character >= ref.startChar && position.character < ref.startChar + ref.length);
-    return reference ? { name: reference.name, declaration: false } : null;
+    const definition = symbols.definitions.find(hit);
+    if (definition) return { name: definition.normalizedName, declaration: true, character: definition.startChar };
+    let reference = symbols.references.find(hit);
+    if (!reference && symbols.expressionSegments.length) {
+        for (const match of text.matchAll(/[A-Za-z_][A-Za-z0-9_]{0,8}/g)) {
+            if (!hit({ startChar: match.index, length: match[0].length })) continue;
+            const names = new Set([match[0]]);
+            reference = symbols.expressionSegments.flatMap(segment => scanBareParameterReferences(segment, names)).find(hit);
+            break;
+        }
+    }
+    return reference ? { name: reference.name, declaration: false, character: reference.startChar } : null;
 }
 
 let parameterReferenceStatus;
 
 function clearParameterReferenceStatus() {
+    parameterNavigationState.lastCount = undefined;
     parameterReferenceStatus?.dispose();
     parameterReferenceStatus = undefined;
+}
+
+function invalidateParameterReferences() {
+    ++parameterNavigationState.parameterReferenceQuery;
+    parameterNavigationState.parameterReferenceDocument = undefined;
+    clearParameterReferenceStatus();
 }
 
 function showParameterReferenceStatus(key, ...args) {
@@ -199,6 +218,10 @@ async function resolveScopedParameterLocations(document, position, param, refere
             showParameterReferenceStatus(result.referenceScopeLocal ? 'parameterReferencesLocalEmpty' : 'parameterReferencesEmpty');
         } else showParameterReferenceStatus(result.referenceScopeLocal
             ? 'parameterReferencesLocalStatus' : 'parameterReferencesCountStatus', usage);
+        if (result?.status === 'ready' && result.referenceRoot && !result.incomplete && !result.ambiguous && !result.reasons?.length) {
+            parameterNavigationState.lastCount = { line: position.line, character: param.character,
+                count, root: result.referenceRoot, version: document.version };
+        }
     } else if (result?.status !== 'ready' || result.incomplete) {
         notices.push(i18n.get(result?.status === 'limited' || result?.reasons?.some(reason =>
             ['source-analysis-budget', 'parameter-reference-limit'].includes(reason)) ? 'parameterQueryLimited'
@@ -227,14 +250,17 @@ class LsdynaDefinitionProvider {
      * @returns {import('vscode').Definition|Promise<import('vscode').Definition|null>|null} definition destination.
      */
     async provideDefinition(document, position, token) {
-        const current = createDocumentReadGuard(document);
-        if (token?.isCancellationRequested || !await prepareDocumentPresentation(document) || !current()) return null;
-        const param = getScopedParameterAtCursor(document, position);
+        const current = createDocumentReadGuard(document, token);
+        const skipped = shouldSkipAutomaticDocumentScan(document);
+        if (token?.isCancellationRequested || !skipped && (!await prepareDocumentPresentation(document) || !current() ||
+            !await prepareNavigationField(document, position, token) || !current())) return null;
+        const param = await getScopedParameterAtCursor(document, position, current);
+        if (!current() || token?.isCancellationRequested) return null;
         if (param) {
             const locations = await resolveScopedParameterLocations(document, position, param, false, true, token);
             return locations.length === 1 ? locations[0] : locations.length ? locations : null;
         }
-        return this.provideFieldDefinition(document, position, token);
+        return skipped ? null : this.provideFieldDefinition(document, position, token);
     }
 
     async provideFieldDefinition(document, position, token) {
@@ -277,11 +303,14 @@ class LsdynaReferenceProvider {
      * @returns {import('vscode').Location[]} References.
      */
     async provideReferences(document, position, context, token = null) {
-        const current = createDocumentReadGuard(document);
-        if (token?.isCancellationRequested || !await prepareDocumentPresentation(document) || !current() ||
-            !isActiveLsdynaSemanticLocation(document, position)) return [];
-        const param = getScopedParameterAtCursor(document, position);
-        if (!param) return this.provideFieldReferences(document, position, context, token);
+        const current = createDocumentReadGuard(document, token);
+        const skipped = shouldSkipAutomaticDocumentScan(document);
+        if (token?.isCancellationRequested || !skipped && (!await prepareDocumentPresentation(document) || !current() ||
+            !await prepareNavigationField(document, position, token) || !current() ||
+            !isActiveLsdynaSemanticLocation(document, position))) return [];
+        const param = await getScopedParameterAtCursor(document, position, current);
+        if (!current() || token?.isCancellationRequested) return [];
+        if (!param) return skipped ? [] : this.provideFieldReferences(document, position, context, token);
         // Show uses first; definitions remain available through Go to Definition.
         return resolveScopedParameterLocations(document, position, param, true, false, token);
     }
@@ -309,7 +338,7 @@ class LsdynaReferenceProvider {
 }
 
 /**
- * Rename provider enabling parameter renaming (F2) throughout a document.
+ * Single-document adapter for existing integration tests. Never register it for project edits.
  * @implements {vscode.RenameProvider}
  */
 class LsdynaRenameProvider {
@@ -346,65 +375,18 @@ class LsdynaRenameProvider {
         const parameterName = param.name;
         const edit = new vscode.WorkspaceEdit();
 
-        const definitions = findParameterDefinitions(document).get(parameterName) || [];
-        for (const def of definitions) {
-            if (def.format === 'fixed' || def.format === 'long-fixed') {
-                const width = def.format === 'long-fixed' ? 20 : 10;
-                const start = def.sequence * width * 2;
-                const prefix = document.lineAt(def.lineIndex).text.slice(start, def.startChar);
-                let descriptor = prefix + replacementName;
-                if (descriptor.length > width) descriptor = prefix.trimEnd() + replacementName;
-                if (descriptor.length > width) throw new Error(i18n.get('cellInputTooWide'));
-                edit.replace(document.uri, new vscode.Range(def.lineIndex, start, def.lineIndex, start + width),
-                    descriptor.padEnd(width));
-                continue;
-            }
-            edit.replace(document.uri,
-                new vscode.Range(def.lineIndex, def.startChar, def.lineIndex, def.startChar + def.length),
-                replacementName);
-        }
-
-        const cards = new Map();
-        for (const ref of findParameterReferences(document)) {
-            if (ref.name === parameterName) {
-                const text = document.lineAt(ref.lineIndex).text;
-                if (ref.syntax === 'ampersand' && !text.includes(',') && !text.includes('\t')) {
-                    if (!cards.has(ref.lineIndex)) cards.set(ref.lineIndex,
-                        keywordSchema.getCardInfoForDocumentLine(document, ref.lineIndex, getFieldData()));
-                    const info = cards.get(ref.lineIndex);
-                    const fields = !info?.isTextCard && !['comma', 'free', 'raw'].includes(info?.inputFormat)
-                        ? (info?.card || []).filter(field => ref.startChar >= field.p &&
-                            ref.startChar + ref.length <= field.p + field.w) : [];
-                    if (fields.length === 1) {
-                        const field = fields[0];
-                        const token = text.slice(ref.startChar, ref.startChar + ref.length);
-                        // Only a standalone reference owns the whole fixed cell; formulas keep their text edits.
-                        const overlaps = info.card.some(other => other !== field &&
-                            other.p < field.p + field.w && other.p + other.w > field.p);
-                        if (!overlaps && text.slice(field.p, field.p + field.w).trim() === token) {
-                            const value = (ref.negated ? '-&' : '&') + replacementName;
-                            if (value.length > field.w) throw new Error(i18n.get('cellInputTooWide'));
-                            edit.replace(document.uri, new vscode.Range(ref.lineIndex, field.p,
-                                ref.lineIndex, Math.min(text.length, field.p + field.w)), value.padStart(field.w));
-                            continue;
-                        }
-                    }
-                }
-                edit.replace(document.uri,
-                    new vscode.Range(
-                        ref.lineIndex,
-                        ref.nameStartChar,
-                        ref.lineIndex,
-                        ref.nameStartChar + ref.nameLength,
-                    ),
-                    replacementName);
-            }
+        const symbols = getDocumentParameterSymbols(document);
+        for (const token of [...symbols.definitionList, ...symbols.references]) {
+            if (token.name !== parameterName) continue;
+            const change = parameterReplacement(document.lineAt(token.lineIndex).text, token, replacementName);
+            if (!change) throw new Error(i18n.get('cellInputTooWide'));
+            edit.replace(document.uri, new vscode.Range(token.lineIndex, change.start, token.lineIndex, change.end), change.text);
         }
         return edit;
     }
 }
 
 export {
-    LsdynaDefinitionProvider, LsdynaReferenceProvider, LsdynaRenameProvider, clearParameterReferenceStatus,
-    findParameterReferences, getParameterAtCursor, parameterNavigationState,
+    LsdynaDefinitionProvider, LsdynaReferenceProvider, LsdynaRenameProvider, invalidateParameterReferences,
+    findParameterReferences, getParameterAtCursor, getScopedParameterAtCursor, parameterNavigationState,
 };

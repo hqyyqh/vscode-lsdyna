@@ -139,10 +139,7 @@ async function collectIncludePathCaseDiagnostics(document, options: any = {}) {
         ? vscode.DiagnosticSeverity.Error
         : vscode.DiagnosticSeverity.Warning;
 
-    let endLine = Infinity;
-    for (let i = 0; i < document.lineCount; i++) {
-        if (/^\s*\*END(?:\s|$)/i.test(document.lineAt(i).text)) { endLine = i; break; }
-    }
+    const endLine = keywordValidator.findEndDirectiveLine(document);
     const work = [];
 
     for (const entry of data.includeEntries || []) {
@@ -186,6 +183,7 @@ async function collectIncludePathCaseDiagnostics(document, options: any = {}) {
         diagnostic.includePathCase = {
             deckRelative: deckLabel,
             diskRelative: diskLabel,
+            directory: item.entry.pathName !== undefined,
             resolvedPath: result.resolvedPath,
             realPath: result.realPath,
             edits: buildIncludePathCaseEdits(document, item.entry, diskLabel),

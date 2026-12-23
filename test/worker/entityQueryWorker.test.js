@@ -1,16 +1,32 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const { createWorkerPool } = require('../../out/worker/workerPool');
-describe('Background entity query pages', function() {
-    this.timeout(60000);
-    const pools = [];
-    afterEach(async () => { for (const pool of pools.splice(0)) await pool.dispose(); });
-    const temporary = require('../support/tempDirectories').trackTempDirectories();
+
+describe('Entity source analysis', () => {
+    const { EntityQueryWorker } = require('../../out/worker/entityQueryWorker');
+    let worker;
+    afterEach(async () => { await worker.dispose(); });
+    it('retries an unpublished source read once and honors cancellation between attempts', async () => {
+        worker = new EntityQueryWorker(async () => { throw Error('unexpected scan'); }, undefined, 0);
+        let calls = 0;
+        const token = { isCancellationRequested: false };
+        worker.sourceAnalysis = async () => {
+            if (++calls === 1) throw Object.assign(Error('changed'), { name: 'ScanChangedError' });
+            return { status: 'stale' };
+        };
+        assert.deepEqual(await worker.sourceAnalysisWithRetry({}, token), { status: 'stale' });
+        assert.equal(calls, 2);
+        worker.sourceAnalysis = async () => {
+            ++calls;
+            token.isCancellationRequested = true;
+            return { status: 'stale' };
+        };
+        await assert.rejects(worker.sourceAnalysisWithRetry({}, token), { name: 'CancellationError' });
+        assert.equal(calls, 3);
+    });
     it('keeps validation and cancellation when low memory disables scanning', async () => {
-        const { EntityQueryWorker } = require('../../out/worker/entityQueryWorker');
         let scans = 0;
-        const worker = new EntityQueryWorker(async () => { scans++; throw Error('unexpected scan'); }, undefined, 0);
-        pools.push(worker);
+        worker = new EntityQueryWorker(async () => { scans++; throw Error('unexpected scan'); }, undefined, 0);
         const file = path.resolve('missing-low-memory.k');
         const request = { rootFile: file, filePath: file, scope: 'single-file', line: 0, id: 1, targetKind: 'curve' };
         assert.deepEqual((await worker.query(request)).result.reasons, ['entity-query-low-memory']);
@@ -22,6 +38,13 @@ describe('Background entity query pages', function() {
         worker.invalidate(file); await worker.stats();
         assert.equal(scans, 0);
     });
+});
+
+describe('Background entity query pages', function() {
+    this.timeout(60000);
+    const pools = [];
+    afterEach(async () => { for (const pool of pools.splice(0)) await pool.dispose(); });
+    const temporary = require('../support/tempDirectories').trackTempDirectories();
     function input(count = 450) {
         const root = temporary(path.join(os.tmpdir(), 'entity-worker-')), file = path.join(root, 'model.k');
         fs.writeFileSync(file, '*NODE\n' + '       1\n'.repeat(count));

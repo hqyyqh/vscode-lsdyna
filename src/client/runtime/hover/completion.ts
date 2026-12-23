@@ -1,5 +1,5 @@
 import { fieldScanBudget, resolveFieldLocation } from '../presentation/fieldLocation';
-import { resolveFieldContextAsync } from './fieldContext';
+import { documentGlobalInputFormat, resolveFieldContextAsync } from './fieldContext';
 import {
     activeDocumentHasMultipleSelections, isIncludeFilenameCompletionContext,
 } from '../presentation/fileActions';
@@ -169,37 +169,8 @@ function getReadOnlyNavigationFields(document, lineNum) {
     return visible.length ? visible : null;
 }
 
-const globalLongFormatCache = new WeakMap();
-
-/**
- * Whether the deck's `*KEYWORD` header enables deck-wide long format (`LONG=Y/S`).
- * `*KEYWORD` is the first keyword in a valid deck, so we only scan from the top to
- * the first keyword line. Cached per document version to avoid rescanning per line.
- *
- * @param {import('vscode').TextDocument} document
- * @returns {boolean}
- */
 function documentUsesGlobalLongFormat(document) {
-    if (!document) return false;
-    const cached = globalLongFormatCache.get(document);
-    if (cached && cached.version === document.version) return cached.value;
-
-    let value = false;
-    const maxScan = Math.min(document.lineCount, 200);
-    for (let i = 0; i < maxScan; i++) {
-        const text = document.lineAt(i).text;
-        if (!isKeywordLineText(text)) continue;
-        const kw = classifyKeywordLine(text).normalizedKeyword;
-        if (kw === '*KEYWORD') {
-            value = keywordSchema.isLongFormatKeyword(text);
-        }
-        // First keyword line decides: if it is *KEYWORD we read its LONG option;
-        // otherwise there is no deck-wide long header to honor.
-        break;
-    }
-
-    globalLongFormatCache.set(document, { version: document.version, value });
-    return value;
+    return documentGlobalInputFormat(document) === 'long';
 }
 
 const unsafeFormatNoticeShown = new Set();
@@ -219,13 +190,8 @@ function isFieldHeaderCommentLine(text) {
     return String(text || '').trimStart().startsWith('$#');
 }
 
-function findNextDataLineInKeywordBlock(document, startLine) {
-    for (let i = Math.max(0, startLine); i < document.lineCount; i++) {
-        const text = document.lineAt(i).text;
-        if (isKeywordLineText(text)) return null;
-        if (!String(text || '').trimStart().startsWith('$')) return i;
-    }
-    return null;
+function findNextDataLineInKeywordBlock(document, startLine, current = () => true) {
+    return scanCompletionRows(document, Math.max(0, startLine), document.lineCount - 1, current);
 }
 
 // Template numbering skips all whitespace-prefixed comments, including tabs.
@@ -258,7 +224,7 @@ async function scanCompletionRows(document, start, end, current, template = fals
 async function completeFieldHeader(document, position, token, current, options) {
     const { keywordLine } = options;
     const line = document.lineAt(position.line);
-    const targetLineNum = await scanCompletionRows(document, position.line + 1, document.lineCount - 1, current);
+    const targetLineNum = await findNextDataLineInKeywordBlock(document, position.line + 1, current);
     if (targetLineNum === null || !current()) return [];
 
     const targetPosition = { line: targetLineNum, character: 0 };

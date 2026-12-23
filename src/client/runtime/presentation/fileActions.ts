@@ -90,7 +90,8 @@ function isCurrentIncludePathCaseDiagnostic(document, diagnostic) {
     let actualRealPath;
     try {
         actualRealPath = fs.realpathSync.native(metadata.realPath);
-        if (!fs.statSync(actualRealPath).isFile()) return false;
+        const stat = fs.statSync(actualRealPath);
+        if (metadata.directory ? !stat.isDirectory() : !stat.isFile()) return false;
     } catch (_error) {
         // The include target may have been moved or removed after diagnostics ran.
         return false;
