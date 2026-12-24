@@ -8,7 +8,7 @@ import * as zlib from 'zlib';
 import { clearFieldContextCache, type FieldContext } from './parser/fieldContext';
 export { readFieldContext, clearFieldContextCache } from './parser/fieldContext';
 import {
-    globalInputFormatFromKeywordLine,
+    isDeckHeader, globalInputFormatFromKeywordLine,
     keywordInputFormat,
 } from './parser/inputFormat';
 import {
@@ -300,8 +300,7 @@ export function isLongFormatKeyword(keywordLineText: string): boolean {
     const raw = String(keywordLineText || '').trim();
     if (!raw.startsWith('*')) return false;
     const token = raw.split(/[\s,]/)[0];
-    const normalizedToken = token.replace(/[+%\-]$/, '');
-    const mode = /^\*KEYWORD$/i.test(normalizedToken)
+    const mode = isDeckHeader(token)
         ? globalInputFormatFromKeywordLine(raw)
         : keywordInputFormat(raw);
     return mode !== 'standard';

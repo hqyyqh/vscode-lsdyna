@@ -49,6 +49,7 @@ export type EntityReferencesWebviewActions = {
 };
 
 type ScopeContext = {
+    autoProject?: boolean;
     filePath?: string;
     projectRoot?: string;
 };
@@ -131,13 +132,13 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
         if (this.pendingFocus) this.focusForm();
     }
 
-    setScopeContext(context: ScopeContext, selectProject = false): void {
+    setScopeContext(context: ScopeContext): void {
         const next = {
+            ...context,
             filePath: context.filePath ? path.resolve(context.filePath) : undefined,
             projectRoot: context.projectRoot ? path.resolve(context.projectRoot) : undefined,
         };
-        if (selectProject && next.projectRoot) this.input.scopePreference = 'project';
-        else if (JSON.stringify(next) === JSON.stringify(this.scopeContext)) return;
+        if (JSON.stringify(next) === JSON.stringify(this.scopeContext)) return;
         this.scopeContext = next;
         ++this.feedbackSequence;
         this.publish();
@@ -186,20 +187,23 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
 
     getScopePreference(): EntityReferenceScopePreference { return this.input.scopePreference; }
 
-
-    toggleFollowCursor(): void {
-        if (this.model.getActiveSession?.()?.pinned) return;
+    toggleFollowCursor(): boolean {
+        if (this.model.getActiveSession?.()?.pinned) return false;
         this.following = !this.following;
-        if (this.following && this.view?.visible) {
-            this.actions.follow?.();
-        } else {
-            this.actions.stopFollow?.();
-        }
+        if (this.following && this.view?.visible) this.actions.follow?.();
+        else this.actions.stopFollow?.();
         this.publish();
+        return true;
+    }
+
+    private selectedScope(active = this.model.getActiveSession?.()): 'file' | 'project' {
+        if (active) return active.identity.scope.kind === 'project' ? 'project' : 'file';
+        if (this.input.scopePreference !== 'auto') return this.input.scopePreference;
+        return this.scopeContext.autoProject ? 'project' : 'file';
     }
 
     async chooseScope(): Promise<boolean> {
-        const current = this.viewState().scope.selected, tag = i18n.getLanguage() === 'zh-cn' ? '当前' : 'Current';
+        const current = this.selectedScope(), tag = i18n.getLanguage() === 'zh-cn' ? '当前' : 'Current';
         const selected = await vscode.window.showQuickPick([
             { label: i18n.get('keywordIndexScopeCurrentFile'), description: current === 'file' ? tag : '', scope: 'file' as const, picked: current === 'file' },
             { label: i18n.get('keywordIndexScopeProject'), description: current === 'project' ? tag : '', scope: 'project' as const, picked: current === 'project' },
@@ -272,7 +276,8 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             const parts = picker.value.trim().split(/\s+/);
             const id = normalizeIndexedEntityId(parts.pop());
             const filter = parts.join(' ').toLowerCase().replace(/^\*/, '');
-            const sourcePath = this.input.scopePreference === 'project' ? this.scopeContext.projectRoot : this.scopeContext.filePath;
+            const project = this.selectedScope() === 'project';
+            const sourcePath = project ? this.scopeContext.projectRoot : this.scopeContext.filePath;
             picker.items = id ? kinds.filter(kind =>
                 `${kind} ${this.shortKindLabel(kind)} ${this.kindLabel(kind)}`.toLowerCase().includes(filter),
             ).map(targetKind => ({
@@ -281,7 +286,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
                     (zh ? '上次使用' : 'Last used')].filter(Boolean).join(' · '),
                 alwaysShow: true, targetKind, id: String(id),
             })) : (this.model.pinnedKeys || []).map((key: string) => this.model.getSession(key))
-                .filter((session: any) => session && session.identity.scope?.kind === (this.input.scopePreference === 'project' ? 'project' : 'single-file')
+                .filter((session: any) => session && session.identity.scope?.kind === (project ? 'project' : 'single-file')
                     && sourcePath && path.relative(sourcePath, session.identity.scope.rootFile || session.identity.scope.filePath) === '')
                 .map((session: any) => ({ label: this.sessionSummary(session).label, description: zh ? '已固定查询' : 'Pinned query', sessionKey: session.key }));
             if (!id && !picker.items.length) picker.items = [{ label: zh ? '输入 ID，例如：曲线 1001' : 'Enter an ID, for example: curve 1001', alwaysShow: true }];
@@ -321,11 +326,10 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             // A preference-storage failure must not prevent the requested query.
             void this.workspaceState?.update(LAST_SEARCH_KIND_KEY, selected.targetKind).then(undefined,
                 error => console.warn('Unable to save entity search preference', error));
-            const scope = this.input.scopePreference === 'auto' ? (this.scopeContext.projectRoot ? 'project' : 'file') : this.input.scopePreference;
             // The picker owns this lock; a background query must not lock the next search.
             this.searchPicker = undefined;
             this.searchPending = false;
-            const query = this.actions.query(selected.targetKind!, selected.id!, scope);
+            const query = this.actions.query(selected.targetKind!, selected.id!, this.selectedScope());
             feedback = this.feedbackSequence;
             querySessionKey = this.model.getActiveSession?.()?.key;
             const result = await query;
@@ -376,14 +380,8 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             }, sender),
             this.messenger.onRequest(EntityReferencesSearchRequest, request =>
                 this.accepts(request.revision) && this.search(), sender),
-            this.messenger.onRequest(EntityReferencesToggleFollowRequest, request => {
-                if (!this.accepts(request.revision) || this.model.getActiveSession?.()?.pinned) return false;
-                this.following = !this.following;
-                this.publish();
-                if (this.following) this.actions.follow?.();
-                else this.actions.stopFollow?.();
-                return true;
-            }, sender),
+            this.messenger.onRequest(EntityReferencesToggleFollowRequest, request =>
+                this.accepts(request.revision) && this.toggleFollowCursor(), sender),
             this.messenger.onRequest(EntityReferencesScopeRequest, request => {
                 if (!this.accepts(request.revision) || !['file', 'project'].includes(request.scopePreference)) return false;
                 return this.setScopePreference(request.scopePreference);
@@ -516,6 +514,45 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
         };
     }
 
+    private viewLabels() {
+        const zh = i18n.getLanguage() === 'zh-cn';
+        return {
+            title: zh ? '对象引用' : 'Entity references',
+            name: zh ? '名称' : 'Name',
+            field: zh ? '字段' : 'Field',
+            referenceLocationsTitle: zh ? '引用位置' : 'Reference locations',
+            noReferences: zh ? '在所选范围内未找到引用。' : 'No references found in the selected scope.',
+            openLocation: zh ? '跳转到位置' : 'Go to location',
+            openDefinition: zh ? '转到定义' : 'Go to definition',
+            referenceLocations: zh ? '{0} 个引用位置' : 'Reference locations: {0}',
+            ambiguous: zh ? '找到多个候选定义，尚不能唯一确定对象。请核对各定义位置。' : 'Multiple candidate definitions were found. Check their locations to identify the intended entity.',
+            search: zh ? '查找对象' : 'Find entity',
+            follow: zh ? '跟随光标' : 'Follow cursor',
+            fixed: zh ? '已固定' : 'Pinned',
+            id: 'ID', query: i18n.get('entityReferencesQuery'), infer: i18n.get('entityReferencesFromCursor'),
+            file: i18n.get('entityReferencesCurrentFile'), project: i18n.get('entityReferencesIncludeProject'),
+            empty: i18n.get('entityReferencesEmpty'), definitions: i18n.get('entityReferencesDefinitionsPlain'),
+            references: i18n.get('entityReferencesReferencesPlain'), loadMore: i18n.get('entityReferencesLoadMore'),
+            pin: i18n.get('entityReferencesPin'), unpin: i18n.get('entityReferencesUnpin'),
+            pinned: i18n.get('entityReferencesPinned'), remove: i18n.get('entityReferencesRemove'),
+            followOn: i18n.get('entityReferencesFollowOn'), followPaused: i18n.get('entityReferencesFollowPaused'),
+            turnOnFollow: i18n.get('entityReferencesTurnOnFollow'), runAgain: i18n.get('entityReferencesRunAgain'),
+            candidates: i18n.get('entityReferencesCandidates'),
+            clear: i18n.get('entityReferencesClear'), openSide: i18n.get('entityReferencesOpenSide'),
+            details: zh ? '详情' : 'Details',
+            loading: i18n.get('entityReferencesLoading'), missing: i18n.get('entityReferencesMissing'),
+            partial: zh ? '部分结果' : 'Partial results',
+            finding: zh ? '已找到 {0} 处，仍在查找…' : 'Locations found: {0}. Still searching…',
+            openLargeFile: i18n.get('entityReferencesOpenLargeFile'),
+            refresh: i18n.get('entityReferencesRefresh'), retry: i18n.get('entityReferencesRetry'),
+            stale: i18n.get('entityReferencesStaleHint'),
+            'needs-refresh': i18n.get('entityReferencesNeedsRefreshHint'),
+            incomplete: i18n.get('entityReferencesIncompleteHint'),
+            pageCount: i18n.get('entityReferencesPageCount'),
+            partialPageCount: i18n.get('entityReferencesPartialPageCount'),
+        };
+    }
+
     private viewState(page?: { baseRevision: number; role: 'definition' | 'reference'; start: number }, retainBaseRevision?: number): EntityReferencesViewState {
         if (!page && retainBaseRevision === undefined) this.locationsByToken.clear();
         for (const key of this.visibleCounts.keys()) {
@@ -534,8 +571,6 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             definition: Math.max(PAGE_SIZE, counts.definition), reference: Math.max(PAGE_SIZE, counts.reference) };
         if (active && !this.visibleCounts.has(active.key)) this.visibleCounts.set(active.key, counts);
         const { definitions: allDefinitions, references: allReferences } = this.resultGroups(active);
-        const selectedScope = active?.identity?.scope?.kind === 'project' ||
-            (!active && this.input.scopePreference === 'project') ? 'project' : 'file';
         const status = !active ? 'empty' : active.state === 'ready' && active.locations.length === 0
             ? 'missing' : active.state;
         const pinnedSessions = (this.model.pinnedKeys || []).map(key => this.model.getSession(key))
@@ -547,7 +582,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
             revision: this.revision,
             ...(page ? { appendPage: { baseRevision: page.baseRevision, role: page.role } } : {}),
             scope: {
-                selected: selectedScope,
+                selected: this.selectedScope(active),
                 fileAvailable: !!this.scopeContext.filePath,
                 projectAvailable: !!this.scopeContext.projectRoot,
                 fileLabel: this.scopeContext.filePath || '',
@@ -583,51 +618,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
                     reason: this.largeFileOffer.reason,
                 },
             } : {}),
-            labels: {
-                title: i18n.getLanguage() === 'zh-cn' ? '对象引用' : 'Entity references',
-                name: i18n.getLanguage() === 'zh-cn' ? '名称' : 'Name',
-                field: i18n.getLanguage() === 'zh-cn' ? '字段' : 'Field',
-                referenceLocationsTitle: i18n.getLanguage() === 'zh-cn' ? '引用位置' : 'Reference locations',
-                noReferences: i18n.getLanguage() === 'zh-cn' ? '在所选范围内未找到引用。' : 'No references found in the selected scope.',
-                openLocation: i18n.getLanguage() === 'zh-cn' ? '跳转到位置' : 'Go to location',
-                openDefinition: i18n.getLanguage() === 'zh-cn' ? '转到定义' : 'Go to definition',
-                referenceLocations: i18n.getLanguage() === 'zh-cn' ? '{0} 个引用位置' : 'Reference locations: {0}',
-                ambiguous: i18n.getLanguage() === 'zh-cn' ? '找到多个候选定义，尚不能唯一确定对象。请核对各定义位置。' : 'Multiple candidate definitions were found. Check their locations to identify the intended object.',
-                queryInterrupted: i18n.getLanguage() === 'zh-cn' ? '查询已中断，可重新查询。' : 'The query was interrupted. You can run it again.',
-                queryFailed: i18n.getLanguage() === 'zh-cn' ? '查询未完成，请重试。' : 'The query did not complete. Please try again.',
-                resultsEvicted: i18n.getLanguage() === 'zh-cn' ? '结果已从缓存释放，请重新查询。' : 'Cached results were released. Run the query again.',
-                locationChanged: i18n.getLanguage() === 'zh-cn' ? '结果位置已变化，请刷新后重新选择。' : 'Result locations changed. Refresh and select a location again.',
-                pinHint: i18n.getLanguage() === 'zh-cn' ? '固定对象和查询范围；文件变化后仍需刷新结果。' : 'Pin the object and query scope. Results still need refreshing after file changes.',
-                search: i18n.getLanguage() === 'zh-cn' ? '查找对象' : 'Find entity',
-                follow: i18n.getLanguage() === 'zh-cn' ? '跟随光标' : 'Follow cursor',
-                resumeFollow: i18n.getLanguage() === 'zh-cn' ? '继续跟随' : 'Resume Following',
-                fixed: i18n.getLanguage() === 'zh-cn' ? '已固定' : 'Pinned',
-                unconfirmed: i18n.getLanguage() === 'zh-cn' ? '待确认' : 'Unconfirmed',
-                zeroResults: i18n.getLanguage() === 'zh-cn' ? '未找到匹配位置。' : 'No matching locations.',
-                referencesNotConfirmed: i18n.getLanguage() === 'zh-cn' ? '尚不能确定引用位置。' : 'Reference locations are not confirmed.',
-                definitionsNotConfirmed: i18n.getLanguage() === 'zh-cn' ? '尚不能确定定义位置。' : 'Definition locations are not confirmed.',
-                id: 'ID', query: i18n.get('entityReferencesQuery'), infer: i18n.get('entityReferencesFromCursor'),
-                file: i18n.get('entityReferencesCurrentFile'), project: i18n.get('entityReferencesIncludeProject'),
-                empty: i18n.getLanguage() === 'zh-cn' ? '查找对象，或开启跟随光标。' : 'Find an object, or turn on cursor following.', definitions: i18n.get('entityReferencesDefinitionsPlain'),
-                references: i18n.get('entityReferencesReferencesPlain'), loadMore: i18n.get('entityReferencesLoadMore'),
-                pin: i18n.get('entityReferencesPin'), unpin: i18n.get('entityReferencesUnpin'),
-                pinned: i18n.get('entityReferencesPinned'), remove: i18n.get('entityReferencesRemove'),
-                clear: i18n.get('entityReferencesClear'), openSide: i18n.getLanguage() === 'zh-cn' ? '侧边打开' : 'Open to side',
-                details: i18n.getLanguage() === 'zh-cn' ? '详情' : 'Details',
-                loading: i18n.get('entityReferencesLoading'), missing: i18n.get('entityReferencesMissing'),
-                partial: i18n.getLanguage() === 'zh-cn' ? '部分结果' : 'Partial results',
-                finding: i18n.getLanguage() === 'zh-cn' ? '已找到 {0} 处，仍在查找…' : 'Locations found: {0}. Still searching…',
-                invalid: i18n.get('entityReferencesInvalidId'),
-                openLargeFile: i18n.get('entityReferencesOpenLargeFile'),
-                modify: i18n.get('entityReferencesModify'),
-                objectType: i18n.get('entityReferencesObjectType'), scope: i18n.get('entityReferencesScope'),
-                refresh: i18n.get('entityReferencesRefresh'), retry: i18n.get('entityReferencesRetry'),
-                stale: i18n.get('entityReferencesStaleHint'),
-                'needs-refresh': i18n.get('entityReferencesNeedsRefreshHint'),
-                incomplete: i18n.get('entityReferencesIncompleteHint'),
-                pageCount: i18n.get('entityReferencesPageCount'),
-                partialPageCount: i18n.get('entityReferencesPartialPageCount'),
-            },
+            labels: this.viewLabels(),
         };
         const { boundedIndexPage, assertIndexPayload } = require('../shared/indexPages');
         const records: any[] = boundedIndexPage([...state.definitions, ...state.references], { ...state, definitions: [], references: [] });
@@ -652,14 +643,12 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
         if (!page && !retain) this.visibleCounts.clear();
         this.visibleQueryRevision = active?.page?.revision; this.visibleQueryKey = active?.key;
         this.revision++;
-        if (this.view) {
-            const project = active ? active.identity.scope.kind === 'project' : this.input.scopePreference === 'project';
-            this.view.description = i18n.get(project ? 'keywordIndexScopeProject' : 'keywordIndexScopeCurrentFile');
-        }
+        const scope = this.selectedScope(active);
+        if (this.view) this.view.description = i18n.get(scope === 'project' ? 'sidebarProjectScope' : 'keywordIndexScopeCurrentFile');
         void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.hasSession', !!active);
         void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.pinned', !!active?.pinned);
-        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.following', this.following && !active?.pinned);
-        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.scope', active ? (active.identity.scope.kind === 'project' ? 'project' : 'file') : this.input.scopePreference);
+        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.following', this.following);
+        void vscode.commands.executeCommand('setContext', 'lsdynaEntityReferences.scope', scope);
         if (this.participant) {
             this.messenger.sendNotification(EntityReferencesStateChangedNotification,
                 this.participant, this.viewState(page, retain ? baseRevision : undefined));

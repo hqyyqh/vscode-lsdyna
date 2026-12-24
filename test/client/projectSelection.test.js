@@ -40,6 +40,7 @@ describe('explicit shared project selection', () => {
             assert.deepEqual(scans, [['includes', files[0]], ['keywords', files[0]]]);
             assert.equal(entities.scopeContext.projectRoot, files[0]);
             assert.equal(entities.getScopePreference(), 'auto', 'selecting a root must preserve the automatic scope preference');
+            assert.equal(entities.viewState().scope.selected, 'project');
             const editor = { document: fakeDoc('*KEYWORD\n*END', files[1]), setDecorations() {} };
             vscode.window.activeTextEditor = editor;
             for (const changed of changes) await changed(editor);

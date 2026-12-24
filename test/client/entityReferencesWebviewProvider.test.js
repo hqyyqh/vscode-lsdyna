@@ -236,10 +236,6 @@ describe('EntityReferencesWebviewProvider', () => {
             choice=current;await provider.chooseScope();assert.equal(calls.length,0,'Repeated selection does not query');
             choice=current==='file'?'project':'file';await provider.chooseScope();
             assert.deepEqual(calls,[['query','curve','3',choice]]);
-            const manifest=require('../../package.json');
-            const action=manifest.contributes.menus['view/title'].find(item=>item.command==='extension.entityReferences.chooseScope');
-            assert.equal(action.group,'navigation@2');assert.equal(action.when,'view == lsdynaEntityReferences');
-            assert.equal(manifest.contributes.commands.find(item=>item.command===action.command).icon,'$(filter)');
         } finally {vscode.window.showQuickPick=original;provider.dispose();model.dispose();}
     });
 
@@ -341,11 +337,11 @@ describe('EntityReferencesWebviewProvider', () => {
             model.publish({ targetKind: 'curve', id: 3, scope: { kind: 'project', rootFile } }, { state: 'complete', locations: [] });
             provider.refreshUiLanguage(); // The portable VS Code mock does not emit model events; the real host verifies automatic publication.
             assert.equal(contexts.get('lsdynaEntityReferences.scope'), 'project');
-            assert.equal(webview.description, require('../../out/core/i18n').get('keywordIndexScopeProject'));
+            assert.equal(webview.description, require('../../out/core/i18n').get('sidebarProjectScope'));
             await model.pin();
             provider.refreshUiLanguage();
             assert.equal(contexts.get('lsdynaEntityReferences.pinned'), true);
-            assert.equal(contexts.get('lsdynaEntityReferences.following'), false);
+            assert.equal(contexts.get('lsdynaEntityReferences.following'), true, 'pinning retains the preference');
             provider.toggleFollowCursor(); assert.equal(provider.following, true, 'a pinned session cannot toggle following');
             await model.unpin();
             provider.refreshUiLanguage();
@@ -356,7 +352,7 @@ describe('EntityReferencesWebviewProvider', () => {
             const menu = manifest.contributes.menus['view/title'];
             for (const name of ['search', 'toggleFollow', 'toggleFollowActive', 'pin', 'unpin']) {
                 const command = `extension.entityReferences.${name}`;
-                assert.ok(manifest.contributes.commands.some(item => item.command === command && item.icon && item.title));
+                assert.ok(manifest.contributes.commands.some(item => item.command === command && !!item.icon === !name.startsWith('toggleFollow') && item.title));
                 assert.ok(menu.some(item => item.command === command && item.when.includes('view == lsdynaEntityReferences')
                     && (name.startsWith('toggleFollow') ? item.group === '1_view' : item.group.startsWith('navigation@'))), `Missing title action: ${command}`);
             }
@@ -381,6 +377,7 @@ describe('EntityReferencesWebviewProvider', () => {
         const webview = view(); webview.visible = true;
         provider.resolveWebviewView(webview);
         provider.following = true;
+        provider.setScopeContext({ filePath: path.resolve('unscanned.k'), projectRoot: path.resolve('unscanned.k') });
         try {
             assert.equal(provider.isFollowingCursor(), true);
             const pending = provider.search();

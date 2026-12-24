@@ -31,8 +31,9 @@ bin
 pydyna/**
 images/
 !images/extension-icon.png
-!images/activitybar-icon.svg
-!images/ls.svg
+!images/icons/*.svg
+!images/icons/*.woff
+!images/icons/NOTICE.txt
 scripts/
 tsconfig.json
 DEVELOPMENT.md
@@ -40,7 +41,9 @@ DATA_REGENERATION.md
 release-audit/
 out/**
 !out/extension.js
-!out/{client,core,manual,platform,server,shared,worker}/**/*.{js,json}
+!out/{client,core,manual,platform,server,shared,worker}/**/*.js
+!out/{core,manual,platform,server,shared,worker}/**/*.json
+!out/client/icons/[a-z]*-{file,product}.json
 !out/runtime/field_schema.runtime.json.gz
 !out/runtime/field-display-types.json.gz
 !out/runtime/field_help/**

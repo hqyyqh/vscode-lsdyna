@@ -26,7 +26,7 @@ import {
 const { classifyKeywordLine, isKeywordCommentLine } = require('../../../core/parser/keywordLine');
 const vscode = require('vscode');
 const {
-    isValidParameterName, classifyParameterKeyword, parseParameterDataLine,
+    parameterKey, isValidParameterName, classifyParameterKeyword, parseParameterDataLine,
 } = require('../../../core/parser/parameterSyntax');
 const i18n = require('../../../core/i18n');
 const {
@@ -160,12 +160,12 @@ async function getScopedParameterAtCursor(document, position, current, automatic
     }
     const symbols = scan(text, position.line);
     const definition = symbols.definitions.find(hit);
-    if (definition) return { name: definition.normalizedName, declaration: true, character: definition.startChar };
+    if (definition) return { name: definition.name, declaration: true, character: definition.startChar };
     let reference = symbols.references.find(hit);
     if (!reference && symbols.expressionSegments.length) {
         for (const match of text.matchAll(/[A-Za-z_][A-Za-z0-9_]{0,8}/g)) {
             if (!hit({ startChar: match.index, length: match[0].length })) continue;
-            const names = new Set([match[0]]);
+            const names = new Set([parameterKey(match[0])]);
             reference = symbols.expressionSegments.flatMap(segment => scanBareParameterReferences(segment, names)).find(hit);
             break;
         }
@@ -377,7 +377,7 @@ class LsdynaRenameProvider {
 
         const symbols = getDocumentParameterSymbols(document);
         for (const token of [...symbols.definitionList, ...symbols.references]) {
-            if (token.name !== parameterName) continue;
+            if (parameterKey(token.name) !== parameterKey(parameterName)) continue;
             const change = parameterReplacement(document.lineAt(token.lineIndex).text, token, replacementName);
             if (!change) throw new Error(i18n.get('cellInputTooWide'));
             edit.replace(document.uri, new vscode.Range(token.lineIndex, change.start, token.lineIndex, change.end), change.text);

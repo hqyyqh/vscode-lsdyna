@@ -594,7 +594,7 @@ it('contributes the optional readonly LS-DYNA large-file editor', async () => {
             item.viewType === 'lsdyna.largeFileViewer');
         assert.ok(editor);
         assert.equal(editor.priority, 'option');
-        assert.deepEqual(editor.selector.map(item => item.filenamePattern), ['*.key', '*.k', '*.dyna', '*.asc']);
+        assert.deepEqual(editor.selector.map(item => item.filenamePattern), ['*.key', '*.k', '*.dyna', '*.asc', '*.dyn', '*.dynain', 'dynain']);
         assert.ok(manifest.activationEvents.includes('onCustomEditor:lsdyna.largeFileViewer'));
         assert.ok(manifest.contributes.commands.some(command =>
             command.command === 'extension.openLsdynaLargeFileViewer'));

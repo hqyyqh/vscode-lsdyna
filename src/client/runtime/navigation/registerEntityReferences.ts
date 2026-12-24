@@ -43,7 +43,7 @@ export function registerEntityReferences({
             options,
     );
     let selectedProjectRoot = '';
-    const refreshEntityReferenceScopeContext = (selectProject = false) => {
+    const refreshEntityReferenceScopeContext = () => {
         if (!entityReferencesWebviewProvider) return;
         const filePath = validEntityQueryFilePath(getActiveUri()?.fsPath);
         const contextState = filePath ? getMainDeckContextForDocumentPath(filePath) : null;
@@ -52,7 +52,8 @@ export function registerEntityReferences({
             projectRoot: selectedProjectRoot || (filePath && contextState?.state !== 'ambiguous'
                 ? contextState?.rootFile || filePath
                 : undefined),
-        }, selectProject);
+            autoProject: !!selectedProjectRoot,
+        });
     };
     const scopeIdentityForPreference = preference => {
         const filePath = validEntityQueryFilePath(getActiveUri()?.fsPath);
@@ -459,6 +460,11 @@ export function registerEntityReferences({
             entityReferenceProvider.markStaleForRoot(contextState.rootFile);
         }
     };
+    const toggleFollow = () => entityReferencesWebviewProvider.toggleFollowCursor();
+    const chooseScope = () => {
+        refreshEntityReferenceScopeContext();
+        return entityReferencesWebviewProvider.chooseScope();
+    };
     context.subscriptions.push(
         vscode.commands.registerCommand('extension.queryLsdynaEntityId', target => {
             entityReferencesWebviewProvider.focusForm();
@@ -474,16 +480,10 @@ export function registerEntityReferences({
         ),
 
         vscode.commands.registerCommand('extension.entityReferences.search', () => entityReferencesWebviewProvider.search()),
-        vscode.commands.registerCommand('extension.entityReferences.toggleFollow', () => {
-            entityReferencesWebviewProvider?.toggleFollowCursor();
-        }),
-        vscode.commands.registerCommand('extension.entityReferences.toggleFollowActive', () => {
-            entityReferencesWebviewProvider?.toggleFollowCursor();
-        }),
-        vscode.commands.registerCommand('extension.entityReferences.chooseScope', () => {
-            refreshEntityReferenceScopeContext();
-            return entityReferencesWebviewProvider.chooseScope();
-        }),
+        vscode.commands.registerCommand('extension.entityReferences.toggleFollow', toggleFollow),
+        vscode.commands.registerCommand('extension.entityReferences.toggleFollowActive', toggleFollow),
+        vscode.commands.registerCommand('extension.entityReferences.chooseScope', chooseScope),
+        vscode.commands.registerCommand('extension.entityReferences.chooseProjectScope', chooseScope),
         vscode.commands.registerCommand('extension.entityReferences.setScopeFile', () => {
             refreshEntityReferenceScopeContext();
             return entityReferencesWebviewProvider.setScopePreference('file');
@@ -521,7 +521,7 @@ export function registerEntityReferences({
         if (normalizeSnapshotRootKey(selectedProjectRoot) === normalizeSnapshotRootKey(rootFile)) return;
         selectedProjectRoot = rootFile;
         entityReferenceRefreshState.revision++;
-        refreshEntityReferenceScopeContext(false);
+        refreshEntityReferenceScopeContext();
         const reportError = error => logDebug(`Shared project selection failed: ${error?.message || error}`);
         if (source !== 'includes' && getIncludeTreeProvider()?.root) void getIncludeTreeProvider()?.scan(rootFile).catch(reportError);
         if (source !== 'keywords' && getKeywordIndexProvider()?._mode === 'recursive') void getKeywordIndexProvider()?.scan({ rootFile, replace: true }).catch(reportError);

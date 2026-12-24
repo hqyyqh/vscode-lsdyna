@@ -1723,8 +1723,8 @@ export function selectNativeFileLayout(kind: string, rows: string[], title: bool
             if (Number.isInteger(solidElform) && solidElform >= 101 && solidElform <= 105) solidPrefix.push(fixedCount - 2);
             const prefix = source || (generic ? Array.from({ length: generic.controllerCard }, (_, i) => i + 1) :
                 kind === 'solid' ? solidPrefix : kind === 'mat213' ? [1,2,3,4,5,6,7] :
-                ['beam', 'shell', 'tshell', 'ordinal-ambient', 'ordinal-d3spcm', 'element-shell', 'element-shell-offset', 'element-composite'].includes(kind) ? [1] :
-                ['shell-bext-patch', 'shell-nurbs-patch', 'shell-nurbs-patch-trimmed'].includes(kind) ? [1, 2] : []);
+                ['beam', 'tshell', 'ordinal-ambient', 'ordinal-d3spcm', 'element-shell', 'element-shell-offset', 'element-composite'].includes(kind) ? [1] :
+                ['shell', 'shell-bext-patch', 'shell-nurbs-patch', 'shell-nurbs-patch-trimmed'].includes(kind) ? [1, 2] : []);
             const repeats = new Map<number, number>();
             for (const card of prefix.slice(0, rows.length - head)) {
                 const occurrence = repeats.get(card) || 0;

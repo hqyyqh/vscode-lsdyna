@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { isMeshKeyword } = require('../scanner/scannerContracts');
 const path = require('node:path');
 const { scanBlockLinesFromDisk } = require('./onDemandDefinitionScanner');
-const { keywordInputFormat, globalInputFormatFromKeywordLine } = require('../parser/inputFormat');
+const { isDeckHeader, keywordInputFormat, globalInputFormatFromKeywordLine } = require('../parser/inputFormat');
 const { parameterContextsForDocument, analyzeIntegerParameterValueAtLocation } = require('./projectReferenceIndex');
 const { DEFAULT_MAX_MATCHES, namespaceMatches, coverageGapMatches, occurrenceBinding,
     collectRegistryReferenceMatches } =
@@ -140,7 +140,7 @@ async function scanOnDemandReferences({ referenceIndex, fileIndexes, query,
             if (cancellationToken?.isCancellationRequested) return { ...result, cancelled: true };
             const keyword = String(sourceBlock.keyword || '').replace(/^\*/, '').toUpperCase()
                 .replace(/[+%\-]$/, '');
-            if (keyword === 'KEYWORD') {
+            if (isDeckHeader(keyword)) {
                 globalFormat = globalInputFormatFromKeywordLine(sourceBlock.rawKeyword || sourceBlock.keyword, globalFormat);
                 for (const [id, mode] of occurrenceFormats) occurrenceFormats.set(id,
                     globalInputFormatFromKeywordLine(sourceBlock.rawKeyword || sourceBlock.keyword, mode));

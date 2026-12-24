@@ -176,7 +176,9 @@ function clearMainDeckContextForDocument(documentPath) {
     return activeMainDeckContextSelector.clearDocument(documentPath);
 }
 
+export const mainDeckChanged = new vscode.EventEmitter();
 function refreshMainDeckContextUi(documentPath = null) {
+    mainDeckChanged.fire();
     if (hoverActionsState.statusDashboardRef && typeof hoverActionsState.statusDashboardRef.scheduleRefresh === 'function') {
         hoverActionsState.statusDashboardRef.scheduleRefresh();
     }

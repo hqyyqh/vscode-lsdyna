@@ -22,7 +22,7 @@ const { hasNativeFileReader } = require('./semantics/nativeFieldResolution');
 const { nativeKeywordReadContext } = require('./semantics/nativeFileReadContext');
 
 const {
-    globalInputFormatFromKeywordLine,
+    isDeckHeader, globalInputFormatFromKeywordLine,
     keywordInputFormat,
 } = require('./parser/inputFormat');
 
@@ -496,7 +496,7 @@ function createKeywordIdentityAccumulatorFactory(options: { schema?: any } = {})
             ? keywordLineText.toString('utf8')
             : String(keywordLineText || rawToken);
 
-        if (keyword === 'KEYWORD') {
+        if (isDeckHeader(keyword)) {
             globalInputFormat = globalInputFormatFromKeywordLine(line, globalInputFormat);
         }
 

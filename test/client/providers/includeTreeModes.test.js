@@ -11,10 +11,15 @@ describe('include tree layout preferences', () => {
         const root = node('root.k', undefined), two = node('sub/part2.k', 100), ten = node('sub/part10.k', 100);
         root.children = [ten, two, two]; provider.root = root;
         assert.deepEqual(provider.getChildren(root), [ten, two, two]);
+        provider.setShowSize(false);
+        provider.setShowSize(false);
+        assert.equal(two.description, '');
         provider.setSortMode('flat-size');
+        provider.setShowSize(false);
+        assert.equal(provider.showSize, true);
         const flatSize = provider.getChildren();
         assert.deepEqual(flatSize.map(n => path.basename(n.filePath)), ['part2.k', 'part10.k', 'root.k']);
-        assert.match(flatSize[0].description, /^• 100/);
+        assert.match(flatSize[0].description, /^· 100/);
         assert.equal(flatSize[0].relDir, 'sub');
         provider.setSortMode('flat-name');
         assert.deepEqual(provider.getChildren().map(n => path.basename(n.filePath)), ['part2.k', 'part10.k', 'root.k']);
@@ -35,7 +40,7 @@ describe('include tree layout preferences', () => {
         const rails = provider.getChildren().filter(item => item.label === 'Rail.k');
         assert.equal(rails[0].description, files[0].description + ' · Front/Left');
         assert.equal(rails[0].command, undefined);
-        assert.match(rails[1].description, /^Rear\/Left • 120/);
+        assert.match(rails[1].description, /^Rear\/Left · 120/);
         assert.equal(rails[1].relDir, 'Assembly/Rear/Left');
         provider.setSortMode('tree');
         const children = provider.getChildren(provider.root);

@@ -3,6 +3,7 @@
 const assert = require('assert');
 const path = require('path');
 const {
+    sameIncludeSearch,
     uniqueSearchPaths,
     localDeclaredSearchPaths,
     mergeEffectiveSearchPaths,
@@ -11,6 +12,14 @@ const {
 } = require('../../../src/core/project/includeSearchPathResolve');
 
 describe('includeSearchPathResolve', () => {
+    it('ignores later search directories but keeps changed precedence and new candidates uncertain', () => {
+        const base = path.resolve('base'), a = path.resolve('a'), b = path.resolve('b');
+        assert.ok(sameIncludeSearch([base, a], [base, b], 'wall.key', path.join(base, 'wall.key')));
+        assert.ok(!sameIncludeSearch([base, a], [base, b, a], 'wall.key', path.join(a, 'wall.key')));
+        assert.ok(!sameIncludeSearch([base], [base, b], 'missing.key'));
+        assert.ok(sameIncludeSearch([base, a], [base, a], 'missing.key'));
+    });
+
     it('uniqueSearchPaths keeps first order and drops dupes', () => {
         const a = path.normalize('/model/mats');
         const b = path.normalize('/model/load');

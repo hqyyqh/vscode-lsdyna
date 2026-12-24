@@ -1,3 +1,4 @@
+import { isDeckHeader } from '../parser/inputFormat';
 import { EntityQueryCache } from './entityQueryCache';
 const { createKeywordIdentityAccumulatorFactory } = require('../keywordDisplayIdentity');
 const { readBlockText } = require('../scanner/blockReader');
@@ -31,7 +32,7 @@ export async function populateEntityPageDisplay(snapshot: any, locations: any[],
         }
         const create = createKeywordIdentityAccumulatorFactory();
         for (const block of blocks) {
-            if (block.keyword === '*KEYWORD') create(block);
+            if (isDeckHeader(block.keyword)) create(block);
             const matches = wanted.get(block);
             if (!matches) continue;
             throwIfCancellationRequested(token);

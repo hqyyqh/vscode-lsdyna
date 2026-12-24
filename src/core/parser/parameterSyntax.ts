@@ -1,5 +1,8 @@
 import { keywordInputFormatOverride } from './inputFormat';
 
+// LS-DYNA folds parameter names for lookup. Source ranges and edits keep the original spelling.
+export const parameterKey = (name: string) => name.toUpperCase();
+
 export type ParameterValueType = 'R' | 'I' | 'C';
 export type ParameterCardFormat = 'fixed' | 'long-fixed' | 'comma' | 'whitespace';
 export type ParameterReferenceSyntax = 'ampersand' | 'bare';
@@ -253,7 +256,7 @@ function parseDescriptorText(
     const nameOffset = text.indexOf(name, text.indexOf(match[1]) + 1);
     return {
         name,
-        normalizedName: name, // Parameter identity is case-sensitive; only keyword/type tokens are folded.
+        normalizedName: parameterKey(name),
         parameterType,
         nameStart: absoluteStart + nameOffset,
         nameLength: name.length,
@@ -513,18 +516,21 @@ export function scanAmpersandParameterReferences(
     return references;
 }
 
+export const parameterNumberPattern = /(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?/;
+const expressionTokens = new RegExp(parameterNumberPattern.source + String.raw`|\b([A-Za-z_][A-Za-z0-9_]{0,8})\b`, 'g');
+
 export function scanBareParameterReferences(
     segment: ParameterExpressionSegment,
-    definedNames: ReadonlySet<string>,
+    definedNames: ReadonlySet<string> | null,
 ): ParsedParameterReference[] {
     const references: ParsedParameterReference[] = [];
-    const pattern = /\b([A-Za-z_][A-Za-z0-9_]{0,8})\b/g;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(segment.text)) !== null) {
+    for (const match of segment.text.matchAll(expressionTokens)) {
+        if (!match[1]) continue;
         const absoluteStart = segment.startChar + match.index;
         if (absoluteStart > 0 && segment.text[match.index - 1] === '&') continue;
         const name = match[1];
-        if (!definedNames.has(name)) continue;
+        if (definedNames && !definedNames.has(parameterKey(name)) || /^pi$/i.test(name) ||
+            /^\s*\(/.test(segment.text.slice(match.index + name.length))) continue;
         references.push({
             name,
             lineIndex: segment.lineIndex,

@@ -559640,31 +559640,8 @@
     ],
     "r": 1
   },
-  "KEYWORD_KEYWORD_ID": {
+  "KEYWORD_ID": {
     "c": [
-      [
-        {
-          "n": "MEMORY",
-          "p": 0,
-          "w": 10,
-          "h": "Memory size in units of words to be allocated.",
-          "t": "string"
-        },
-        {
-          "n": "MEMORY2",
-          "p": 10,
-          "w": 10,
-          "h": "For MPP, defines the memory allocation in words for each of the cores except the first core.",
-          "t": "string"
-        },
-        {
-          "n": "NCPU",
-          "p": 20,
-          "w": 10,
-          "h": "Number of CPUs \"n\" to be used during the analysis",
-          "t": "integer"
-        }
-      ],
       [
         {
           "n": "PROJECT",
@@ -559690,31 +559667,8 @@
       ]
     ]
   },
-  "KEYWORD_KEYWORD_JOBID": {
+  "KEYWORD_JOBID": {
     "c": [
-      [
-        {
-          "n": "MEMORY",
-          "p": 0,
-          "w": 10,
-          "h": "Memory size in units of words to be allocated.",
-          "t": "string"
-        },
-        {
-          "n": "MEMORY2",
-          "p": 10,
-          "w": 10,
-          "h": "For MPP, defines the memory allocation in words for each of the cores except the first core.",
-          "t": "string"
-        },
-        {
-          "n": "NCPU",
-          "p": 20,
-          "w": 10,
-          "h": "Number of CPUs \"n\" to be used during the analysis",
-          "t": "integer"
-        }
-      ],
       [
         {
           "n": "JOBNAME",

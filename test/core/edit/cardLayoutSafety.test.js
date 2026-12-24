@@ -78,11 +78,11 @@ describe('editor safety: complete card-layout inventory', () => {
 
     it('locks the complete generated-schema inventory used by this safety pass', () => {
         assert.strictEqual(Object.keys(fieldData).length, 8596);
-        assert.strictEqual(cards.length, 22535);
-        assert.strictEqual(nonEmptyCards.length, 22481);
+        assert.strictEqual(cards.length, 22533);
+        assert.strictEqual(nonEmptyCards.length, 22479);
         assert.strictEqual(
             nonEmptyCards.reduce((sum, { card }) => sum + card.length, 0),
-            129522,
+            129516,
         );
         assert.strictEqual(distinctLayouts.size, 469);
     });

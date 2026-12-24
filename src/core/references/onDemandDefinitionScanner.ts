@@ -7,7 +7,7 @@ const {
     resolveIntegerParameter,
 } = require('./parameterEnvironment');
 const {
-    globalInputFormatFromKeywordLine,
+    isDeckHeader, globalInputFormatFromKeywordLine,
     keywordInputFormat,
     stripKeywordInputFormatMarker,
 } = require('../parser/inputFormat');
@@ -428,7 +428,7 @@ function queryOnDemandDefinitionAtPosition({
     );
     for (const header of fileIndex.keywordBlocks) {
         if (!Number.isInteger(header.startLine) || header.startLine > block.startLine) continue;
-        if (normalizeKeyword(header.keyword) !== 'KEYWORD') continue;
+        if (!isDeckHeader(header.keyword)) continue;
         const headerText = lineAt(header.startLine);
         if (typeof headerText !== 'string') {
             return emptyDefinitionOrigin('incomplete', ['on-demand-format-header-unavailable']);
@@ -662,7 +662,7 @@ async function scanOnDemandDefinitions({
             contexts.map(context => [context, context.inputFormatMode || 'standard'])
         );
         for (const sourceBlock of fileIndex.keywordBlocks) {
-            if (normalizeKeyword(sourceBlock.keyword) === 'KEYWORD') {
+            if (isDeckHeader(sourceBlock.keyword)) {
                 const headerBlock = {
                     ...sourceBlock,
                     filePath: sourceBlock.filePath || filePath,

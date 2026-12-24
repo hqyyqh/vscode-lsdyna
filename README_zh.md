@@ -22,7 +22,7 @@
 ### 3 步开始使用
 
 1. **安装插件**：在 VS Code 插件市场搜索 DynaSense 并安装。
-2. **打开模型文件**：打开任意 .k、.key 或 .dyna 关键字文件（主文件或 Include 子文件均可）。
+2. **打开模型文件**。支持 .k、.key、.dyna、.asc、.dyn、.dynain 和无扩展名的 dynain 文件。可在“文件与图标”中关联其他文件类型或切换图标风格。默认图标基于 Seti，已手动选择的文件图标主题保持不变。
 3. **开始高效编辑**：
    - 输入 `*` 快速补全关键字及其卡片格式；
    - 鼠标悬停在字段上直接查看参数释义；
@@ -144,7 +144,7 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `lsdyna.additionalExtensions` | `[".k",".key",".dyna"]` | 作为 LS-DYNA 文件处理的其他扩展名。 |
+| `lsdyna.additionalExtensions` | `[]` | 旧版附加扩展名，打开文件后生效。要让资源管理器提前识别文件，请使用“管理文件关联”。 |
 | `lsdyna.ignoreFormattingKeywords` | `[]` | 不执行显式 LS-DYNA 格式化命令、Tab 智能对齐和字段注释补全的关键字或前缀。 |
 | `lsdyna.customValidKeywords` | `["*END","*TITLE","*CASE_BEGIN","*CASE_END"]` | 不会被报告为未知的其他有效关键字。请包含前导星号（例如 '`*END`'）；在末尾添加通配符（例如 '`*MAT_*`'）可匹配具有该前缀的全部关键字。也可通过悬停提示或快速修复添加。 |
 | `lsdyna.unknownKeywordSeverity` | `"warning"` | 不在内置库或自定义有效列表中的关键字所使用的诊断级别。不影响以 ** 开头的格式错误或小写关键字警告。 |

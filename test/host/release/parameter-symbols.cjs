@@ -108,32 +108,32 @@ exports.check = async (root, checks) => {
             assert.equal(saved.lineAt(4).text, record);
         }
         checks.push('standard-long-exact-fit-negated-overflow-and-multicursor-completion-boundaries');
-        const caseFile = path.join(root, 'workspace', 'case-sensitive.k');
+        const caseFile = path.join(root, 'workspace', 'mixed-case.k');
         const childFile = path.join(root, 'workspace', 'case-child.k');
-        fs.writeFileSync(caseFile, '*KEYWORD\n*PARAMETER\nRfoo,2\nRFOO,8\nRFoo,3\n*NODE\n1,&foo,&FOO,&Foo\n*INCLUDE\ncase-child.k\n*END');
+        fs.writeFileSync(caseFile, '*KEYWORD\n*PARAMETER\nRfoo,2\n*NODE\n1,&foo,&FOO,&Foo\n*INCLUDE\ncase-child.k\n*END');
         fs.writeFileSync(childFile, '*PARAMETER_EXPRESSION\nRsum,foo+FOO+Foo\n*NODE\n2,&foo,&FOO,&Foo\n*END');
         const caseDoc = await vscode.workspace.openTextDocument(caseFile);
         await vscode.window.showTextDocument(caseDoc);
         await vscode.commands.executeCommand('extension.scanIncludeTree');
         const childDoc = await vscode.workspace.openTextDocument(childFile);
         const fileKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
-        for (const [name, column, line] of [['foo', 4, 2], ['FOO', 9, 3], ['Foo', 14, 4]]) {
-            const at = new vscode.Position(6, column);
+        for (const [name, column, line] of [['foo', 4, 2], ['FOO', 9, 2], ['Foo', 14, 2]]) {
+            const at = new vscode.Position(4, column);
             const defs = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', caseDoc.uri, at);
             assert.deepEqual(defs.map(def => def.range.start.line), [line], name);
             const refs = await vscode.commands.executeCommand('vscode.executeReferenceProvider', caseDoc.uri, at);
-            assert.deepEqual(refs.filter(ref => ref.range.start.line === 6).map(ref => ref.range.start.character),
-                [column - 2], name);
+            assert.deepEqual(refs.filter(ref => ref.range.start.line === 4).map(ref => ref.range.start.character),
+                [2, 7, 12], name);
             const childDefs = await vscode.commands.executeCommand('vscode.executeDefinitionProvider',
                 childDoc.uri, new vscode.Position(3, column));
             assert.deepEqual(childDefs.map(def => [fileKey(def.uri.fsPath), def.range.start.line]),
                 [[fileKey(caseFile), line]], name);
             assert.deepEqual(refs.filter(ref => fileKey(ref.uri.fsPath) === fileKey(childFile)).map(ref =>
                 [ref.range.start.line, ref.range.start.character]),
-                [[1, 5 + (line - 2) * 4], [3, column - 2]], name);
-            await checkGroupRename(cdp, caseDoc, childDoc, at, name);
+                [[1, 5], [1, 9], [1, 13], [3, 2], [3, 7], [3, 12]], name);
+            await checkGroupRename(cdp, caseDoc, childDoc, at);
         }
-        checks.push('case-only-cross-file-parameter-definitions-references-and-group-rename-remain-distinct');
+        checks.push('mixed-case-cross-file-references-and-rename-share-one-definition');
     } finally {
         cdp.close();
         fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({ vscode: vscode.version,
@@ -142,11 +142,11 @@ exports.check = async (root, checks) => {
     }
 };
 
-async function checkGroupRename(cdp, caseDoc, childDoc, at, name) {
+async function checkGroupRename(cdp, caseDoc, childDoc, at) {
     const before = caseDoc.getText(), nested = childDoc.getText();
     await require('../../support/renamePreview.cjs').renameInWorkbench(cdp, caseDoc, at, 'newName');
-    assert.equal(caseDoc.getText(), before.replaceAll(name, 'newName'));
-    assert.equal(childDoc.getText(), nested.replaceAll(name, 'newName'));
+    assert.equal(caseDoc.getText(), before.replace(/foo/gi, 'newName'));
+    assert.equal(childDoc.getText(), nested.replace(/foo/gi, 'newName'));
     await vscode.commands.executeCommand('undo');
     assert.equal(caseDoc.getText(), before);
     assert.equal(childDoc.getText(), nested);

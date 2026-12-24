@@ -1,3 +1,6 @@
+import { parameterKey } from '../../../core/parser/parameterSyntax';
+import { displayPathLabels } from '../../../shared/displayPathLabels';
+import { commaRecordSpans } from '../../../core/edit/keywordRecordSerializer';
 import { getLsdynaConfigurationValue } from '../configuration';
 import { fieldScanBudget } from '../presentation/fieldLocation';
 import {
@@ -29,6 +32,7 @@ const {
 } = require('../../../core/parser/parameterSyntax');
 const vscode = require('vscode');
 const i18n = require('../../../core/i18n');
+const { normalizeMainDeckContextKey, projectRootFile } = require('../../../core/project/mainDeckContextSelection');
 const path = require('path');
 const { classifyKeywordLine, isKeywordCommentLine } = require('../../../core/parser/keywordLine');
 const includeScanner = require('../../../core/parser/includeScanner');
@@ -81,14 +85,16 @@ class LsdynaParameterCompletionProvider {
                 fieldEnd = fieldStart + width;
             }
         } else {
-            // Conversion templates are not source ranges for comma-delimited records.
-            if (!ampersand || text.includes(',')) return null;
+            if (!ampersand) return null;
             const fields = getCardFieldsForLine(document, position.line, 'completion');
-            const field = fields?.find(field => start > field.p && position.character <= field.p + field.w);
-            if (field) end = Math.min(end, field.p + field.w);
+            const spans = text.includes(',') ? commaRecordSpans(text) : null;
+            const field = spans ? fields?.[spans.findIndex(s => s.start < start && s.end >= position.character)] : fields?.find(field => start > field.p && position.character <= field.p + field.w);
+            if (field && !spans) end = Math.min(end, field.p + field.w);
             if (!field || !['integer', 'real', 'float', 'double'].includes(field.displayType ?? field.t) || fields.length === 1 && field.w >= 40) return null;
-            fieldStart = field.p;
-            fieldEnd = field.p + field.w;
+            if (!spans) {
+                fieldStart = field.p;
+                fieldEnd = field.p + field.w;
+            }
         }
         const result = await queryVisibleParameterCompletions(document, position, match[2] || match[4] || '', token);
         if (!current() || token?.isCancellationRequested || inlineEditChoiceSession || activeDocumentHasMultipleSelections(document)) return null;
@@ -98,10 +104,19 @@ class LsdynaParameterCompletionProvider {
                     ? 'parameterFileRequired' : 'parameterScopeUnavailable'), 4000);
             return new vscode.CompletionList([], true);
         }
+        const items = this.createItems(result.items, document, position, text, fieldStart, fieldEnd, start, end);
+        return new vscode.CompletionList(items, result.incomplete);
+    }
+
+    private createItems(rows, document, position, text, fieldStart, fieldEnd, start, end) {
+        const labels = displayPathLabels(rows.map(row => row.filePath).filter(Boolean));
         const fixedValue = Number.isFinite(fieldEnd) ? text.slice(fieldStart, fieldEnd).trim() : '';
         const replaceCell = /^-?&[A-Za-z0-9_]*$/.test(fixedValue);
-        const items = result.items.filter(item => ['I', 'R'].includes(item.parameterType)).map(row => {
-            const item = new vscode.CompletionItem(row.name, vscode.CompletionItemKind.Variable);
+        return rows.filter(item => ['I', 'R'].includes(item.parameterType)).map(row => {
+            const external = row.filePath && normalizeMainDeckContextKey(row.filePath) !== normalizeMainDeckContextKey(document.uri.fsPath);
+            const description = row.ambiguous ? i18n.get('parameterVaries') : external ? labels.get(row.filePath) : '';
+            const item = new vscode.CompletionItem(description ? { label: row.name, description } : row.name, vscode.CompletionItemKind.Variable);
+            item.sortText = (description ? '1' : '0') + row.name;
             if (replaceCell) {
                 const value = (fixedValue.startsWith('-') ? '-&' : '&') + row.name;
                 if (value.length > fieldEnd - fieldStart) return null;
@@ -128,7 +143,6 @@ class LsdynaParameterCompletionProvider {
             item.documentation = md;
             return item;
         }).filter(Boolean);
-        return new vscode.CompletionList(items, result.incomplete);
     }
 }
 
@@ -152,6 +166,19 @@ async function withParameterReferenceProgress(operation, token) {
     finally { clearTimeout(timer); finish(); subscription?.dispose(); cancellation.dispose(); }
 }
 
+export function intersectParameters(pages) {
+    const rest = pages.slice(1).map(page => new Map(page.items.map(row => [parameterKey(row.name), row])));
+    const items = [];
+    for (const row of pages[0].items) {
+        const peers = rest.map(page => page.get(parameterKey(row.name)));
+        if (peers.some(peer => peer?.parameterType !== row.parameterType)) continue;
+        items.push(row.filePath && peers.every(peer => peer.filePath && normalizeMainDeckContextKey(peer.filePath) === normalizeMainDeckContextKey(row.filePath) && peer.line === row.line &&
+            peer.value === row.value && peer.rawValue === row.rawValue) ? row :
+            { ...row, ambiguous: true, filePath: null, line: null, value: null, rawValue: '' });
+    }
+    return { items: items.slice(0, 200), incomplete: items.length > 200 || pages.some(page => page.incomplete) };
+}
+
 async function queryVisibleParameterCompletions(document, position, prefix, token) {
     return queryScopedParameters(document, position, { mode: 'parameter-completion', prefix }, token);
 }
@@ -160,8 +187,30 @@ async function queryScopedParameters(document, position, query, token) {
     if (!path.isAbsolute(document.uri.fsPath) || document.uri.scheme && document.uri.scheme !== 'file')
         return { status: 'unavailable', reasons: ['parameter-file-required'] };
     const main = getMainDeckContextForDocumentPath(document.uri.fsPath);
-    if (main.state === 'ambiguous' || !workspaceState.referenceQueryClient) return null;
     const client = workspaceState.referenceQueryClient;
+    if (!client) return null;
+    if (main.state === 'ambiguous') {
+        if (query.mode !== 'parameter-completion') return null;
+        const roots = main.candidates.map(projectRootFile);
+        const pages = [];
+        for (const rootFile of roots) {
+            if (token?.isCancellationRequested) return null;
+            const items = [];
+            let revision;
+            while (true) {
+                const page = await client.sourceAnalysis({ rootFile, scope: 'project', filePath: document.uri.fsPath,
+                    line: position.line, character: position.character, ...query, offset: items.length, revision }, token);
+                if (token?.isCancellationRequested || page?.status !== 'ready' || page.reasons?.length) return null;
+                items.push(...page.items);
+                if (!page.more) { pages.push({ items, incomplete: page.incomplete }); break; }
+                revision = page.revision;
+            }
+        }
+        const next = getMainDeckContextForDocumentPath(document.uri.fsPath);
+        if (next.state !== 'ambiguous' || workspaceState.referenceQueryClient !== client ||
+            JSON.stringify(next.candidates.map(projectRootFile)) !== JSON.stringify(roots)) return null;
+        return { status: 'ready', ...intersectParameters(pages) };
+    }
     const rootFile = main.project ? main.rootFile : document.uri.fsPath;
     const operation = queryToken => client.sourceAnalysis({ rootFile, scope: main.project ? 'project' : 'single-file',
         filePath: document.uri.fsPath, line: position.line, character: position.character, ...query }, queryToken);

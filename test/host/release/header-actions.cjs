@@ -145,7 +145,7 @@ exports.check = async (root, checks) => {
                 await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
                 await change;
                 const description=await evaluate(`document.querySelector('.view-${view}')?.closest('.pane-header')?.innerText`);
-                assert.ok(/主文件及其引用文件|Main deck and include files/.test(description),description);
+                assert.ok(/整个工程|Project/.test(description),description);
                 scopePickers.push({language,view,rows,description});
             }
             assert.deepEqual(rowsByView[0],rowsByView[1],'Entity and keyword scopes use identical labels');

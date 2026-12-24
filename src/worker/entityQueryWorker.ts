@@ -1,3 +1,5 @@
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { isDeckHeader } from '../core/parser/inputFormat';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { EntityIndexStore } from '../core/cache/entityIndexStore';
@@ -8,7 +10,7 @@ import { SqliteDefinitionIndex } from '../core/references/sqliteDefinitionIndex'
 import { SqliteReferenceIndex } from '../core/references/sqliteReferenceIndex';
 import { SqliteEntityPages } from '../core/references/sqliteEntityPages';
 import { ProgressiveEntityQueries } from './progressiveEntityQueries';
-import { assertIndexPayload, boundedIndexPage } from '../shared/indexPages';
+import { assertIndexPayload, boundedIndexPage, INDEX_PAGE_ROWS } from '../shared/indexPages';
 const { createIndexClient } = require('../client/services/indexClient');
 const { populateEntityPageDisplay } = require('../core/references/entityPageDisplay');
 const { normalizeIndexedEntityId } = require('../core/references/indexedEntityQuery');
@@ -76,6 +78,56 @@ export class EntityQueryWorker {
         return this.sourceAnalysis(request, token);
     }
 
+    private async parameterQuery(request, snapshot, token) {
+        const completion = request.mode === 'parameter-completion';
+        const inventory = request.mode === 'parameter-inventory';
+        const paged = inventory || completion && request.offset !== undefined;
+        if (paged && (!Number.isSafeInteger(request.offset) || request.offset < 0)) throw new TypeError('Invalid page offset');
+        if (!inventory && (
+            !Number.isSafeInteger(request.character) || request.character < 0 ||
+            (completion ? typeof request.prefix !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,8}$|^$/.test(request.prefix)
+                : typeof request.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,8}$/.test(request.name) ||
+                    typeof request.declaration !== 'boolean' || typeof request.references !== 'boolean' ||
+                    typeof request.includeDeclaration !== 'boolean'))) throw new TypeError('Invalid parameter query');
+        const hasUnscannedIncludes = request.scope === 'single-file' && [...snapshot.fileIndexes.values()].some((file: any) =>
+            file.keywordBlocks?.some(block => /^\*INCLUDE(?:_|$)/.test(block.keyword) &&
+                (!completion || block.startLine <= request.line)));
+        if (!inventory && (completion || !request.references) && hasUnscannedIncludes)
+            return { status: 'ready', items: [], reasons: ['parameter-project-context-unavailable'], incomplete: true };
+        const files = [...snapshot.fileIndexes].map(([file, index]) => ({ file, revision: index.sourceRevision }));
+        const revision = paged ? createHash('sha256').update(JSON.stringify([request.rootFile, request.scope,
+            request.mode, request.filePath, request.line, request.character, request.prefix,
+            snapshot.scanOptionsKey, files, snapshot.graph?.includeOccurrences])).digest('hex') : undefined;
+        if (paged && request.offset && revision !== request.revision) return { status: 'stale' };
+        let index = paged ? undefined : await this.service.indexAsync(snapshot, token);
+        const key = JSON.stringify([request.mode, revision ?? this.fallback.identity(index), request.filePath,
+            request.line, request.character, request.prefix, request.name, request.declaration, request.references, request.includeDeclaration]);
+        const cached = this.fallback.get(key);
+        if (!cached && paged && request.offset) return { status: 'stale' };
+        if (!cached) index ??= await this.service.indexAsync(snapshot, token);
+        const result = cached || (completion
+            ? await require('../core/references/visibleParameters').parameterCompletionPage(
+                index, request.filePath, request.line, request.character, request.prefix, token, true, paged ? Infinity : INDEX_PAGE_ROWS)
+            : await require('../core/references/parameterNavigation').parameterNavigation(index, snapshot.fileIndexes,
+                request, token, this.liveSource?.scanBlockLines));
+        if (!await (this.liveSource?.unchanged || entityFilesUnchanged)(files, token)) return { status: 'stale' };
+        if (paged) {
+            const { offset } = request;
+            const data = cached || await packParameterPages(result, revision, token);
+            if (!cached) this.fallback.set(key, data);
+            if (offset && !data.pages?.[offset]) return { status: 'stale' };
+            const items = data.pages ? JSON.parse(inflateRawSync(data.pages[offset]).toString()) : data.items;
+            const more = offset + items.length < data.count;
+            const retained = !more || !!this.fallback.get(key);
+            return assertIndexPayload({ ...data.header, items, more: more && retained,
+                incomplete: data.header.incomplete || hasUnscannedIncludes || !retained });
+        }
+        if (!cached) this.fallback.set(key, result);
+        const items = boundedIndexPage(result.items, { status: 'ready', ...result, items: [] });
+        return assertIndexPayload({ status: 'ready', ...result, items,
+            incomplete: result.incomplete || items.length !== result.items.length });
+    }
+
     async sourceAnalysis(request: any, token?: any) {
         if (!path.isAbsolute(request.rootFile || '') || !path.isAbsolute(request.filePath || '') ||
             !Number.isSafeInteger(request.line) || request.line < 0 ||
@@ -93,30 +145,8 @@ export class EntityQueryWorker {
             (request.mode === 'preview' ? ['curve', 'table'] : []);
         try {
         let snapshot = await this.loadStructure(request.rootFile, { singleFileOnly: request.scope === 'single-file', reconcileChanges: true }, token);
-        if (['parameter-completion', 'parameter-navigation'].includes(request.mode)) {
-            const completion = request.mode === 'parameter-completion';
-            if (!Number.isSafeInteger(request.character) || request.character < 0 ||
-                (completion ? typeof request.prefix !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,8}$|^$/.test(request.prefix)
-                    : typeof request.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,8}$/.test(request.name) ||
-                        typeof request.declaration !== 'boolean' || typeof request.references !== 'boolean' ||
-                        typeof request.includeDeclaration !== 'boolean')) throw new TypeError('Invalid parameter query');
-            if ((completion || !request.references) && request.scope === 'single-file' && [...snapshot.fileIndexes.values()].some((file: any) =>
-                file.keywordBlocks?.some(block => /^\*INCLUDE(?:_|$)/.test(block.keyword))))
-                return { status: 'ready', items: [], reasons: ['parameter-project-context-unavailable'], incomplete: true };
-            const index = await this.service.indexAsync(snapshot, token);
-            const key = JSON.stringify([request.mode, this.fallback.identity(index), request.filePath,
-                request.line, request.character, request.prefix, request.name, request.declaration, request.references, request.includeDeclaration]);
-            const result = this.fallback.get(key) || (completion
-                ? await require('../core/references/visibleParameters').parameterCompletionPage(
-                    index, request.filePath, request.line, request.character, request.prefix, token)
-                : await require('../core/references/parameterNavigation').parameterNavigation(index, snapshot.fileIndexes,
-                    request, token, this.liveSource?.scanBlockLines));
-            this.fallback.set(key, result);
-            if (!await (this.liveSource?.unchanged || entityFilesUnchanged)([...snapshot.fileIndexes].map(([file,index]:any)=>
-                ({file,revision:index.sourceRevision})),token)) return {status:'stale'};
-            const items = boundedIndexPage(result.items, { status: 'ready', ...result, items: [] });
-            return assertIndexPayload({ status: 'ready', ...result, items,
-                incomplete: result.incomplete || items.length !== result.items.length });
+        if (['parameter-completion', 'parameter-navigation', 'parameter-inventory'].includes(request.mode)) {
+            return await this.parameterQuery(request, snapshot, token);
         }
         if (request.mode === 'parameters') {
             if (!Array.isArray(request.fields) || request.fields.length > 200) throw new TypeError('Invalid parameter page');
@@ -198,7 +228,7 @@ export class EntityQueryWorker {
                                 lines.set(number, line);
                             }
                         }, token, { endLine: Math.min(block.endLine, request.line + 199) });
-                    for (const header of fileIndex.keywordBlocks) if (header.keyword === '*KEYWORD' && header.startLine <= request.line)
+                    for (const header of fileIndex.keywordBlocks) if (isDeckHeader(header.keyword) && header.startLine <= request.line)
                         lines.set(header.startLine, header.rawKeyword || header.keyword);
                     resolved = read.complete ? require('../core/references/onDemandDefinitionScanner').queryOnDemandDefinitionAtPosition({
                         referenceIndex, fileIndex, filePath: request.filePath, position: { line: request.line, character: request.character || 0 },
@@ -436,4 +466,20 @@ export class EntityQueryWorker {
         await this.progressive?.clear();
         await this.tail; this.service.clear(); this.fallback.clear(); await this.store?.close();
     }
+}
+
+// Keep large inventories within the existing cache budget without rescanning the deck per page.
+async function packParameterPages({ items, ...metadata }, revision, token) {
+    const header = { ...metadata, status: 'ready', revision, more: false, items: [] };
+    const count = items.length;
+    const pages: Record<number, Buffer> = {};
+    for (let offset = 0; offset < count;) {
+        const rows = boundedIndexPage(items.slice(offset, offset + INDEX_PAGE_ROWS), header);
+        if (rows.length === count) return { header, count, items };
+        pages[offset] = deflateRawSync(JSON.stringify(rows), { level: 1 });
+        offset += rows.length;
+        await new Promise(resolve => setImmediate(resolve));
+        throwIfCancellationRequested(token);
+    }
+    return { header, count, pages: count ? pages : undefined, items: [] };
 }

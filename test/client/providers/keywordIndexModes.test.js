@@ -733,7 +733,7 @@ describe('keyword sidebar on-demand work', () => {
             for (const language of ['en', 'zh-cn']) {
                 vscodeMock.workspace.getConfiguration = () => ({ get: (key, fallback) => key === 'language' ? language : fallback });
                 i18n.updateLanguage(); provider.refresh();
-                assert(view.message.includes(i18n.get('keywordIndexScopeCurrentFile')));
+                assert.equal(view.description, i18n.get('keywordIndexScopeCurrentFile'));
                 assert.equal(provider.roots[0].description, language === 'en' ? 'Types 1 · Blocks 1' : '1 种 · 1 块');
                 for (const count of [0, 1, 2]) assert.equal(i18n.get('keywordIndexCategorySummary', count, count),
                     language === 'en' ? `Keywords: ${count} · Blocks: ${count}` : `${count} 个关键字 · ${count} 个块`);
@@ -945,14 +945,14 @@ describe('project selection during keyword session opening', () => {
 });
 
 describe('keyword index title menu', () => {
-    it('uses explicit title pickers and keeps refresh/follow in overflow', () => {
+    it('keeps refresh and scope on the toolbar and layout and follow in overflow', () => {
         const manifest = require('../../../package.json');
         const actions = manifest.contributes.menus['view/title'].filter(item => item.when.includes('view == lsdynaKeywordIndex'));
         assert.ok(actions.length > 0);
-        for (const command of ['extension.keywordIndexChooseLayout', 'extension.keywordIndexChooseScope'])
+        for (const command of ['extension.keywordIndexRefresh', 'extension.keywordIndexChooseScope'])
             assert.ok(actions.some(item => item.command === command && item.group.startsWith('navigation@')));
-        assert.ok(actions.some(item => item.command === 'extension.keywordIndexRefresh' && !item.group.startsWith('navigation@')));
-        assert.ok(manifest.contributes.commands.some(item => item.command === 'extension.keywordIndexChooseLayout'));
+        assert.ok(actions.some(item => item.command === 'extension.keywordIndexChooseLayout' && !item.group.startsWith('navigation@')));
+        assert.ok(actions.some(item => item.command === 'extension.keywordIndexToggleFollow' && item.group.startsWith('1_view')));
         for (const mode of ['Category', 'Order', 'Alphabetical'])
             assert.ok(!actions.some(item => item.command === 'extension.keywordIndexCycle' + mode));
     });

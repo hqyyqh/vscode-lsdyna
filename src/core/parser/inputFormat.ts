@@ -21,6 +21,10 @@ export function keywordInputFormatOverride(keywordLine: string): KeywordInputFor
     return null;
 }
 
+export function isDeckHeader(token: string): boolean {
+    return /^\*?KEYWORD(?:_ID|_JOBID)?[+%\-]?$/i.test(token);
+}
+
 /**
  * Applies deck-header input controls.  LONG concerns input and is deliberately
  * independent from the structured-deck output mode: Y/K read long, S reads
@@ -31,8 +35,7 @@ export function globalInputFormatFromKeywordLine(
     priorMode: KeywordInputFormatMode = 'standard',
 ): KeywordInputFormatMode {
     const text = String(keywordLine || '').trim();
-    const token = (text.split(/[\s,]/)[0] || '').replace(/[+%\-]$/, '');
-    if (!/^\*KEYWORD$/i.test(token)) return priorMode;
+    if (!text.startsWith('*') || !isDeckHeader(text.split(/[\s,]/)[0])) return priorMode;
     if (/\bLONG\s*=\s*[YK]\b/i.test(text)) return 'long';
     if (/\bLONG\s*=\s*S\b/i.test(text)) return 'standard';
     if (/\bI10\s*=\s*Y\b/i.test(text)) return 'i10';

@@ -2,7 +2,7 @@ import { registerProjectCommands } from './registerProjectCommands';
 import { getActiveUri } from '../presentation/documentLinks';
 import { refreshCurrentEntityQueryAfterProjectScan } from '../navigation/entityQueries';
 import { entityBudget, hoverActionsState, isLsdynaUri, normalizeSnapshotRootKey, workspaceState } from '../workspace';
-import { getLsdynaConfigurationValue } from '../configuration';
+import { workspaceDeckPatterns } from '../../services/deckFiles';
 import { LsdynaFileDecorationProvider } from '../presentation/fileActions';
 import { searchFileFromPaths } from '../navigation/parameterCompletion';
 import { activeProjectCacheEpoch, handleClearProjectIndexCachesCommand, prepareReferenceDirectory } from './projectCache';
@@ -155,16 +155,14 @@ export async function registerProjectLifecycle({
     const workspaceWatcherManager = createWorkspaceWatcherManager({
         createWatcher: glob => vscode.workspace.createFileSystemWatcher(glob),
         onFileEvent: uri => {
-            if (uri?.fsPath) markEntityReferenceQueriesStaleForFile(uri.fsPath);
+            if (!isLsdynaUri(uri)) return;
+            markEntityReferenceQueriesStaleForFile(uri.fsPath);
             invalidateChangedProjectRoots(uri);
             refreshActiveIncludeDecorations();
         },
-        logWarning: message => logDebug(message),
     });
     views.workspaceWatcherManager = workspaceWatcherManager;
-    workspaceWatcherManager.rebuild(
-        getLsdynaConfigurationValue('additionalExtensions', ['.k', '.key', '.dyna', '.asc'])
-    );
+    workspaceWatcherManager.rebuild(workspaceDeckPatterns().include);
     context.subscriptions.push(workspaceWatcherManager);
     context.subscriptions.push(
         vscode.workspace.onDidChangeTextDocument(event => {

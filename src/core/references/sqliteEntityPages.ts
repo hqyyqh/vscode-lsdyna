@@ -1,3 +1,4 @@
+import { isDeckHeader } from '../parser/inputFormat';
 import { createHash } from 'node:crypto';
 import { EntityIndexStore } from '../cache/entityIndexStore';
 import { entityFilesUnchanged } from '../cache/entityFileRevision';
@@ -109,7 +110,7 @@ export class SqliteEntityPages {
             await this.store.appendFacts(build, [{ section: 'envelope', ordinal: 0, payload: envelope }], token);
             const directives = new Map<string, any[]>();
             for (const [file, index] of snapshot.fileIndexes)
-                directives.set(file, (index.keywordBlocks || []).filter(block => block.keyword === '*KEYWORD'));
+                directives.set(file, (index.keywordBlocks || []).filter(block => isDeckHeader(block.keyword)));
             for (const [role, rows] of [['definition', definitions], ['reference', references]] as const) {
                 let batch = [], bytes = 0;
                 for (let ordinal = 0; ordinal < rows.length; ordinal++) {
@@ -120,7 +121,7 @@ export class SqliteEntityPages {
                     const block = blocks[high];
                     // KEYWORD format directives are small and preserve state across multiple format changes.
                     const displayBlocks = (directives.get(location.filePath) || []).filter(item => item.startLine <= location.line);
-                    if (block && location.line <= block.endLine && block.keyword !== '*KEYWORD') displayBlocks.push(block);
+                    if (block && location.line <= block.endLine && !isDeckHeader(block.keyword)) displayBlocks.push(block);
                     const row = { section: role, ordinal, payload: { location, blocks: displayBlocks } };
                     const size = Buffer.byteLength(JSON.stringify(row));
                     if (batch.length && bytes + size > 128 * 1024) {

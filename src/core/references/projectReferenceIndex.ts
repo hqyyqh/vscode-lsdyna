@@ -1,6 +1,8 @@
+import { parameterKey } from '../parser/parameterSyntax';
 'use strict';
 
 const path = require('path');
+const { sameIncludeSearch, localDeclaredSearchPaths, inheritedPathsForChild, mergeEffectiveSearchPaths } = require('../project/includeSearchPathResolve');
 const {
     createParameterRuntimeState,
     enterParameterFile,
@@ -81,6 +83,7 @@ function emptyReferenceIndex(files = []) {
         onDemandTargetKinds: new Set(DEFAULT_DEFINITION_COVERAGE.onDemandTargetKinds),
         onDemandTargetDefinitions: new Set(DEFAULT_DEFINITION_COVERAGE.onDemandTargetDefinitions),
         completenessReasons: [],
+        includeIssues: new Map(),
         files,
         occurrenceCount: 0,
         parameterContextsByFile: new Map(),
@@ -382,20 +385,29 @@ function recordParameterPoint(
 
 function* buildOccurrenceAwareIndex(index, snapshot, fileIndexes) {
     const occurrencesByParent = groupOccurrencesByParent(snapshot.graph);
-    const visitCountsByFile = new Map();
+    const visited = new Set(), failed = new Set(snapshot.failedFiles);
     const parameterState = createParameterRuntimeState();
     const nativeEmState = require('../semantics/nativeEmReadState').createNativeEmReadState();
 
     function* visit(filePath, context, ancestry) {
         yield;
         index.occurrenceCount += 1;
-        const priorVisitCount = visitCountsByFile.get(filePath) || 0;
-        visitCountsByFile.set(filePath, priorVisitCount + 1);
-        const reusedOccurrenceSearchContext = priorVisitCount > 0;
         const fileIndex = getFileIndex(fileIndexes, filePath);
+        // The graph stores one resolution per file. Compare the actual ordered PATH list
+        // for this visit, independently of LOCAL bindings and the traversal order.
+        const fileDir = path.dirname(filePath);
+        const paths = { inheritedPaths: context.inheritedPaths,
+            localDeclaredPaths: localDeclaredSearchPaths({ fileDir, pathEntries: fileIndex?.pathEntries }) };
+        const inheritedPaths = inheritedPathsForChild(paths);
+        const indexed = snapshot.effectiveSearchPathsByFile?.get(filePath);
+        const actual = mergeEffectiveSearchPaths({ fileDir, ...paths });
+        const changedPaths = indexed ? actual.length !== indexed.length || actual.some((dir, i) => dir !== indexed[i])
+            : visited.has(filePath);
+        visited.add(filePath);
         if (!fileIndex) nativeEmState.invalidate('native-em-file-index-unavailable');
         let nativeInputFormat = context.inputFormatMode;
         const runtimeParameterContext = {
+            firstMissingLine: index.includeIssues.size ? -1 : Infinity,
             occurrenceId: context.occurrencePath.join(' > '),
             occurrencePath: [...context.occurrencePath],
             occurrencePathLabels: [...context.occurrencePathLabels],
@@ -465,20 +477,16 @@ function* buildOccurrenceAwareIndex(index, snapshot, fileIndexes) {
             }
             if (action.type === 'parameter') {
                 applyParameterEvent(parameterState, action.event);
+                const key = action.event.type === 'definition' ? parameterKey(action.event.name) : undefined;
                 const point = recordParameterPoint(
-                    index,
-                    filePath,
-                    runtimeParameterContext,
-                    action.lineIndex,
-                    parameterState,
-                    action.event.type === 'definition' ? [action.event.name] : []
+                    index, filePath, runtimeParameterContext, action.lineIndex, parameterState, key ? [key] : []
                 );
                 if (Number.isInteger(action.event.availableLine)) Object.assign(point, { availableLine: action.event.availableLine,
                     availableCharacter: action.event.availableCharacter ?? 0 });
                 // A global redefinition can be accepted while a LOCAL binding masks it.
                 const declared = action.event.local
-                    ? parameterState.localFrames[parameterState.localFrames.length - 1]?.bindings.get(action.event.name)
-                    : parameterState.globals.get(action.event.name);
+                    ? parameterState.localFrames[parameterState.localFrames.length - 1]?.bindings.get(key)
+                    : parameterState.globals.get(key);
                 if (action.event.type === 'definition' && declared?.filePath && declared.definitionLine === action.lineIndex &&
                     declared.sequence === action.event.sequence && declared.occurrenceId === runtimeParameterContext.occurrenceId)
                     Object.assign(point, { definitionBinding: declared });
@@ -504,46 +512,30 @@ function* buildOccurrenceAwareIndex(index, snapshot, fileIndexes) {
             const edge = action.edge;
             const childPath = edge.filePath;
             const childReasons = [...context.uncertaintyReasons];
-            if (reusedOccurrenceSearchContext) {
-                childReasons.push('occurrence-search-path-unavailable');
+            const uncertainPath = changedPaths && !(indexed && sameIncludeSearch(indexed, actual, edge.fileName, edge.missing ? undefined : childPath));
+            const pathIssue = edge.parameterizedFileName || /&[A-Za-z_][A-Za-z0-9_-]{0,8}/.test(edge.fileName || '')
+                ? 'parameterized-include-unresolved'
+                : uncertainPath && !path.isAbsolute(edge.fileName || '') ? 'occurrence-search-path-unavailable' : '';
+            if (pathIssue) childReasons.push(pathIssue);
+            const cycle = ancestry.includes(childPath) || edge.cycle;
+            const reason = edge.missing ? 'missing-include' : cycle ? 'include-cycle' : !childPath ? 'include-read-order-unavailable' : '';
+            const issue = pathIssue || reason || (failed.has(childPath) ? 'project-scan-unavailable' : '');
+            if (issue) {
+                runtimeParameterContext.firstMissingLine = Math.min(runtimeParameterContext.firstMissingLine, action.lineIndex);
+                index.includeIssues.set(JSON.stringify([filePath, edge.lineIndex, issue]), {
+                    kind: 'include', reason: issue, filePath, line: edge.lineIndex ?? action.lineIndex, name: edge.fileName,
+                });
             }
-            if (edge.parameterizedFileName || /&[A-Za-z_][A-Za-z0-9_-]{0,8}/.test(edge.fileName || '')) {
-                childReasons.push('parameterized-include-unresolved');
-            }
-            if (edge.missing) {
-                nativeEmState.invalidate('missing-include');
-                childReasons.push('missing-include');
-                index.completenessReasons.push('missing-include');
-                index.unresolvedCurves.push({
-                    kind: 'unknownCurveDefinition',
+            if (reason) {
+                nativeEmState.invalidate(reason);
+                if (edge.missing) index.completenessReasons.push(reason);
+                const unresolved = {
                     occurrenceId: edge.occurrenceId,
                     occurrencePath: [...context.occurrencePath, edge.occurrenceId],
-                    uncertaintyReasons: [...new Set(childReasons)],
-                });
-                index.unresolvedTables.push({
-                    kind: 'unknownTableDefinition',
-                    occurrenceId: edge.occurrenceId,
-                    occurrencePath: [...context.occurrencePath, edge.occurrenceId],
-                    uncertaintyReasons: [...new Set(childReasons)],
-                });
-                continue;
-            }
-            if (!childPath) { nativeEmState.invalidate('include-read-order-unavailable'); continue; }
-            if (ancestry.includes(childPath) || edge.cycle) {
-                nativeEmState.invalidate('include-cycle');
-                childReasons.push('include-cycle');
-                index.unresolvedCurves.push({
-                    kind: 'unknownCurveDefinition',
-                    occurrenceId: edge.occurrenceId,
-                    occurrencePath: [...context.occurrencePath, edge.occurrenceId],
-                    uncertaintyReasons: [...new Set(childReasons)],
-                });
-                index.unresolvedTables.push({
-                    kind: 'unknownTableDefinition',
-                    occurrenceId: edge.occurrenceId,
-                    occurrencePath: [...context.occurrencePath, edge.occurrenceId],
-                    uncertaintyReasons: [...new Set(childReasons)],
-                });
+                    uncertaintyReasons: [...new Set([...childReasons, reason])],
+                };
+                index.unresolvedCurves.push({ kind: 'unknownCurveDefinition', ...unresolved });
+                index.unresolvedTables.push({ kind: 'unknownTableDefinition', ...unresolved });
                 continue;
             }
 
@@ -562,6 +554,7 @@ function* buildOccurrenceAwareIndex(index, snapshot, fileIndexes) {
             childReasons.push(...transformState.reasons);
             const globalChangeStart = parameterState.globalChanges.length;
             yield* visit(childPath, {
+                inheritedPaths,
                 occurrenceId: edge.occurrenceId,
                 occurrencePath: [...context.occurrencePath, edge.occurrenceId],
                 occurrencePathLabels: [...context.occurrencePathLabels, occurrenceLabel],
@@ -573,6 +566,8 @@ function* buildOccurrenceAwareIndex(index, snapshot, fileIndexes) {
                 offsetDepths: transformState.offsetDepths,
                 inputFormatMode: edge.inputFormatOverride || nativeInputFormat,
             }, [...ancestry, childPath]);
+            if (index.includeIssues.size) runtimeParameterContext.firstMissingLine =
+                Math.min(runtimeParameterContext.firstMissingLine, action.lineIndex);
             yield recordParameterPoint(
                 index,
                 filePath,
@@ -921,7 +916,7 @@ function resolveParameterReferenceAtLocation(referenceIndex, referenceValue, opt
             reasons.add(reason);
         }
         const expressionResult = referenceValue.expression
-            ? require('./parameterExpression').evaluateParameterExpression(referenceValue.expression, name => point.bindings.get(name)) : null;
+            ? require('./parameterExpression').evaluateParameterExpression(referenceValue.expression, name => point.bindings.get(parameterKey(name))) : null;
         const result = expressionResult
             ? expressionResult.resolved && options?.allowRealValue !== true && !Number.isSafeInteger(expressionResult.value)
                 ? { resolved: false, reason: 'parameter-value-unsafe' } : expressionResult

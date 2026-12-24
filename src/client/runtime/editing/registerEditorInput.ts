@@ -20,7 +20,7 @@ import { handleLineCommentToggle } from './lineComments';
 import { handleCardCellDelete, handleCardCellPostEdit, handleCardCellType } from './cellEditing';
 const vscode = require('vscode');
 const i18n = require('../../../core/i18n');
-const { clearCardCellTypingSession } = require('../../services/cardCellEditSession');
+const { clearCardCellTypingSession, cardCellTypingSessions } = require('../../services/cardCellEditSession');
 const { planAutomaticAlignment } = require('../../../core/edit/cardLineAlignment');
 
 // Navigation, deletion and typing must observe the preceding edit's actual selection.
@@ -82,7 +82,12 @@ export async function registerEditorInput({ context, changeMarksController }) {
         ),
         vscode.commands.registerCommand(
             'extension.lsdynaCancelInlineEditChoice',
-            (sessionId = null) => cancelInlineEditChoiceSession(sessionId),
+            (sessionId = null) => {
+                if (!sessionId?.dismissParameter) return cancelInlineEditChoiceSession(sessionId);
+                const session = cardCellTypingSessions.get(vscode.window.activeTextEditor?.document);
+                if (session) delete session.suggest;
+                return vscode.commands.executeCommand('hideSuggestWidget');
+            },
         ),
         vscode.workspace.onDidChangeTextDocument(event => {
             void handleCardCellPostEdit(event);

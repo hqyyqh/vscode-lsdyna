@@ -1,32 +1,7 @@
 'use strict';
 
-const DEFAULT_WORKSPACE_SEARCH_EXTENSIONS = ['.k', '.key', '.dyna'];
-
 function isSafeReferenceId(value) {
     return Number.isSafeInteger(value) && value > 0;
-}
-
-function normalizeWorkspaceSearchExtensions(values) {
-    const source = Array.isArray(values) ? values : DEFAULT_WORKSPACE_SEARCH_EXTENSIONS;
-    const normalized = [];
-    const seen = new Set();
-    for (const value of source) {
-        const suffix = String(value || '').trim().replace(/^\.+/, '').toLowerCase();
-        if (!/^[a-z0-9][a-z0-9._-]*$/.test(suffix)) continue;
-        const extension = `.${suffix}`;
-        if (seen.has(extension)) continue;
-        seen.add(extension);
-        normalized.push(extension);
-    }
-    return normalized.length > 0
-        ? normalized
-        : [...DEFAULT_WORKSPACE_SEARCH_EXTENSIONS];
-}
-
-function buildWorkspaceSearchFilesToInclude(values) {
-    return normalizeWorkspaceSearchExtensions(values)
-        .map(extension => `**/*${extension}`)
-        .join(',');
 }
 
 function effectiveWorkspaceSearchId(referenceValue, analysis = null) {
@@ -61,10 +36,7 @@ function shouldOfferWorkspaceReferenceSearch(referenceValue, analysis, candidate
 }
 
 module.exports = {
-    DEFAULT_WORKSPACE_SEARCH_EXTENSIONS,
-    buildWorkspaceSearchFilesToInclude,
     effectiveWorkspaceSearchId,
-    normalizeWorkspaceSearchExtensions,
     shouldOfferWorkspaceReferenceSearch,
 };
 

@@ -1,4 +1,5 @@
 import { loadKeywordSchema, lookupKeywordSchema, type KeywordSchema } from './keywordSchema';
+import { keywordExtension } from './keywordRecognition';
 import { contactKeywordParts } from './contactKeywordName';
 
 export type ManualMatchKind = 'exact' | 'section' | 'approximate';
@@ -24,6 +25,8 @@ export function classifyManualMatch(
     const matched = normalizeKeywordName(matchedKeyword);
     if (!requested || !matched) return 'approximate';
     if (requested === matched) return 'exact';
+    const extension = keywordExtension(requested);
+    if (extension && !extension.invalid && extension.section === matched) return 'section';
     let schema: KeywordSchema;
     try {
         schema = loadKeywordSchema();

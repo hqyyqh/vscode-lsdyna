@@ -9,23 +9,37 @@ const edge = (fromFile, filePath, line, occurrenceId) => ({ fromFile, filePath, 
 const query = (data, opts = {}, token, reader) => parameterNavigation(data.index, data.fileIndexes,
     { filePath: root, line: 1, character: 2, name: 'base', declaration: true, references: true,
         includeDeclaration: true, ...opts }, token, reader || data.scanBlockLines);
+describe('parameter inventory coverage', () => {
+    it('points an unreadable child back to the source include without calling it missing', async () => {
+        const { buildProjectReferenceIndex } = require('../../../out/core/references/projectReferenceIndex');
+        const data = await parameterProject(root, new Map([[root, '*INCLUDE\nchild.k\n*NODE\n1,&base,0,0']]));
+        data.index = buildProjectReferenceIndex({ rootFile: root, fileIndexes: data.fileIndexes, failedFiles: [child],
+            graph: { includeOccurrences: [edge(root, child, 0, 'child')] } });
+        const result = await query(data, { mode: 'parameter-inventory' });
+        assert.deepEqual(result.reasons, ['project-scan-unavailable']);
+        const issue = result.items.find(row => row.kind === 'include');
+        assert.deepEqual([issue.filePath, issue.line, issue.name], [root, 1, 'child.k']);
+        assert.ok(result.items.find(row => row.kind === 'use').uncertain);
+    });
+});
+
 describe('parameter references by name and definitions by effective binding', () => {
-    it('separates case-only names across files, bare expressions and ampersand references', async () => {
+    it('unifies case variants across files, bare expressions and ampersand references', async () => {
         const data = await parameterProject(root, new Map([[root,
             '*PARAMETER\nRfoo,2\nRFOO,8\n*INCLUDE\nchild.k\n*END'], [child,
             '*PARAMETER_EXPRESSION\nRsum,foo+FOO\n*NODE\n1,&foo,&FOO,0\n*END']]),
         [edge(root, child, 3, 'child')]);
-        for (const [name, declarationLine, column] of [['foo', 1, 6], ['FOO', 2, 10]]) {
+        for (const [name, column] of [['foo', 6], ['FOO', 10]]) {
             const definition = await query(data, { filePath: child, line: 1, character: column,
                 name, declaration: false, references: false });
             assert.equal(definition.incomplete, false);
-            assert.deepEqual(definition.items.map(row => [row.filePath, row.line]), [[root, declarationLine]]);
+            assert.deepEqual(definition.items.map(row => [row.filePath, row.line]), [[root, 1]]);
             const refs = await query(data, { name });
             assert.deepEqual(refs.items.map(row => [row.filePath, row.line, row.startCharacter]),
-                [[root, declarationLine, 1], [child, 1, column - 1], [child, 3, name === 'foo' ? 2 : 7]]);
+                [[root, 1, 1], [root, 2, 1], [child, 1, 5], [child, 1, 9], [child, 3, 2], [child, 3, 7]]);
         }
         const missing = await query(data, { filePath: child, line: 3, character: 4,
-            name: 'Foo', declaration: false, references: false });
+            name: 'Other', declaration: false, references: false });
         assert.equal(missing.incomplete, true);
         assert.deepEqual(missing.items, []);
     });
@@ -117,7 +131,7 @@ describe('parameter references by name and definitions by effective binding', ()
         const definition = await query(data, { filePath: leaf, line: 3, character: 4, declaration: false, references: false });
         assert.equal(definition.incomplete, true); assert.deepEqual(definition.items, []);
         const visible = await visibleParameters(data.index, leaf, 3, 4);
-        assert.equal(new Set(visible.scopes.map(scope => parameterBindingId(scope.get('base')))).size, 2);
+        assert.equal(new Set(visible.scopes.map(scope => parameterBindingId(scope.get('BASE')))).size, 2);
         assert.ok(visible.reasons.includes('occurrence-search-path-unavailable'));
     });
     it('deduplicates shared physical locations and preserves definition alternatives', async () => {
@@ -171,7 +185,7 @@ describe('parameter references by name and definitions by effective binding', ()
         assert.deepEqual((await query(data, { includeDeclaration: false })).items.map(row => row.line), [3]);
     });
     it('marks a truncated definition alternatives page as incomplete too', async () => {
-        const contexts = Array.from({ length: 1001 }, (_, n) => ({ timeline: [], initialBindings: new Map([['base', {
+        const contexts = Array.from({ length: 1001 }, (_, n) => ({ timeline: [], initialBindings: new Map([['BASE', {
             name: 'base', filePath: path.resolve(`origin-${n}.k`), occurrenceId: String(n), definitionLine: 1,
             definitionStart: 1, definitionLength: 4, sequence: 0,
         }]]) }));

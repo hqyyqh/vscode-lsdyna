@@ -16,7 +16,7 @@ const nativeFileLayout = require("../semantics/catalogNativeFileLayout");
 const { parseNumericInput } = require('./referenceInputValue');
 const { evaluatePredicate } = require('../semantics/predicateEvaluator');
 const {
-    globalInputFormatFromKeywordLine,
+    isDeckHeader, globalInputFormatFromKeywordLine,
     keywordInputFormat,
 } = require('../parser/inputFormat');
 
@@ -971,7 +971,7 @@ async function scanRegistryReferenceOccurrencesFromFileIndex(
         }
         result.scannedBlocks += 1;
         const rawKeyword = String(block.rawKeyword || block.keyword || '');
-        if (normalizeKeyword(block.keyword) === 'KEYWORD') {
+        if (isDeckHeader(block.keyword)) {
             globalFormatMode = globalInputFormatFromKeywordLine(rawKeyword, globalFormatMode);
             continue;
         }

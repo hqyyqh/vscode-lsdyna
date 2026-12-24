@@ -1,5 +1,11 @@
 export const keywordOptions = {
     'zh-cn': {
+        subcaseBegin: '子工况 {0} 开始',
+        subcaseEnd: '子工况 {0} 结束',
+        subcycleParameters: 'K = {0}（最大与最小时间步之比的上限）  \nL = {1}（外力计算间隔，单位为时间步）',
+        invalidSubcycle: 'K 和 L 的取值限于 1、2、4、8、16、32、64，且 L 不能大于 K。',
+        headerProjectPrefix: '用 PROJECT、NUM 和 STAGE 组成输出文件名前缀。',
+        headerJobPrefix: '指定输出文件名前缀。',
         keywordOptionsCodeLens: '$(gear) 关键字管理器',
         keywordOptionsCodeLensWithSummary: '$(gear) 关键字管理器：{0}',
         keywordOptionNone: '无',
@@ -161,6 +167,12 @@ export const keywordOptions = {
         keywordManagerReasonDynamicUnavailable: '当前条件和卡片结构不支持安全编辑。',
     },
     'en': {
+        subcaseBegin: 'Start of subcase {0}',
+        subcaseEnd: 'End of subcase {0}',
+        subcycleParameters: 'K = {0} (maximum time step ratio)  \nL = {1} (external force evaluation interval in time steps)',
+        invalidSubcycle: 'Choose K and L from 1, 2, 4, 8, 16, 32, or 64. L must not exceed K.',
+        headerProjectPrefix: 'Combine PROJECT, NUM, and STAGE to form the output file name prefix.',
+        headerJobPrefix: 'Set the output file name prefix.',
         keywordOptionsCodeLens: '$(gear) Keyword Manager',
         keywordOptionsCodeLensWithSummary: '$(gear) Keyword Manager: {0}',
         keywordOptionNone: 'None',

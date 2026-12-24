@@ -201,6 +201,11 @@ function validateManifestLocalization(manifest, errors) {
     for (const [name, color] of Object.entries(manifest.contributes.colors || {})) {
         requireLocalized(color.description, `contributes.colors.${name}.description`);
     }
+    for (const key of ['iconThemes', 'productIconThemes']) {
+        for (const [index, theme] of (manifest.contributes[key] || []).entries()) {
+            requireLocalized(theme.label, `contributes.${key}[${index}].label`);
+        }
+    }
 }
 
 module.exports = { flatJsonKeysWithoutDuplicates, validateParallelMessages, validateRuntimeLocalization, validateManifestLocalization };

@@ -24,6 +24,14 @@ function sortProjectsByRoot(projects) {
 function createMainDeckContextSelector() {
     const selectedRootByDocument = new Map();
 
+    // Navigation can inherit one active scope without persisting a user choice per shared file.
+    let inherited: { document: string; root: string } | undefined;
+    function inherit(documentPath, rootFile) {
+        inherited = documentPath && rootFile ? {
+            document: normalizeMainDeckContextKey(documentPath), root: normalizeMainDeckContextKey(rootFile),
+        } : undefined;
+    }
+
     function resolve(documentPath, {
         exactProject = null,
         containingProjects = [],
@@ -34,12 +42,7 @@ function createMainDeckContextSelector() {
         const documentKey = normalizeMainDeckContextKey(documentPath);
         if (exactProject) {
             selectedRootByDocument.delete(documentKey);
-            return {
-                state: 'exact',
-                rootFile: projectRootFile(exactProject),
-                project: exactProject,
-                candidates: [exactProject],
-            };
+            return { state: 'exact', rootFile: projectRootFile(exactProject), project: exactProject, candidates: [exactProject] };
         }
 
         const candidates = sortProjectsByRoot(
@@ -51,26 +54,17 @@ function createMainDeckContextSelector() {
         }
         if (candidates.length === 1) {
             selectedRootByDocument.delete(documentKey);
-            return {
-                state: 'unique',
-                rootFile: projectRootFile(candidates[0]),
-                project: candidates[0],
-                candidates,
-            };
+            return { state: 'unique', rootFile: projectRootFile(candidates[0]), project: candidates[0], candidates };
         }
 
-        const selectedRootKey = selectedRootByDocument.get(documentKey);
+        const selectedRootKey = selectedRootByDocument.get(documentKey) ??
+            (inherited?.document === documentKey ? inherited.root : undefined);
         if (selectedRootKey) {
             const selectedProject = candidates.find(project =>
                 normalizeMainDeckContextKey(projectRootFile(project)) === selectedRootKey
             );
             if (selectedProject) {
-                return {
-                    state: 'selected',
-                    rootFile: projectRootFile(selectedProject),
-                    project: selectedProject,
-                    candidates,
-                };
+                return { state: 'selected', rootFile: projectRootFile(selectedProject), project: selectedProject, candidates };
             }
             selectedRootByDocument.delete(documentKey);
         }
@@ -99,12 +93,15 @@ function createMainDeckContextSelector() {
 
     function clearDocument(documentPath) {
         if (!documentPath) return false;
-        return selectedRootByDocument.delete(normalizeMainDeckContextKey(documentPath));
+        const key = normalizeMainDeckContextKey(documentPath);
+        if (inherited?.document === key) inherited = undefined;
+        return selectedRootByDocument.delete(key);
     }
 
     function clearRoot(rootFile) {
         if (!rootFile) return 0;
         const rootKey = normalizeMainDeckContextKey(rootFile);
+        if (inherited?.root === rootKey) inherited = undefined;
         let cleared = 0;
         for (const [documentKey, selectedRootKey] of selectedRootByDocument) {
             if (selectedRootKey !== rootKey) continue;
@@ -115,11 +112,13 @@ function createMainDeckContextSelector() {
     }
 
     function clearAll() {
+        inherited = undefined;
         selectedRootByDocument.clear();
     }
 
     return {
         resolve,
+        inherit,
         select,
         clearDocument,
         clearRoot,

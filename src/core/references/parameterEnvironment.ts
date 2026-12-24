@@ -1,3 +1,4 @@
+import { parameterKey } from '../parser/parameterSyntax';
 'use strict';
 
 const { evaluateParameterExpression } = require('./parameterExpression');
@@ -35,7 +36,7 @@ function findVisibleLocal(state, name) {
 }
 
 function getVisibleParameterBinding(state, name) {
-    const normalizedName = String(name || '');
+    const normalizedName = parameterKey(String(name || ''));
     return findVisibleLocal(state, normalizedName) ||
         state.globals.get(normalizedName) ||
         null;
@@ -89,26 +90,27 @@ function createBinding(event, existing = null, state = null) {
 
 function applyDefinition(state, event) {
     state.sawParameterDefinition = true;
+    const key = parameterKey(event.name);
     if (event.local) {
         const frame = state.localFrames[state.localFrames.length - 1];
         if (!frame) {
             state.uncertaintyReasons.add('parameter-environment-unavailable');
             return;
         }
-        const existingLocal = findVisibleLocal(state, event.name);
+        const existingLocal = findVisibleLocal(state, key);
         if (existingLocal && !acceptsDuplicate(state, existingLocal)) {
             return;
         }
-        frame.bindings.set(event.name, createBinding(event, existingLocal, state));
+        frame.bindings.set(key, createBinding(event, existingLocal, state));
         return;
     }
 
-    const existingGlobal = state.globals.get(event.name) || null;
+    const existingGlobal = state.globals.get(key) || null;
     if (existingGlobal && !acceptsDuplicate(state, existingGlobal)) {
         return;
     }
-    state.globals.set(event.name, createBinding(event, existingGlobal, state));
-    state.globalChanges.push(event.name);
+    state.globals.set(key, createBinding(event, existingGlobal, state));
+    state.globalChanges.push(key);
 }
 
 function applyParameterEvent(state, event) {
@@ -150,7 +152,7 @@ function snapshotVisibleParameterBindings(state) {
 }
 
 function resolveIntegerParameter(bindings, name, negated = false, allowRealInteger = false) {
-    const binding = bindings && bindings.get(String(name || ''));
+    const binding = bindings && bindings.get(parameterKey(String(name || '')));
     if (!binding || (binding.valueState !== 'integer' && !(allowRealInteger && binding.valueState === 'real')) || !Number.isSafeInteger(binding.value)) {
         return {
             resolved: false,
@@ -175,14 +177,14 @@ function resolveIntegerParameter(bindings, name, negated = false, allowRealInteg
 
 function resolveIntegerParameterInput(bindings, input, allowRealInteger = false) {
     if (input?.kind !== 'expression') return resolveIntegerParameter(bindings, input?.name, input?.negated, allowRealInteger);
-    const result = evaluateParameterExpression(input.raw.slice(1, -1), name => bindings?.get(name));
+    const result = evaluateParameterExpression(input.raw.slice(1, -1), name => bindings?.get(parameterKey(name)));
     return result.resolved && !Number.isSafeInteger(result.value)
         ? { resolved: false, reason: 'parameter-value-unsafe' } : result;
 }
 
 /** Layout values may be real; this does not relax integer reference IDs. */
 function resolveNumericParameter(bindings, name, negated = false) {
-    const binding = bindings && bindings.get(String(name || ''));
+    const binding = bindings && bindings.get(parameterKey(String(name || '')));
     if (!binding || !['integer', 'real'].includes(binding.valueState) || !Number.isFinite(binding.value)) {
         return { resolved: false, binding: binding || null, reason: binding?.reason || 'parameter-unresolved' };
     }

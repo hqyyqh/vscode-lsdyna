@@ -20,6 +20,96 @@ const {
     LsdynaParameterCodeLensProvider
 } = extensionModule._internals;
 
+describe('parameter tree navigation', () => {
+    it('keeps the tree and query across preview replacement, then reloads for a new deck', async () => {
+        const { registerParameterView } = require('../../src/client/runtime/project/parameterView');
+        const { activeProjectScopeCache } = require('../../src/client/runtime/project/projectEviction');
+        const { normalizeSnapshotRootKey, activeMainDeckContextSelector } = require('../../src/client/runtime/workspace');
+        const { window, TabInputText, Uri } = vscodeMock;
+        const saved = { ...window, withProgress: window.withProgress }, commands = { ...vscodeMock.commands };
+        const handlers = new Map(), contexts = new Map(), selection = [];
+        let opened;
+        vscodeMock.commands.registerCommand = (id, fn) => { handlers.set(id, fn); };
+        vscodeMock.commands.executeCommand = (id, ...args) => {
+            if (id === 'setContext') contexts.set(...args);
+            if (id === 'vscode.open') opened = args;
+        };
+        const roots = ['city.key', 'impact.dyn'].map(name => path.resolve('tree-navigation', name));
+        const shared = path.resolve('tree-navigation', 'nodes.k');
+        const editor = file => ({ document: { uri: { scheme: 'file', fsPath: file }, languageId: 'lsdyna' } });
+        const subscriptions = [], queries = [];
+        let tree, activate, view, preview;
+        const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+        try {
+            for (const rootFile of roots) activeProjectScopeCache.set(normalizeSnapshotRootKey(rootFile),
+                { rootFile, files: [rootFile, shared] });
+            window.withProgress = (options, task) => {
+                assert.equal(options.location.viewId, 'lsdynaParameters');
+                return task();
+            };
+            window.activeTextEditor = editor(roots[0]);
+            window.tabGroups = { ...window.tabGroups, all: [],
+                activeTabGroup: { activeTab: { input: new TabInputText(Uri.file(shared)) } } };
+            window.onDidChangeActiveTextEditor = fn => { activate = fn; };
+            window.createTreeView = (_, options) => {
+                tree = options.treeDataProvider;
+                return view = { visible: true, selection };
+            };
+            registerParameterView({ subscriptions }, { async sourceAnalysis(request) {
+                if (request.offset) {
+                    if (request.rootFile === roots[0]) preview = { message: view.message, row: tree.getChildren()[0] };
+                    return { status: 'ready', items: [], more: false };
+                }
+                queries.push(request.rootFile);
+                const definition = { kind: 'definition', name: 'speed', type: 'R',
+                    filePath: request.rootFile, line: 2, start: 1, values: ['0.049010000000000005'] };
+                const use = { kind: 'use', name: 'speed', filePath: shared, line: 3, start: 2,
+                    targets: [JSON.stringify([request.rootFile, 2, 1])], targetCounts: [1], occurrences: 1 };
+                return { status: 'ready', items: [definition, use], more: true, revision: 'a' };
+            } });
+            await tick();
+            const first = tree.getChildren()[0];
+            assert.ok(first.id);
+            assert.equal(preview.message, '');
+            assert.equal(preview.row.description, 'R = 0.04901');
+            assert.equal(preview.row.command.command, 'vscode.open');
+            assert.equal(preview.row.id, first.id);
+            assert.match(first.description, /1 (处|use)/);
+            assert.ok(first.description.includes('0.04901'));
+            assert.ok(!first.description.includes('00000000005') && !first.description.includes('city.key'));
+            assert.ok(first.tooltip.includes('0.049010000000000005'));
+            assert.doesNotMatch(view.message, /定义|definition/i);
+            assert.equal(first.contextValue, 'parameterDefinition');
+            assert.equal(contexts.get('lsdynaParameters.canCompare'), true);
+            selection.push(first);
+            const side = handlers.get('extension.parameterTree.openSide');
+            await side({ source: { ...first.source, filePath: shared } });
+            assert.equal(opened[0].fsPath, shared);
+            assert.equal(opened[1].viewColumn, vscodeMock.ViewColumn.Beside);
+            await side();
+            assert.equal(opened[0].fsPath, roots[0]);
+            for (const file of [null, shared, roots[0], shared, roots[1], shared]) {
+                window.activeTextEditor = file && editor(file);
+                activate(window.activeTextEditor);
+                await tick();
+                if (file === roots[1]) assert.notEqual(tree.getChildren()[0].id, first.id);
+                else if (queries.length === 1) assert.strictEqual(tree.getChildren()[0], first);
+            }
+            handlers.get('extension.groupParameters')();
+            assert.equal(tree.getChildren()[0].label, 'impact.dyn');
+            handlers.get('extension.ungroupParameters')();
+            assert.equal(tree.getChildren()[0].label, 'speed');
+            assert.deepEqual(queries, roots);
+        } finally {
+            subscriptions.forEach(item => item?.dispose?.());
+            Object.assign(vscodeMock.commands, commands);
+            Object.assign(window, saved);
+            for (const root of roots) activeProjectScopeCache.delete(normalizeSnapshotRootKey(root));
+            activeMainDeckContextSelector.clearDocument(shared);
+        }
+    });
+});
+
 describe('Local rename candidates', () => {
     const { listDeckCandidates } = require('../../src/client/runtime/navigation/renameRoots');
     it('discovers unindexed parents, inherits paths and rechecks new and dirty decks', async () => {
@@ -58,10 +148,11 @@ describe('Local rename candidates', () => {
         const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dynasense-decks-'));
         try {
             fs.mkdirSync(path.join(dir, 'nested'));
-            const names = ['main.KeY', 'other.DYNA', 'data.inc', path.join('nested', 'side.k')];
+            const siblings = ['main.KeY', 'other.DYNA', 'start.DYN', 'mesh.dynain', 'dynain', 'deck.asc'];
+            const names = [...siblings, 'data.inc', path.join('nested', 'side.k')];
             for (const name of [...names, 'notes.txt']) fs.writeFileSync(path.join(dir, name), '');
             const paths = names.map(name => path.join(dir, name));
-            assert.deepEqual(await listDeckCandidates(dir, false), paths.slice(0, 2));
+            assert.deepEqual(await listDeckCandidates(dir, false), paths.slice(0, siblings.length).sort());
             assert.deepEqual(await listDeckCandidates(dir, true), paths.sort());
             for (let i = 0; i < 65; i++) fs.writeFileSync(path.join(dir, i + '.k'), '');
             assert.equal((await listDeckCandidates(dir, false)).length, 64);
@@ -78,8 +169,8 @@ describe('findParameterDefinitions', () => {
         const doc = fakeDoc('  *parameter\nR  tEnd  5.0\n\t*parameter_expression\nR  dtPlot  tEnd/100.0\n');
         const defs = findParameterDefinitions(doc);
 
-        assert.ok(defs.has('tEnd'));
-        assert.ok(defs.has('dtPlot'));
+        assert.ok(defs.has('TEND'));
+        assert.ok(defs.has('DTPLOT'));
         assert.equal(findParameterReferences(doc).filter(ref => ref.name === 'tEnd').length, 1);
     });
 
@@ -87,24 +178,24 @@ describe('findParameterDefinitions', () => {
         const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\nI  count  10\n');
         const defs = findParameterDefinitions(doc);
         assert.equal(defs.size, 2);
-        assert.ok(defs.has('tEnd'));
-        assert.equal(defs.get('tEnd')[0].value, '5.0');
-        assert.equal(defs.get('count')[0].value, '10');
+        assert.ok(defs.has('TEND'));
+        assert.equal(defs.get('TEND')[0].value, '5.0');
+        assert.equal(defs.get('COUNT')[0].value, '10');
     });
 
     it('finds *PARAMETER_EXPRESSION definitions', () => {
         const doc = fakeDoc('*PARAMETER\nR  tEnd  5.0\n*PARAMETER_EXPRESSION\nR  dtPlot  tEnd/100.0\n');
         const defs = findParameterDefinitions(doc);
-        assert.ok(defs.has('dtPlot'));
-        assert.equal(defs.get('dtPlot')[0].value, 'tEnd/100.0');
+        assert.ok(defs.has('DTPLOT'));
+        assert.equal(defs.get('DTPLOT')[0].value, 'tEnd/100.0');
     });
 
     it('preserves exact spelling on key lookup', () => {
         const doc = fakeDoc('*PARAMETER\nR  MyParam  42.0\n');
         const defs = findParameterDefinitions(doc);
-        assert.ok(defs.has('MyParam'));
-        assert.equal(defs.has('MYPARAM'), false);
-        assert.equal(defs.get('MyParam')[0].name, 'MyParam');
+        assert.ok(defs.has('MYPARAM'));
+        assert.equal(defs.size, 1);
+        assert.equal(defs.get('MYPARAM')[0].name, 'MyParam');
     });
 
     it('skips comment lines inside *PARAMETER block', () => {
@@ -122,7 +213,7 @@ describe('findParameterDefinitions', () => {
     it('records correct line and column for definition', () => {
         const doc = fakeDoc('*PARAMETER\nR   tEnd   5.0\n');
         const defs = findParameterDefinitions(doc);
-        const def = defs.get('tEnd')[0];
+        const def = defs.get('TEND')[0];
         assert.equal(def.lineIndex, 1);
         assert.equal(doc.lineAt(def.lineIndex).text.slice(def.startChar, def.startChar + def.length), 'tEnd');
     });
@@ -132,9 +223,9 @@ describe('findParameterDefinitions', () => {
         const text = fs.readFileSync(path.join(FIXTURE_DIR, 'mainboltaexpl.k'), 'utf8');
         const doc = fakeDoc(text, path.join(FIXTURE_DIR, 'mainboltaexpl.k'));
         const defs = findParameterDefinitions(doc);
-        assert.ok(defs.has('tEnd'));
-        assert.ok(defs.has('dtPlot'));
-        assert.ok(defs.has('bltForce'));
+        assert.ok(defs.has('TEND'));
+        assert.ok(defs.has('DTPLOT'));
+        assert.ok(defs.has('BLTFORCE'));
     });
 });
 
@@ -183,6 +274,13 @@ function useScopedParameterDocument(document) {
 }
 
 describe('parameter completion edit boundaries', () => {
+    it('offers only compatible common names and never guesses the active deck value', () => {
+        const { intersectParameters } = require('../../src/client/runtime/navigation/parameterCompletion');
+        const speed = { name: 'speed', value: 1, parameterType: 'R', filePath: 'a.key', line: 1 };
+        const rows = intersectParameters([{ items: [speed, { ...speed, name: 'local' }, { ...speed, name: 'mixed' }] },
+            { items: [{ ...speed, value: 2 }, { ...speed, name: 'mixed', parameterType: 'C' }] }]).items;
+        assert.deepEqual(rows.map(row => [row.name, row.value, row.filePath, row.ambiguous]), [['speed', null, null, true]]);
+    });
     const Provider = extensionModule._internals.LsdynaParameterCompletionProvider;
     let previousEditor, previousRelativePath;
     beforeEach(() => {
@@ -216,8 +314,12 @@ describe('parameter completion edit boundaries', () => {
     });
     it('does not use conversion-template columns to edit an ordinary comma record', async () => {
         const doc = fakeDoc('*PARAMETER\nRbase,2\n*NODE\n1,0,0,0,' + '&ba'.padStart(16) + ',0');
-        extensionModule._internals.setReferenceQueryClientForTesting({ sourceAnalysis: () => assert.fail('Unverified write range') });
-        assert.equal(await new Provider().provideCompletionItems(doc, new vscodeMock.Position(3, 24)), null);
+        useScopedParameterDocument(doc);
+        const result = await new Provider().provideCompletionItems(doc, new vscodeMock.Position(3, 24));
+        const item = result.items.find(item => item.label === 'base');
+        assert.equal(item.range.start.character, 22);
+        assert.equal(item.range.end.character, 24);
+        assert.equal(item.insertText, 'base');
     });
     it('keeps comma parameter expression completion token-based', async () => {
         const doc = fakeDoc('*PARAMETER\nRlongName9,4\n*PARAMETER_EXPRESSION\nRuse,lo+1');
@@ -449,7 +551,7 @@ describe('parameter navigation and rename providers', () => {
             assert.equal(result.slice(i * 20, i * 20 + 10), 'Ilongname9');
             assert.equal(result.slice(i * 20 + 10, i * 20 + 20), row.slice(i * 20 + 10, i * 20 + 20));
         }
-        assert.equal(findParameterDefinitions(fakeDoc('*PARAMETER\n' + result)).get('longname9').length, 4);
+        assert.equal(findParameterDefinitions(fakeDoc('*PARAMETER\n' + result)).get('LONGNAME9').length, 4);
     });
 
     it('preserves negative references and rejects overflow without returning partial edits', () => {

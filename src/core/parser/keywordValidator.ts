@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const i18n = require('../i18n');
-const { isBuiltInKeywordName, setKnownKeywordSnippets } = require('../keywordRecognition');
+const { isBuiltInKeywordName, setKnownKeywordSnippets, keywordExtension } = require('../keywordRecognition');
 const keywordSchema = require('../keywordSchema');
 const { classifyKeywordLine } = require('./keywordLine');
 const {
@@ -181,14 +181,15 @@ function collectKeywordValidationDiagnostics(document, shouldSkipAutomaticDocume
             || builtInKeywordMatches(checkKeyword, schema);
         
         if (!isValid && unknownSeverity !== null) {
+            const invalidCycle = keywordExtension(checkKeyword)?.invalid;
             const diagnostic = new vscode.Diagnostic(
                 new vscode.Range(i, 0, i, line.text.length),
-                i18n.get('unknownKeyword', checkKeyword),
+                invalidCycle ? i18n.get('invalidSubcycle') : i18n.get('unknownKeyword', checkKeyword),
                 unknownSeverity
             );
             diagnostic.source = 'lsdyna';
-            diagnostic.code = 'unknown-keyword';
-            diagnostic.unknownKeyword = checkKeyword;
+            diagnostic.code = invalidCycle ? 'invalid-subcycle' : 'unknown-keyword';
+            if (!invalidCycle) diagnostic.unknownKeyword = checkKeyword;
             diagnostics.push(diagnostic);
         }
     }

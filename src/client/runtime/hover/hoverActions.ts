@@ -31,6 +31,39 @@ import {
     pickManualLocation,
 } from './manualLinks';
 
+import { inlineSemanticLabel } from './keywordSupport';
+const manualIndexer = require('../../../core/manualIndexer');
+const { normalizeCustomKeywordEntry, isCoveredByCustomList } = require('../../services/customValidKeywords');
+
+function unknownKeywordHover(kwName, previewMd, document, line, detailed, request) {
+    if (!detailed) return new vscode.Hover(compactHoverCard(`**${inlineSemanticLabel('*' + kwName)}**`, previewMd, kwName, request));
+    const cleanKw = manualIndexer.cleanKeyword(kwName);
+    const manuals = manualIndexer.getManualLocations(cleanKw);
+    const fileCount = manualIndexer.getManualFilesCount();
+    const hasManuals = manuals.length > 0;
+    const notConfigured = fileCount === 0 && !require('./manualContext').hasManualReaderPack?.();
+    const storageEntry = normalizeCustomKeywordEntry(kwName);
+    const inCustomList = storageEntry ? isCoveredByCustomList(storageEntry) : false;
+
+    const built = buildUnknownKeywordHoverMarkdown(kwName, {
+        previewMd,
+        storageEntry,
+        inCustomList,
+        document,
+        line,
+    });
+    if (hasManuals || notConfigured || previewMd || storageEntry || built.suggestHelpKeyword || built.markdown.includes('command:extension.pickSimilarKeywordHelp')) {
+        const md = new vscode.MarkdownString(built.markdown);
+        md.isTrusted = HOVER_TRUST;
+        md.supportThemeIcons = true;
+        md.supportHtml = true;
+        // Manual links for the suggested keyword when we embedded its help; else the typed name.
+        appendManualLinks(md, built.suggestHelpKeyword || kwName);
+        return new vscode.Hover(md);
+    }
+    return null;
+}
+
 class LsdynaKeywordOptionsCodeLensProvider {
     constructor(readonly onDidChangeCodeLenses?: import('vscode').Event<void>) {}
     provideCodeLenses(document) {
@@ -554,7 +587,7 @@ function compactHoverCard(title, body, keyword, request, actions = '') {
 
 export {
     LsdynaKeywordOptionsCodeLensProvider, appendKeywordHoverActions, appendManualLinks, beginHoverRequest,
-    buildHoverInfoIcon, buildManualChapterPickItems, buildUnknownKeywordHoverMarkdown, compactHoverCard,
+    unknownKeywordHover, buildHoverInfoIcon, buildManualChapterPickItems, buildUnknownKeywordHoverMarkdown, compactHoverCard,
     escapeMarkdownLinkTitle, getCardInfoForDocumentLineWithSuggest, getFieldHoverMenuState,
     handleDisableFieldHover, handleHoverAction, handleMuteFieldHoverSession,
     handlePickSimilarKeywordHelpCommand, handleToggleFieldHover, isFieldHoverEffective, pickManualChapter,

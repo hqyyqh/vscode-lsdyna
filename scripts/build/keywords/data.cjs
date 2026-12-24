@@ -76,6 +76,41 @@ function readSources(root = ROOT) {
     return { manifest, bundles, compilerInputs };
 }
 
+// PyDyna repeats the category and represents header arguments as a data row.
+function projectDeckHeaders(bundles, corrections) {
+    const schema = applyHelpCorrections(structuredClone(bundles.schema.payloads.find(p => p.path === 'field_data.json').value), corrections);
+    const snippets = bundles.snippets.payloads.find(p => p.path === 'lsdyna.json').value;
+    const categories = bundles.categories.payloads.find(p => p.path === 'keyword_category_crosswalk.json').value.keywordToCategory;
+    const structure = bundles['structure-v2'].manifest.value;
+    function rename(entries, from, to) {
+        assert.ok(Object.hasOwn(entries, from) && !Object.hasOwn(entries, to), 'Review header mapping: ' + from);
+        entries[to] = entries[from];
+        delete entries[from];
+    }
+    for (const name of ['KEYWORD_ID', 'KEYWORD_JOBID']) {
+        const old = 'KEYWORD_' + name;
+        assert.ok(bundles['input-form'].manifest.value.keywords[name]);
+        assert.ok(Object.hasOwn(schema, old) && !Object.hasOwn(schema, name));
+        rename(categories, old, name);
+        rename(structure.identitySources, '*' + old, '*' + name);
+        structure.identitySources['*' + name].schemaKey = name;
+        for (const profile of Object.values(structure.sourceProfiles)) rename(profile.bindings, '*' + old, '*' + name);
+        assert.deepEqual(schema[old].c[0].map(field => field.n), ['MEMORY', 'MEMORY2', 'NCPU']);
+        const header = schema[old].c.shift();
+        rename(snippets, '*' + old, '*' + name);
+        const snippet = snippets['*' + name];
+        snippet.prefix = ['*' + name, name];
+        snippet.description = name;
+        const [, , , comment, record] = snippet.body;
+        snippet.body = ['*' + name, comment, record.replace(/(\$\{)(\d+):/g,
+            (_, start, n) => start + (Number(n) - header.length) + ':'), '$0'];
+    }
+    for (const name of ['*KEYWORD', '*CONTROL_SUBCYCLE']) snippets[name].body = [name, '$0'];
+    // Localized field help binds entries in source order.
+    return Object.fromEntries(Object.entries(schema).map(([key, value]) =>
+        [key.replace(/^KEYWORD_KEYWORD_(ID|JOBID)$/, 'KEYWORD_$1'), value]));
+}
+
 function applyHelpCorrections(schema, corrections) {
     assert.equal(corrections.schemaVersion, 1);
     assert.ok(Array.isArray(corrections.fields));
@@ -232,8 +267,7 @@ function rebuild(root = ROOT, destination) {
     const thermalSource = compilerInputs[thermalPath];
     assert.equal(thermalSource.source.schemaCheckpointSha256, manifest.bundles.find(b => b.bundle === 'schema').sha256);
     assert.equal(thermalSource.source.inputFormCheckpointSha256, manifest.bundles.find(b => b.bundle === 'input-form').sha256);
-    const thermalSchema = applyHelpCorrections(structuredClone(bundles.schema.payloads.find(p => p.path === 'field_data.json').value),
-        read(path.join(root, 'keywords/authoring/field-help-corrections.json')));
+    const thermalSchema = projectDeckHeaders(bundles, read(path.join(root, 'keywords/authoring/field-help-corrections.json')));
     const thermalRuntime = require('../compile-contact-thermal.cjs').compileContactThermal(thermalSource, thermalSchema, bundles['input-form'],
         compilerInputs[thermalSource.definitionsFrom]);
     outputs.set('keywords/runtime/engineering/contactThermal.json', json(thermalRuntime));
@@ -328,6 +362,7 @@ function rebuild(root = ROOT, destination) {
         }
         if (bundle.manifest) {
             const projected = updateDescriptors(bundle.manifest.value, descriptors);
+            if (name === 'structure-v2') projected.source.fieldDataSha256 = sha(outputs.get('keywords/runtime/schema/field_data.json'));
             if (name === 'manual-semantics') {
                 projected.fieldSchema = {file:'keywords/runtime/schema/field_data.json',sha256:sha(outputs.get('keywords/runtime/schema/field_data.json'))};
                 projected.runtimeId = sha(Buffer.from([manifest.bundles.find(item=>item.bundle===name).contentSha256,

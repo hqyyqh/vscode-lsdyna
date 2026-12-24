@@ -225,7 +225,7 @@ describe('activate', () => {
 
         try {
             await extensionModule.activate(context);
-            assert.deepEqual(watcherGlobs, ['**/*.asc', '**/*.dyna', '**/*.k', '**/*.key']);
+            assert.deepEqual(watcherGlobs.sort(), ['**/*.asc', '**/*.dyn', '**/*.dyna', '**/*.dynain', '**/*.k', '**/*.key', '**/dynain']);
         } finally {
             vscodeMock.workspace.createFileSystemWatcher = originalCreateFileSystemWatcher;
             vscodeMock.window.registerTreeDataProvider = originalRegisterTreeDataProvider;

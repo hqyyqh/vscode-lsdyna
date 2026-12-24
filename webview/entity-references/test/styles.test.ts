@@ -14,4 +14,8 @@ test('preserves sidebar themes, readable scopes and keyboard focus', () => {
     expect(css).not.toMatch(/animation\s*:/);
     expect(css).not.toMatch(/border-left:\s*2px solid var\(--vscode-focusBorder\)/);
     expect(css).not.toMatch(/--vscode-editor-(?:background|foreground)/);
+    expect(css).toMatch(/\.icon-button\s*\{[^}]*width:\s*24px[^}]*height:\s*24px/s);
+    expect(css).toMatch(/\.reference-icon\s*\{[^}]*width:\s*16px[^}]*height:\s*16px/s);
+    expect(css).toMatch(/\.result-row\s*>\s*\.side\s*\{[^}]*opacity:\s*0[^}]*pointer-events:\s*none/s);
+    expect(css).toMatch(/\.result-row:hover\s*>\s*\.side[^}]*\.result-row:focus-within\s*>\s*\.side[^}]*\{[^}]*opacity:\s*1[^}]*pointer-events:\s*auto/s);
 });

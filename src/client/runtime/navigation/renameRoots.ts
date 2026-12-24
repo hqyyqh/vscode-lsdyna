@@ -1,6 +1,8 @@
+import { parameterKey } from '../../../core/parser/parameterSyntax';
 import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { deckMatcher } from '../../services/deckFiles';
 import { RenameProblem } from '../../../core/parser/parameterRename';
 import { directoryHints } from '../../../shared/displayPathLabels';
 import { getContainingReferenceProjects, getMainDeckContextForDocumentPath } from '../project/projectIndexes';
@@ -29,7 +31,7 @@ async function localScope(document: vscode.TextDocument, from: string) {
     const includes = data => Boolean(data.includeEntries.length || data.pathEntries.length);
     if (!shouldSkipAutomaticDocumentScan(document)) {
         return { hasIncludes: includes(getIncludeDirectiveData(document)),
-            local: () => getDocumentParameterSymbols(document).definitions.has(from) };
+            local: () => getDocumentParameterSymbols(document).definitions.has(parameterKey(from)) };
     }
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true,
         title: i18n.get('renameAnalyzing') }, async (_, token) => {
@@ -45,7 +47,7 @@ async function localScope(document: vscode.TextDocument, from: string) {
                 await new Promise<void>(resolve => setImmediate(resolve));
                 if (token.isCancellationRequested) throw new vscode.CancellationError();
             }
-            if (scan(lines[i], i, false).definitions.some(def => def.normalizedName === from)) { found = true; break; }
+            if (scan(lines[i], i, false).definitions.some(def => def.normalizedName === parameterKey(from))) { found = true; break; }
         }
         return { hasIncludes: false, local: () => found };
     });
@@ -69,7 +71,7 @@ export function forgetRenameRoots(doc: vscode.TextDocument) { localChoice.delete
 
 // Main decks are local files. Listing them must work even when VS Code's search service is unavailable.
 export async function listDeckCandidates(folder: string, recursive: boolean, token?: vscode.CancellationToken, skipped?: Set<string>) {
-    const extensions = recursive ? /\.(k|key|dyn|dyna|inc)$/i : /\.(k|key|dyn|dyna)$/i;
+    const matches = deckMatcher(vscode.Uri.file(folder), recursive);
     const dirs = [folder], files: string[] = [];
 
     while (dirs.length) {
@@ -78,8 +80,9 @@ export async function listDeckCandidates(folder: string, recursive: boolean, tok
         try {
             for await (const entry of await fs.opendir(dir)) {
                 if (recursive && entry.isDirectory()) dirs.push(path.join(dir, entry.name));
-                if (!entry.isFile() || !extensions.test(entry.name)) continue;
-                files.push(path.join(dir, entry.name));
+                const file = path.join(dir, entry.name);
+                if (!entry.isFile() || !matches(file)) continue;
+                files.push(file);
                 if (!recursive && files.length === 64) return files;
             }
         } catch {

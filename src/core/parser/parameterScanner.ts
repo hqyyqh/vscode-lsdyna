@@ -1,7 +1,8 @@
 import { commaRecordSpans } from '../edit/keywordRecordSerializer';
 import { classifyKeywordLine } from './keywordLine';
+import { FIELD_CONTEXT_LIMITS, type FieldContext } from './fieldContext';
 import {
-    globalInputFormatFromKeywordLine, keywordInputFormat,
+    isDeckHeader, globalInputFormatFromKeywordLine, keywordInputFormat,
     type KeywordInputFormatMode,
 } from './inputFormat';
 import {
@@ -23,6 +24,8 @@ export type ParameterDefinition = ParsedParameterDefinition;
 export type ParameterReference = ParsedParameterReference & {
     cell?: { start: number; width: number };
     uncertainLayout?: boolean;
+    crossesCell?: boolean;
+    fieldName?: string;
     commaWidth?: number;
 };
 export type ParameterReferenceSyntax = ParameterReference['syntax'];
@@ -34,7 +37,7 @@ export interface ParameterSymbolIndex {
 }
 
 function scanCellReferences(text: string, lineIndex: number,
-    cells?: Array<{ p: number; w: number }>,
+    cells?: Array<{ p: number; w: number; n?: string }>,
 ): ParameterReference[] {
     if (cells?.length) {
         // Split before matching. Adjacent fixed cells need not contain a space.
@@ -46,7 +49,7 @@ function scanCellReferences(text: string, lineIndex: number,
         const tail = raw.at(-1);
         if (tail && !text.slice(tail.startChar + tail.length).trim() && cuts.some(pos =>
             pos > tail.startChar && pos < tail.startChar + tail.length && /[A-Za-z_]/.test(text[pos])))
-            return raw.map(ref => ({ ...ref, uncertainLayout: true }));
+            return raw.map(ref => ({ ...ref, uncertainLayout: true, crossesCell: ref === tail }));
         return cuts.slice(1).flatMap((end, index) => {
             const start = cuts[index];
             const owners = cells.filter(c => c.p <= start && c.p + c.w >= end);
@@ -54,7 +57,7 @@ function scanCellReferences(text: string, lineIndex: number,
                 ...ref, startChar: start + ref.startChar, nameStartChar: start + ref.nameStartChar,
                 ...(owners.length === 1 && owners[0].p === start && owners[0].p + owners[0].w >= end &&
                     !cells.some(c => c !== owners[0] && c.p < start + owners[0].w && c.p + c.w > start)
-                    ? { cell: { start, width: owners[0].w } } : { uncertainLayout: true }),
+                    ? { cell: { start, width: owners[0].w }, ...(owners[0].n ? { fieldName: owners[0].n } : {}) } : { uncertainLayout: true }),
             }));
         });
     }
@@ -77,10 +80,10 @@ function addDefinition(
 
 // Every row of a plain *NODE block uses the same capacities. Keep only those
 // three layouts, never the record text or a context-dependent keyword card.
-const nodeWidths = new Map<KeywordInputFormatMode, number[]>();
+const nodeFields = new Map<KeywordInputFormatMode, Array<{ n: string; w: number; p: number }>>();
 
-function recordReferences(text: string, lineIndex: number, header: string, keywordLine: number,
-    ordinal: number, globalInputFormat: KeywordInputFormatMode, currentKeyword: ParameterKeywordClassification | null) {
+function recordReferences(context: FieldContext & { currentLine: number }, currentKeyword: ParameterKeywordClassification | null) {
+    const { currentText: text, keywordText: header, currentLine: lineIndex, globalInputFormat } = context;
     const references: ParameterReference[] = [];
     const comma = text.includes(',');
     const mode = keywordInputFormat(header, globalInputFormat);
@@ -98,33 +101,68 @@ function recordReferences(text: string, lineIndex: number, header: string, keywo
         }
     }
     if (text.includes('&')) {
-        const fixed = !currentKeyword && !comma && !text.includes('=') && !/^\s*\*(TITLE|KEYWORD)\b/i.test(header);
-        let cells;
+        const fixed = !currentKeyword && !comma && !text.includes('=') && !/^\s*\*TITLE\b/i.test(header) && !isDeckHeader(header.trimStart().split(/[\s,]/, 1)[0]);
         const fields = comma && !currentKeyword ? commaRecordSpans(text) : undefined;
         const node = fields && /^\s*\*NODE\s*[%+-]?\s*$/i.test(header);
-        const widths = node && nodeWidths.get(mode);
-        if (!widths && header && (fields || fixed && !text.includes('\t'))) {
+        let cells = node ? nodeFields.get(mode) : undefined;
+        if (!cells && header && (fields || fixed && !text.includes('\t'))) {
             // Use the streaming ordinal even far beyond the interactive lookback budget.
             const schema = require('../keywordSchema');
-            const info = schema.resolveCardFromContext({ keywordLine, keywordText: header,
-                // Comma geometry describes token lengths. Read the target card's field capacities instead.
-                currentLine: lineIndex, currentText: fields ? '' : text, dataLineOrdinal: ordinal,
-                observedDataLines: [], globalInputFormat }, schema.loadKeywordSchema()).cardInfo;
+            // Comma token lengths are not the target field capacities.
+            let info = schema.resolveCardFromContext(
+                fields ? { ...context, currentText: '' } : context, schema.loadKeywordSchema()).cardInfo;
+            // Some short fixed rows also look space-delimited. Only use columns both readings agree on.
+            if (info?.inputFormat === 'free') {
+                const layout = schema.resolveCardFromContext({ ...context, currentText: '' }, schema.loadKeywordSchema()).cardInfo;
+                if (layout && info.card.every(({ p, w }, i) => p >= text.length || layout.card[i] &&
+                    p >= layout.card[i].p && p + w <= layout.card[i].p + layout.card[i].w)) info = layout;
+            }
             if (info && !info.isTextCard && !['comma', 'free', 'raw'].includes(info.inputFormat))
                 cells = info.card;
-            if (node && cells?.length) nodeWidths.set(mode, cells.map(field => field.w));
+            if (node && cells?.length) nodeFields.set(mode, cells);
         }
         for (const ref of scanCellReferences(text, lineIndex, fields ? undefined : cells)) {
             if (fixed && !cells?.length || !currentKeyword && !comma && text.includes('=')) ref.uncertainLayout = true;
             if (fields && text.lastIndexOf('<', ref.startChar) <= text.lastIndexOf('>', ref.startChar)) {
                 const index = fields.findIndex(field => field.start <= ref.startChar && ref.startChar < field.end);
-                ref.commaWidth = widths?.[index] ?? cells?.[index]?.w;
+                if (cells?.[index]?.n) ref.fieldName = cells[index].n;
+                ref.commaWidth = cells?.[index]?.w;
                 if (!ref.commaWidth) ref.uncertainLayout = true;
             }
             references.push(ref);
         }
     }
     return references;
+}
+
+// Keep the keyword prefix even on non-candidate lines during post-edit verification.
+function recordHistory() {
+    const rows: string[] = [], lines: number[] = [];
+    let bytes = 0, retain = false, listPrefix = 0;
+    return { rows, lines,
+        reset(keyword: string) {
+            rows.length = lines.length = bytes = 0;
+            retain = keyword !== '*NODE';
+            // SET list readers repeat card 2 independently of earlier members.
+            listPrefix = /^\*SET_(NODE|PART)_LIST(_TITLE)?$/.test(keyword) ? (keyword.endsWith('_TITLE') ? 2 : 1) : 0;
+        },
+        append(text: string, line: number, ordinal: number) {
+            if (!retain) return ordinal;
+            if (listPrefix && rows.length > listPrefix) {
+                bytes -= Buffer.byteLength(rows.pop()!);
+                lines.pop();
+            }
+            bytes += Buffer.byteLength(text);
+            const gap = ordinal !== rows.length + 1 && !(listPrefix && rows.length === listPrefix);
+            if (gap || rows.length >= FIELD_CONTEXT_LIMITS.retainedLines || bytes > FIELD_CONTEXT_LIMITS.bytes) {
+                retain = false;
+                rows.length = lines.length = 0;
+                return ordinal;
+            }
+            lines.push(line);
+            return rows.push(text);
+        },
+    };
 }
 
 /** Incremental lexical reader shared by local symbols and on-demand project queries. */
@@ -134,6 +172,7 @@ export function createParameterLineScanner(retainExpressionText = true, initialF
     let currentExpressionDefinition: ParameterDefinition | null = null;
     let globalInputFormat = initialFormat;
     let opaqueActive = false;
+    const history = recordHistory();
 
     return (text: string, lineIndex: number, candidates = true, dataOrdinal?: number) => {
         const result: { definitions: ParameterDefinition[]; references: ParameterReference[]; characterLiteral?: boolean;
@@ -156,9 +195,10 @@ export function createParameterLineScanner(retainExpressionText = true, initialF
         if (classification.isKeyword) {
             header = text;
             ordinal = 0;
+            history.reset(classification.normalizedKeyword);
             keywordLine = lineIndex;
             ended = !classification.indent && classification.normalizedKeyword === '*END';
-            if (classification.normalizedKeyword === '*KEYWORD') {
+            if (isDeckHeader(classification.normalizedKeyword)) {
                 globalInputFormat = globalInputFormatFromKeywordLine(text, globalInputFormat);
             }
             const parameterKeyword = classifyParameterKeyword(text);
@@ -171,10 +211,20 @@ export function createParameterLineScanner(retainExpressionText = true, initialF
         }
 
         ordinal = dataOrdinal ?? ordinal + 1;
+        const dataLineOrdinal = history.append(text, lineIndex, ordinal);
         if (!candidates && !currentKeyword) return result;
         if (text.includes('&') || header.toUpperCase().includes('AUTOPOSITION_PARAMETER'))
-            result.references = recordReferences(text, lineIndex, header, keywordLine, ordinal, globalInputFormat, currentKeyword);
-        if (!currentKeyword) result.expressionSegments.push(...inlineExpressionSegments(text, lineIndex));
+            result.references = recordReferences({ currentText: text, currentLine: lineIndex, keywordText: header,
+                keywordLine, dataLineOrdinal, observedDataLines: history.rows, recordLines: history.lines, globalInputFormat }, currentKeyword);
+        if (!currentKeyword && text.includes('<') && text.includes(',') &&
+            !/^\s*\*(?:TITLE\b|DEFINE_FUNCTION|INCLUDE)/i.test(header)) {
+            const schema = require('../keywordSchema');
+            const info = schema.resolveCardFromContext({ currentText: '', currentLine: lineIndex,
+                keywordText: header, keywordLine, dataLineOrdinal, observedDataLines: history.rows,
+                recordLines: history.lines, globalInputFormat }, schema.loadKeywordSchema()).cardInfo;
+            if (!info?.isTextCard && !(/^\s*\*PART\s*$/i.test(header) && ordinal === 1))
+                result.expressionSegments.push(...inlineExpressionSegments(text, lineIndex));
+        }
         if (!currentKeyword) return result;
 
         const parsed = parseParameterDataLine(

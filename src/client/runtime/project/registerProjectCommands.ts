@@ -1,5 +1,6 @@
 import { getSearchPath, resolveIncludeForNavigation } from './includeSearchPaths';
 import { pathAction, pickFileLocation } from '../../services/pathQuickPick';
+import { selectIconStyle } from '../../services/iconStyle';
 import { keywordStructureState, shouldSkipAutomaticDocumentScan } from '../presentation/documentPresentation';
 import { hoverActionsState, workspaceState } from '../workspace';
 import { pickManualLocation } from '../hover/hoverActions';
@@ -41,10 +42,14 @@ export function registerProjectCommands({
     logDebug,
     getJumpPulseController,
 }) {
+    require('./parameterView').registerParameterView(context, indexClient);
     let keywordIndexProvider;
     let keywordTreeView;
 
     context.subscriptions.push(
+        vscode.commands.registerCommand('extension.manageFileAssociations', () =>
+            require('../../services/fileAssociationsUi').manageFileAssociations()),
+        vscode.commands.registerCommand('extension.selectIconStyle', selectIconStyle),
         vscode.commands.registerCommand('extension.includeTree.chooseLayout', async () => {
             const zh = i18n.getLanguage() === 'zh-cn';
             const modes = [{ mode: 'tree', label: zh ? '树形结构' : 'Tree' },
@@ -55,7 +60,8 @@ export function registerProjectCommands({
                 { title: zh ? '选择引用文件树布局' : 'Choose Include Tree Layout' });
             if (picked) includeTreeProvider.setSortMode(picked.mode);
         }),
-        vscode.commands.registerCommand('extension.includeTree.toggleSize', () => includeTreeProvider.toggleShowSize()),
+        vscode.commands.registerCommand('extension.includeTree.toggleSize', () => includeTreeProvider.setShowSize(true)),
+        vscode.commands.registerCommand('extension.includeTree.hideSize', () => includeTreeProvider.setShowSize(false)),
         vscode.commands.registerCommand('extension.searchIncludeTree', async () => {
             await showIncludeSearchPick({
                 getEntries: () => includeTreeProvider.listSearchEntries(),
@@ -139,6 +145,7 @@ keywordIndexProvider.attachTreeView(keywordTreeView);
     }) || { dispose() {} }, { dispose: () => keywordIndexProvider.stopAutomaticWork() });
     context.subscriptions.push(
         vscode.commands.registerCommand('extension.keywordIndexChooseScope', () => keywordIndexProvider.chooseScope()),
+        vscode.commands.registerCommand('extension.keywordIndexChooseProjectScope', () => keywordIndexProvider.chooseScope()),
         vscode.commands.registerCommand('extension.foldKeywordBlock', item =>
             require('../../services/foldKeywordBlock').foldKeywordBlock(item)),
         vscode.commands.registerCommand('extension.foldKeywordAtCursor', () =>

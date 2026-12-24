@@ -8,7 +8,7 @@ const { readBlockText, readBlockHeaderText, createBlockReadWindow } = require('.
 const { SCANNER_VERSION, throwIfCancellationRequested, isMeshKeyword } = require('./scannerContracts');
 const { scanKeywordSkeletonFromFile } = require('./keywordSkeletonScanner');
 const { createKeywordIdentityAccumulatorFactory } = require('../keywordDisplayIdentity');
-const { globalInputFormatFromKeywordLine } = require('../parser/inputFormat');
+const { isDeckHeader, globalInputFormatFromKeywordLine } = require('../parser/inputFormat');
 type FileIndexBuildOptions = {
     includeGraphOnly?: boolean;
     needsFullStructure?: () => boolean;
@@ -90,7 +90,7 @@ async function collectNativeReadEvents(keywordBlocks, read) {
     let nativeGlobalFormat = 'standard';
     for (const block of keywordBlocks) {
         const keyword = String(block.keyword).replace(/^\*/, '').toUpperCase();
-        if (keyword === 'KEYWORD') {
+        if (isDeckHeader(keyword)) {
             nativeGlobalFormat = globalInputFormatFromKeywordLine(block.rawKeyword || block.keyword, nativeGlobalFormat);
             nativeReadEvents.push({ kind: 'input-format', startLine: block.startLine,
                 rawKeyword: block.rawKeyword || block.keyword });

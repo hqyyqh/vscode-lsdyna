@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { LargeFileDocument, keyForUri, hasDirtyText, editError } from './largeFileDocument';
 import * as vscode from 'vscode';
-import { globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from '../core/parser/inputFormat';
+import { isDeckHeader, globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from '../core/parser/inputFormat';
 import { shortEntityKindLabel } from './entityKindLabels';
 import { Messenger } from 'vscode-messenger';
 import type { WebviewIdMessageParticipant } from 'vscode-messenger-common';
@@ -764,7 +764,7 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
         const blocks = session.index.keywordBlocks || [];
         if (session.fieldInputFormat === undefined) {
             let mode: KeywordInputFormatMode | null = 'standard';
-            if (/^\*?KEYWORD$/i.test(blocks[0]?.keyword || '')) {
+            if (isDeckHeader(blocks[0]?.keyword || '')) {
                 const header = String(await readBlockText(blocks[0], 'utf8', { maxBytes: 64 * 1024 }));
                 if (!isCurrent()) return lines;
                 const firstLine = header.split(/\r?\n/, 1)[0];

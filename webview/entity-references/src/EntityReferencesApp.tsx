@@ -114,12 +114,12 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             </div>}
         </section>}
 
-        {!(showEmptyActions && !state.following) && <div className="status-row follow-row" role="status" aria-label={state.labels.follow}>
-            {state.following && target?.pinned
-                ? (zh ? '结果已固定，跟随光标已暂停' : 'Results are pinned. Cursor following is paused.')
+        {state.following && <div className="status-row follow-row" role="status" aria-label={state.labels.follow}>
+            {target?.pinned
+                ? state.labels.followPaused
                 : <button type="button" className="follow-toggle" disabled={busy}
                     onClick={() => void run(() => transport.toggleFollow(state.revision), '', false)}>
-                    {state.following ? (zh ? '跟随光标已开启' : 'Cursor following is on') : (zh ? '跟随光标已关闭' : 'Cursor following is off')}
+                    {state.labels.followOn}
                 </button>}
         </div>}
             {state.pinnedSessions.length > 0 && <details className="pinned">
@@ -146,12 +146,12 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             {showEmptyActions && <div className="empty-actions">
                 <button type="button" className="primary" onClick={() => void run(() => transport.search(state.revision), '', false)}>{state.labels.search}</button>
                 {!state.following && <button type="button" className="secondary-btn" onClick={() => void run(() => transport.toggleFollow(state.revision), '', false)}>
-                    {zh ? '开启跟随光标' : 'Turn on cursor following'}
+                    {state.labels.turnOnFollow}
                 </button>}
             </div>}
             {target && ['stale', 'needs-refresh', 'incomplete'].includes(state.status) &&
                 <button type="button" className="secondary-btn" disabled={busy} onClick={() => void run(() => transport.refresh(state.revision))}>
-                    {zh ? '重新查询' : 'Run query again'}</button>}
+                    {state.labels.runAgain}</button>}
             {!state.scanning && !!state.reasonDetails?.length && <details className="coverage-details">
                 <summary>{state.labels.details}</summary>
                 <ul>{state.reasonDetails.map((reason, index) => <li key={index}>{reason}</li>)}</ul>
@@ -166,7 +166,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
             </section>}
 
             {state.activeSession && state.status !== 'missing' && <>
-                {!targetDefinition && <ResultGroup title={state.ambiguous ? `${state.labels.definitions} · ${zh ? '候选' : 'Candidates'}` : state.labels.definitions}
+                {!targetDefinition && <ResultGroup title={state.ambiguous ? `${state.labels.definitions} · ${state.labels.candidates}` : state.labels.definitions}
                     headingTitle={state.ambiguous ? state.labels.ambiguous : undefined} items={state.definitions}
                     navigable={navigable} busy={busy} partial={state.status === 'partial'} complete={state.status === 'ready'}
                     total={state.activeSession.definitionCount}

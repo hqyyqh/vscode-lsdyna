@@ -19,10 +19,10 @@ describe('createWorkspaceWatcherManager', () => {
                 },
                 onFileEvent() {},
             });
-            manager.rebuild([]);
+            manager.rebuild(['**/*.k']);
             const original = [...created];
             fail = true;
-            assert.throws(() => manager.rebuild(['.new']), /controlled registration error/);
+            assert.throws(() => manager.rebuild(['**/*.new']), /controlled registration error/);
             assert.equal(created.at(-1).disposed, 1, method);
             assert.ok(original.every(watcher => watcher.disposed === 0));
             manager.dispose();
@@ -30,7 +30,7 @@ describe('createWorkspaceWatcherManager', () => {
         }
     });
 
-    it('normalizes extensions and swaps watcher sets without lifecycle gaps', () => {
+    it('preserves path filters and swaps watcher sets without lifecycle gaps', () => {
         const { createWorkspaceWatcherManager } = require('../../../out/client/services/workspaceWatcherManager');
         const events = [];
         const created = [];
@@ -54,14 +54,15 @@ describe('createWorkspaceWatcherManager', () => {
             onFileEvent: uri => fileEvents.push(uri),
         });
 
-        const first = manager.rebuild(['dat', '.DAT', '../bad', '.x*y']);
-        assert.deepStrictEqual(first, ['.dat', '.dyna', '.k', '.key']);
-        assert.deepStrictEqual(created, first.map(extension => `**/*${extension}`));
+        const first = ['**/*.asc', '**/*.k', '**/models/**/*.dat'];
+        manager.rebuild(first);
+        assert.deepStrictEqual(created, first);
 
         created.length = 0;
         events.length = 0;
-        const second = manager.rebuild(['.foo']);
-        assert.deepStrictEqual(second, ['.dyna', '.foo', '.k', '.key']);
+        const second = ['**/*.k', '**/*.foo'];
+        manager.rebuild(second);
+        assert.deepStrictEqual(created, second);
         const lastCreate = events.reduce((index, event, current) => event.startsWith('create:') ? current : index, -1);
         const firstDispose = events.findIndex(event => event.startsWith('dispose:'));
         assert.ok(firstDispose > lastCreate, 'new watchers must exist before old watchers are disposed');

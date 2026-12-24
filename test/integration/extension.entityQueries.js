@@ -37,8 +37,8 @@ describe('indexed entity ID query command', () => {
         assert.ok(!manifest.contributes.menus['editor/context'].some(item => item.command === 'extension.queryLsdynaEntityId'));
         for (const menu of ['editor/context', 'explorer/context']) {
             const item = manifest.contributes.menus[menu].find(item => item.command === 'extension.openLsdynaLargeFileViewer');
-            assert.ok(item);
-            for (const ext of ['.k', '.key', '.dyna']) assert.ok(item.when.includes('resourceExtname == ' + ext));
+            assert.ok(item?.when.includes('resourceLangId == lsdyna'));
+            assert.ok(!item.when.includes('resourceExtname'));
         }
     });
 
@@ -63,7 +63,7 @@ describe('indexed entity ID query command', () => {
         const viewTitle = manifest.contributes.menus['view/title'] || [];
         assert.ok(viewTitle.some(item =>
             item.command === 'extension.entityReferences.refresh' &&
-            item.when === 'view == lsdynaEntityReferences',
+            item.when === 'view == lsdynaEntityReferences && !lsdynaEntityReferences.scanRunning',
         ));
         const itemContext = manifest.contributes.menus['view/item/context'] || [];
         assert.equal(itemContext.some(item => item.command.startsWith('extension.entityReferences.')), false);

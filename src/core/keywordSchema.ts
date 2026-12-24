@@ -19,7 +19,7 @@ export const {
 } = catalog;
 import { readFieldContext, type FieldContextOptions, type FieldContext } from './parser/fieldContext';
 import { isKeywordCommentLine } from './parser/keywordLine';
-import { keywordInputFormat } from './parser/inputFormat';
+import { isDeckHeader, keywordInputFormat } from './parser/inputFormat';
 import { nativeFieldDefinitions } from './semantics/nativeFieldDefinitions';
 import { resolveNativeFieldCard, nativeFieldsNeedOnlyOrdinal, hasNativeFileReader, nativeFieldDisplayOnly } from './semantics/nativeFieldResolution';
 
@@ -36,6 +36,17 @@ export type CardResolution = {
     cardInfo?: KeywordCardInfo;
     unsupportedOptions?: string[];
 };
+
+// LS-DYNA *BOUNDARY_PRESCRIBED_MOTION_RIGID skips the offset card for DOF < 9 and VAD < 4.
+function repeatedRigidMotion(rows: string[], ordinal: number) {
+    if (ordinal < 2 || rows.length !== ordinal) return false;
+    for (let i = 0; i < ordinal - 1; i++) {
+        const row = rows[i];
+        const [, dof, vad] = row.includes(',') ? row.split(',', 3) : ['', row.slice(10, 20), row.slice(20, 30)];
+        if (!/^[1-8]$/.test(dof?.trim()) || !/^[0-3]$/.test(vad?.trim())) return false;
+    }
+    return true;
+}
 
 /** Pure layout selection. Comments never enter this function's inputs. */
 export function resolveCardFromContext(
@@ -82,6 +93,9 @@ export function resolveCardFromContext(
         return native;
     }
     if (!lookup) return fail('unsupported', 'keyword-schema-unavailable');
+    // Command arguments belong to the header. Only ID and JOBID have a following record.
+    if (keyword === 'KEYWORD' || keyword === 'CONTROL_SUBCYCLE') return fail('unsupported', 'header-arguments');
+    if (geometryOnly && isDeckHeader(keyword)) return fail('unsupported', 'schema-spelling-edit-binding-unverified');
     // Restoring a display lookup must not also authorize fixed-column edits
     // for a spelling that previously had no operational schema binding.
     if (geometryOnly === true && !schema[normalizeKeywordName(lookup.canonicalName)]) {
@@ -109,13 +123,14 @@ export function resolveCardFromContext(
     const leadingText = ordinal <= (prefix?.length || 0) &&
         prefix![ordinal - 1].every(field => field.t === 'string');
     if (!geometryOnly && !isTextCard && !leadingText && context.currentText.includes(',')) return fail('unsupported', 'free-format-input');
-    const bodyOrdinal = ordinal - (prefix?.length || 0);
+    const cardOrdinal = keyword === 'BOUNDARY_PRESCRIBED_MOTION_RIGID' && repeatedRigidMotion(context.observedDataLines, ordinal) ? 1 : ordinal;
+    const bodyOrdinal = cardOrdinal - (prefix?.length || 0);
     const schemaCard = isTextCard ? textCard.card
-        : cardForObservedDataLine(lookup.entry, lookup.activeOptions, ordinal, prefix);
+        : cardForObservedDataLine(lookup.entry, lookup.activeOptions, cardOrdinal, prefix);
     let card = nativeFieldDefinitions(lookup.inputName, schema, schemaCard, bodyOrdinal);
     if (!card) return fail('unresolved', 'record-layout-unavailable');
     const finiteCount = maximumFiniteRenderedCardCount(lookup.entry, lookup.activeOptions, prefix);
-    const cardIndex = isTextCard ? textCard.cardIndex : schemaCard ? Math.min(ordinal, finiteCount) : ordinal;
+    const cardIndex = isTextCard ? textCard.cardIndex : schemaCard ? Math.min(cardOrdinal, finiteCount) : ordinal;
     return {
         status: 'resolved', reason: 'data-layout',
         cardInfo: {

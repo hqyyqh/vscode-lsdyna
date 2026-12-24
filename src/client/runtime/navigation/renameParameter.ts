@@ -285,7 +285,8 @@ export function showRenameError(error: unknown, sourceColumn?: vscode.ViewColumn
     if (error instanceof RenameProblem) {
         const hasLine = error.line >= 0;
         const location = hasLine ? `${path.basename(error.file)}:${error.line + 1}` : path.basename(error.file);
-        const text = `${i18n.get(error.reason)} · ${location}`;
+        const keyword = error.reason === 'renameUnsupportedField' && error.detail;
+        const text = [i18n.get(error.reason), keyword, location].filter(Boolean).join(' · ');
         channel.appendLine(`[${new Date().toISOString()}] ${i18n.get(error.reason)} — ${error.file}${hasLine ? `:${error.line + 1}` : ''}${error.detail ? ` (${error.detail})` : ''}`);
         const actions = path.isAbsolute(error.file) ? [i18n.get('renameOpenFile'), i18n.get('renameViewDetails')] : [i18n.get('renameViewDetails')];
         void Promise.resolve(vscode.window.showErrorMessage(text, ...actions)).then(selected => {

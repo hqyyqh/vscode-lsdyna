@@ -40,6 +40,129 @@ describe('Entity source analysis', () => {
     });
 });
 
+function registerIncludeInventoryTests(input, requestFor) {
+    it('reuses verified nested paths without collapsing repeated parameter scopes', async () => {
+        const { pool, file } = input(1);
+        fs.writeFileSync(file, '*KEYWORD\n*INCLUDE\nchild.k\n*PARAMETER\nRbase,2\n*INCLUDE\nchild.k\n*END');
+        fs.writeFileSync(path.join(path.dirname(file), 'child.k'), '*INCLUDE\nleaf.k\n');
+        fs.writeFileSync(path.join(path.dirname(file), 'leaf.k'), '*NODE\n1,&base,0,0');
+        const page = await pool.projectSession({ ...requestFor(file), scope: 'project' });
+        assert.deepEqual(page.reasons, []);
+        assert.equal(page.incomplete, false);
+        const use = page.items.find(row => row.kind === 'use');
+        assert.deepEqual([use.occurrences, use.missing, use.targetCounts], [2, 1, [1]]);
+    });
+
+    it('locates missing includes and keeps earlier unbound uses conclusive', async () => {
+        const { pool, file } = input(1);
+        fs.writeFileSync(file, '*KEYWORD\n*NODE\n1,&before,0,0\n*INCLUDE\nmissing.k\n*NODE\n2,&after,0,0\n*END');
+        const page = await pool.projectSession({ ...requestFor(file), scope: 'project' });
+        assert.deepEqual(page.reasons, ['missing-include']);
+        assert.deepEqual(page.items.filter(r => r.kind === 'use').map(r => [r.name, r.uncertain]),
+            [['before', false], ['after', true]]);
+        const issue = page.items.find(r => r.kind === 'include');
+        assert.deepEqual([issue.name, issue.line, issue.filePath], ['missing.k', 4, file]);
+    });
+}
+
+function registerInventoryTests(input) {
+    const requestFor = file => ({ protocolVersion: require('../../out/shared/indexPages').INDEX_PROTOCOL_VERSION,
+        action: 'source-analysis', rootFile: file, scope: 'single-file', filePath: file,
+        mode: 'parameter-inventory', line: 0, offset: 0 });
+
+    it('pages the inventory without mixing revisions and resolves bare dependencies in record order', async () => {
+        const { pool, file } = input(1);
+        const text = '*KEYWORD\n*PARAMETER\nRbase,2\n*PARAMETER_EXPRESSION\nRcalc,sin(pi)+base+lost\n*NODE\n' +
+            Array.from({ length: 230 }, (_, i) => (i + 1) + ',&base,0,0').join('\n') + '\n*END';
+        fs.writeFileSync(file, text);
+        const request = requestFor(file);
+        const first = await pool.projectSession(request);
+        assert.equal(first.more, true);
+        assert.deepEqual(first.items.slice(2, 4).map(r => [r.name, r.missing]), [['base', 0], ['lost', 1]]);
+        const next = { ...request, revision: first.revision, offset: first.items.length };
+        const second = await pool.projectSession(next);
+        assert.equal(second.more, false);
+        assert.equal(first.items.length + second.items.length, 234);
+        assert.equal(second.items.at(-1).line, 235);
+        fs.writeFileSync(file, text.replace('Rbase,2', 'Rbase,200'));
+        assert.equal((await pool.projectSession(next)).status, 'stale');
+    });
+
+    registerIncludeInventoryTests(input, requestFor);
+
+    it('keeps shared file locations distinct from the number of Include occurrences', async () => {
+        const { pool, file } = input(1);
+        fs.writeFileSync(file, '*KEYWORD\n*INCLUDE\nchild.k\n*PARAMETER\nRbase,2\n*INCLUDE\nchild.k\n*END');
+        fs.writeFileSync(path.join(path.dirname(file), 'child.k'), '*NODE\n1,&base,0,0');
+        const page = await pool.projectSession({ ...requestFor(file), scope: 'project' });
+        assert.equal(page.items.length, 2);
+        assert.equal(page.items[1].occurrences, 2);
+        assert.equal(page.items[1].missing, 1);
+        assert.equal(page.items[1].targets.length, 1);
+        assert.deepEqual(page.items[1].targetCounts, [1]);
+    });
+
+    it('ignores exponents and text while tracking unknown operands in numeric fields', async () => {
+        const { pool, file } = input(1);
+        fs.writeFileSync(file, '*KEYWORD\n*PARAMETER\nRbase,2\n*PARAMETER_EXPRESSION\nRcalc,1.e-3+2.D+4+1.e5+base\n' +
+            '*TITLE\nTitle,<test>\n*PART\nTitle,<part>\n1,1,1\n*DEFINE_FUNCTION\n1\nf(x),<other>\n' +
+            '*NODE\n1,<max(base,2)+lost>,0,0\n*END');
+        const { items } = await pool.projectSession(requestFor(file));
+        assert.deepEqual(items.filter(row => row.kind === 'use').map(row => row.name), ['base', 'base', 'lost']);
+    });
+
+    it('filters character values before paging numeric suggestions across decks', async () => {
+        const { pool, file } = input(1);
+        const defs = Array.from({ length: 201 }, (_, i) => 'Ca' + i + ',text\nRb' + i + ',2').join('\n');
+        fs.writeFileSync(file, '*KEYWORD\n*PARAMETER\n' + defs + '\nRspeed,3\n*NODE\n1,&,0,0\n*END');
+        const request = { ...requestFor(file), mode: 'parameter-completion', prefix: '', line: 406, character: 3 };
+        const first = await pool.projectSession(request);
+        assert.equal(first.more, true);
+        assert.equal(first.items.length, 200);
+        const next = await pool.projectSession({ ...request, revision: first.revision, offset: first.items.length });
+        assert.deepEqual(next.items.map(item => item.name), ['b99', 'speed']);
+        assert.equal(next.more, false);
+    });
+
+    it('keeps successful values and counts repeated bindings even if another occurrence fails', () => {
+        const { parameterInventory } = require('../../out/core/references/parameterInventory');
+        const file = 'part.k';
+        const contexts = [10, null, 10].map((value, i) => {
+            const binding = { filePath: file, definitionLine: i === 1 ? 1 : 0, definitionStart: 1,
+                occurrenceId: String(i), parameterType: 'R', name: 'x', value };
+            return { initialBindings: new Map([['X', binding]]),
+                timeline: [{ definitionBinding: { ...binding, definitionLine: 0 }, lineIndex: 4, updates: [] }] };
+        });
+        const data = parameterInventory({ parameterContextsByFile: new Map([[file, contexts]]) }, new Set());
+        const [definition] = data.definitions.values();
+        assert.deepEqual(definition.values, ['10']);
+        assert.equal(definition.unresolved, true);
+        data.inFile(file, contexts)({ lineIndex: 3, nameStartChar: 2, name: 'x' }, '*NODE');
+        assert.deepEqual(data.uses[0].targetCounts, [2, 1]);
+        assert.equal(data.uses[0].missing, 0);
+    });
+
+    it('counts an ignored duplicate without assigning it any uses', async () => {
+        const { pool, file } = input(1);
+        fs.writeFileSync(file, '*KEYWORD\n*PARAMETER\nRbase,2\nRbase,3\n*NODE\n1,&base,0,0\n*END');
+        const { items } = await pool.projectSession(requestFor(file));
+        assert.equal(items[1].inactive, true);
+        assert.deepEqual(items[2].targets, [JSON.stringify([file, 2, 1])]);
+    });
+
+    it('binds mutable references to the value visible before each use', async () => {
+        const { pool, file } = input(1);
+        fs.writeFileSync(file, '*KEYWORD\n*PARAMETER_MUTABLE\nRbase,2\n*PARAMETER_EXPRESSION\nRbase,base+1\n*NODE\n1,&base,0,0\n*END');
+        const inventory = await pool.projectSession(requestFor(file));
+        assert.deepEqual(inventory.items.map(row => [row.kind, row.line]), [
+            ['definition', 2], ['definition', 4], ['use', 4], ['use', 6]]);
+        for (const [i, row] of inventory.items.slice(2).entries()) {
+            const definition = inventory.items[i];
+            assert.deepEqual(row.targets, [JSON.stringify([file, definition.line, definition.start])]);
+        }
+    });
+}
+
 describe('Background entity query pages', function() {
     this.timeout(60000);
     const pools = [];
@@ -52,6 +175,7 @@ describe('Background entity query pages', function() {
             entityStorageDirectory: path.join(root, 'storage') }); pools.push(pool);
         return { pool, file, request: { rootFile: file, scope: 'single-file', id: 1, targetKind: 'node' } };
     }
+    registerInventoryTests(input);
     it('routes parameter queries through scoped pages and expires values after disk changes', async () => {
         const { pool, file } = input(1);
         const original = '*KEYWORD\n*PARAMETER_MUTABLE\nRbase,2\n*PARAMETER_EXPRESSION\nRbase,base+1\n*NODE\n1,&base,0,0\n*END';
@@ -66,7 +190,7 @@ describe('Background entity query pages', function() {
         assert.equal(navigate.items[0].line, 4);
         const differentCase = await pool.projectSession({ ...request, mode: 'parameter-navigation', name: 'BASE',
             declaration: false, references: false, includeDeclaration: true });
-        assert.deepEqual(differentCase.items, [], 'parameter identity remains case-sensitive');
+        assert.deepEqual(differentCase.items, navigate.items, 'case variants resolve to the same definition');
         const refs = await pool.projectSession({ ...request, line: 2, character: 2, mode: 'parameter-navigation',
             name: 'base', declaration: true, references: true, includeDeclaration: true });
         assert.deepEqual(refs.items.map(row => row.line), [2, 4, 4, 6]);
@@ -96,6 +220,7 @@ describe('Background entity query pages', function() {
         assert.ok(definition.reasons.includes('parameter-project-context-unavailable'),
             'file-only reference search does not relax definition or completion scope checks');
     });
+
     it('matches the complete scanner when switching demanded curve, part and node namespaces', async () => {
         const { pool, file } = input(1);
         fs.writeFileSync(file, '*KEYWORD\n*NODE\n1,0,0,0\n2,1,0,0\n3,1,1,0\n4,0,1,0\n' +

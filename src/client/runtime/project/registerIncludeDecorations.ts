@@ -67,6 +67,7 @@ export function registerIncludeDecorations({ context, logDebug, keywordIndexProv
         vscode.workspace.onDidChangeConfiguration(event => {
             if (!event || typeof event.affectsConfiguration !== 'function'
                 || event.affectsConfiguration('lsdyna.include.pathCaseCheck')
+                || event.affectsConfiguration('files.associations')
                 || event.affectsConfiguration('lsdyna.additionalExtensions') || event.affectsConfiguration('lsdyna.language')) {
                 refreshActiveIncludeDecorations();
             }

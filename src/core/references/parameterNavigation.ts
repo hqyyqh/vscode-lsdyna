@@ -1,7 +1,9 @@
+import { commaRecordSpans } from '../edit/keywordRecordSerializer';
+import { parameterInventory } from './parameterInventory';
 import { open } from 'node:fs/promises';
 import * as path from 'node:path';
 import { createParameterLineScanner } from '../parser/parameterScanner';
-import { classifyParameterKeyword, scanBareParameterReferences } from '../parser/parameterSyntax';
+import { parameterKey, classifyParameterKeyword, scanBareParameterReferences } from '../parser/parameterSyntax';
 import { parameterBindingId, parameterQueryBudget, visibleParameters } from './visibleParameters';
 const { parameterContextsForDocument } = require('./projectReferenceIndex');
 const { scanBlockLinesFromDisk } = require('./onDemandDefinitionScanner');
@@ -40,7 +42,7 @@ async function readMeshHits(file: string, rows: any[], visit: Function, token: a
 
 export async function parameterNavigation(index: any, fileIndexes: Map<string, any>, request: any,
     token?: any, scanBlockLines = scanBlockLinesFromDisk) {
-    const { filePath, line, character, name, declaration, references, includeDeclaration } = request;
+    const { filePath, line, character, name, declaration, references } = request;
     const reasons = new Set<string>(index.completenessReasons || []);
     const selected = new Map<string, any>();
     const step = parameterQueryBudget(token);
@@ -48,7 +50,8 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
     const contexts = parameterContextsForDocument(index, filePath);
     if (!contexts.length)
         return { items: [], reasons: ['parameter-context-unavailable'], incomplete: true, ambiguous: false };
-    if (!references) {
+    const inventory = request.mode === 'parameter-inventory' ? parameterInventory(index, reasons) : null;
+    if (!inventory && !references) {
         if (declaration) {
             for (const context of contexts) {
                 await step();
@@ -58,7 +61,7 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
                     if (point.lineIndex > line) continue;
                     for (const reason of point.uncertaintyReasons || []) reasons.add(reason);
                     const binding = point.definitionBinding;
-                    if (binding?.name === name && binding?.filePath && sameFile(binding.filePath, filePath) && binding.definitionLine === line &&
+                    if (binding?.filePath && parameterKey(binding.name) === parameterKey(name) && sameFile(binding.filePath, filePath) && binding.definitionLine === line &&
                         character >= binding.definitionStart && character < binding.definitionStart + binding.definitionLength)
                         selected.set(parameterBindingId(binding), binding);
                 }
@@ -68,7 +71,7 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
             for (const reason of visible.reasons) reasons.add(reason);
             for (const scope of visible.scopes) {
                 await step();
-                const binding = scope.get(name);
+                const binding = scope.get(parameterKey(name));
                 if (parameterBindingId(binding) && Number.isInteger(binding.definitionStart) && Number.isInteger(binding.definitionLength))
                     selected.set(parameterBindingId(binding), binding);
                 else reasons.add('parameter-definition-unavailable');
@@ -83,10 +86,18 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
     const add = collectLocation(items, seen, reasons);
     for (const binding of selected.values())
         add(binding.filePath, binding.definitionLine, binding.definitionStart, binding.definitionStart + binding.definitionLength);
-    if (!references) return { items, reasons: [...reasons], incomplete: reasons.size > 0, ambiguous };
+    if (!inventory && !references) return { items, reasons: [...reasons], incomplete: reasons.size > 0, ambiguous };
 
-    // Reference search is lexical within the shared physical file set, not binding ownership.
-    const names = new Set<string>([name]);
+    return scanParameterUses(index, fileIndexes, request, token, scanBlockLines, { inventory, reasons, items, add, ambiguous });
+}
+
+async function scanParameterUses(index, fileIndexes, request, token, scanBlockLines, result) {
+    const { includeDeclaration } = request;
+    const { inventory, reasons, items, add, ambiguous } = result;
+    const name = inventory ? '' : parameterKey(request.name);
+    const step = parameterQueryBudget(token);
+    // Reference search is lexical. The inventory also tracks binding ownership.
+    const names = inventory ? null : new Set<string>([name]);
     let bytes = 0, stopped = false;
     try {
     for (const [file, fileIndex] of fileIndexes) {
@@ -96,6 +107,7 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
         if (!scopes.length) { reasons.add('parameter-context-unavailable'); continue; }
         const formats = new Set(scopes.map(scope => scope.inputFormatMode || 'standard'));
         if (formats.size !== 1) { reasons.add('parameter-input-format-ambiguous'); continue; }
+        const record = inventory?.inFile(file, scopes);
         const scan = createParameterLineScanner(false);
         scan(formats.has('long') ? '*KEYWORD LONG=Y' : formats.has('i10') ? '*KEYWORD I10=Y' : '*KEYWORD', -1);
         for (const block of fileIndex.keywordBlocks || []) {
@@ -112,23 +124,31 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
             try {
                 const visit = async (text: string, at: number, ordinal?: number) => {
                     const lineBytes = Buffer.byteLength(text, 'utf8'); bytes += lineBytes + 1;
-                    if (bytes > 64 * 1024 * 1024 || lineBytes > 64 * 1024 || items.length >= 1000) {
+                    if (lineBytes > 64 * 1024 || !inventory && (bytes > 64 * 1024 * 1024 || items.length >= 1000)) {
                         stopped = true; reasons.add('parameter-reference-limit'); throw new RangeError('Parameter reference limit');
                     }
-                    if (!parameterBlock && !text.includes(name)) { scan(text, at, false); return; }
+                    if (!parameterBlock && !/[&<]/.test(text) && !block.keyword.includes('AUTOPOSITION_PARAMETER')) { scan(text, at, false); return; }
                     try { await step(); } catch (error) {
                         if (error.code === 'PARAMETER_QUERY_BUDGET') { stopped = true; reasons.add('parameter-reference-limit'); }
                         throw error;
                     }
                     const symbols = scan(text, at, true, ordinal);
-                    if (includeDeclaration) for (const definition of symbols.definitions) {
+                    if (inventory) for (const definition of symbols.definitions) inventory.declaration(file, definition);
+                    else if (includeDeclaration) for (const definition of symbols.definitions) {
                         if (definition.normalizedName === name)
                             add(file, at, definition.startChar, definition.startChar + definition.length);
                     }
-                    const refs = [...symbols.references, ...symbols.expressionSegments.flatMap(segment =>
-                        scanBareParameterReferences(segment, names))];
+                    const fields = inventory && !parameterBlock && symbols.expressionSegments.length ? commaRecordSpans(text) : undefined;
+                    const refs = [...symbols.references];
+                    for (const segment of symbols.expressionSegments) {
+                        if (fields && !fields.some(f => f.start === segment.startChar - 1 &&
+                            f.end === segment.startChar + segment.length + 1)) continue;
+                        refs.push(...scanBareParameterReferences(segment, names));
+                    }
+                    if (record) refs.sort((a, b) => a.startChar - b.startChar);
                     for (const ref of refs) {
-                        if (ref.name !== name) continue;
+                        if (record) { record(ref, block.keyword); continue; }
+                        if (parameterKey(ref.name) !== name) continue;
                         add(file, at, ref.startChar, ref.startChar + ref.length);
                     }
                 };
@@ -146,5 +166,7 @@ export async function parameterNavigation(index: any, fileIndexes: Map<string, a
         if (error.code !== 'PARAMETER_QUERY_BUDGET') throw error;
         reasons.add('parameter-reference-limit');
     }
+    if (inventory) return { items: [...inventory.definitions.values(), ...inventory.uses, ...(index.includeIssues?.values() || [])],
+        reasons: [...reasons], incomplete: reasons.size > 0, ambiguous };
     return { items, reasons: [...reasons], incomplete: reasons.size > 0, ambiguous };
 }

@@ -559640,31 +559640,8 @@
     ],
     "r": 1
   },
-  "KEYWORD_KEYWORD_ID": {
+  "KEYWORD_ID": {
     "c": [
-      [
-        {
-          "n": "MEMORY",
-          "p": 0,
-          "w": 10,
-          "h": "Memory size in units of words to be allocated.\n要分配的以字为单位的内存大小。",
-          "t": "string"
-        },
-        {
-          "n": "MEMORY2",
-          "p": 10,
-          "w": 10,
-          "h": "For MPP, defines the memory allocation in words for each of the cores except the first core.\n对于 MPP，用于指定除第一个核心之外的每个核心的内存分配字数。",
-          "t": "string"
-        },
-        {
-          "n": "NCPU",
-          "p": 20,
-          "w": 10,
-          "h": "Number of CPUs \"n\" to be used during the analysis\n分析过程中要使用的 CPU 数量“n”。",
-          "t": "integer"
-        }
-      ],
       [
         {
           "n": "PROJECT",
@@ -559690,31 +559667,8 @@
       ]
     ]
   },
-  "KEYWORD_KEYWORD_JOBID": {
+  "KEYWORD_JOBID": {
     "c": [
-      [
-        {
-          "n": "MEMORY",
-          "p": 0,
-          "w": 10,
-          "h": "Memory size in units of words to be allocated.\n要分配的以字为单位的内存大小。",
-          "t": "string"
-        },
-        {
-          "n": "MEMORY2",
-          "p": 10,
-          "w": 10,
-          "h": "For MPP, defines the memory allocation in words for each of the cores except the first core.\n对于 MPP，用于指定除第一个核心之外的每个核心的内存分配字数。",
-          "t": "string"
-        },
-        {
-          "n": "NCPU",
-          "p": 20,
-          "w": 10,
-          "h": "Number of CPUs \"n\" to be used during the analysis\n分析过程中要使用的 CPU 数量“n”。",
-          "t": "integer"
-        }
-      ],
       [
         {
           "n": "JOBNAME",

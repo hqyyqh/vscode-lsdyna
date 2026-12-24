@@ -1,5 +1,5 @@
 import {
-    createDocumentReadGuard, documentPresentationCache, includeDirectiveCache, isLsdynaFile, isLsdynaUri,
+    createDocumentReadGuard, documentPresentationCache, includeDirectiveCache, isLsdynaFile,
 } from '../workspace';
 import {
     parseKeywordBlocksFromDocument, prepareDocumentPresentation, presentationBlockAtLine,
@@ -90,16 +90,6 @@ function getActiveUri() {
         if (input.original) return input.original;
     }
     return null;
-}
-
-function associateLsdynaLanguages() {
-    vscode.workspace.textDocuments.forEach(doc => {
-        if (isLsdynaUri(doc.uri) && doc.languageId !== 'lsdyna') {
-            vscode.languages.setTextDocumentLanguage(doc, 'lsdyna').then(undefined, err => {
-                console.error('[lsdyna] Failed to set text document language:', err);
-            });
-        }
-    });
 }
 
 /**
@@ -352,7 +342,7 @@ function findIncludeFileLines(document) {
 }
 
 export {
-    LsdynaDocumentLinkProvider, associateLsdynaLanguages, collectIncludeDecorationSets,
+    LsdynaDocumentLinkProvider, collectIncludeDecorationSets,
     collectIncludeDocumentLinks, collectKeywordDecorationRanges, createIncludeDecorationTypes,
     createLatestDocumentRequestGuard, findIncludeFileLines, getActiveUri, isIncludeLine,
     updateDocumentPresentationAfterChange,

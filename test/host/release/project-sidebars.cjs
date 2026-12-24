@@ -4,6 +4,13 @@ const { fetchJson, openSocket, createCdp } = require('../../support/devtools.cjs
 const { createEvidenceDirectory, writeEvidence } = require('../../../scripts/host/temp-runs.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+const execute = (cmd, ...args) => vscode.commands.executeCommand(cmd, ...args);
+const set = (key, value) => vscode.workspace.getConfiguration().update(key, value, vscode.ConfigurationTarget.Global);
+const side = "document.querySelector('.part.sidebar')";
+const headers = ['list-tree', 'symbol-keyword'].map(icon =>
+    "document.querySelector('.part.sidebar .pane-header > .icon.codicon-" + icon + "')?.closest('.pane-header')");
+const buttons = headers.map(header => header + "?.querySelector('.codicon-stop-circle')");
+
 exports.check = async (root, extension) => {
     const targets = await fetchJson('http://127.0.0.1:' + process.env.LSDYNA_RELEASE_CDP_PORT + '/json/list');
     const cdp = createCdp(await openSocket(targets.find(t => t.type === 'page' && t.url.includes('workbench')).webSocketDebuggerUrl));
@@ -19,11 +26,7 @@ exports.check = async (root, extension) => {
         do { const value = await check(); if (value) return value; await delay(100); } while (Date.now() < end);
         throw Error('Timed out: ' + name);
     };
-    const execute = (cmd, ...args) => vscode.commands.executeCommand(cmd, ...args);
-    const set = (key, value) => vscode.workspace.getConfiguration().update(key, value, vscode.ConfigurationTarget.Global);
-    const side = "document.querySelector('.part.sidebar')";
     const body = () => evaluate(side + '.innerText');
-    const stopButton = view => "document.querySelector('.view-" + view + "')?.closest('.pane-header')?.querySelector('.codicon-debug-stop')";
     const getPrototype = (file, name) => {
         const target = path.join(extension.extensionPath, 'out/client/providers', file + '.js').toLowerCase();
         const loaded = Object.keys(require.cache).find(key => key.toLowerCase() === target);
@@ -81,14 +84,15 @@ exports.check = async (root, extension) => {
             await execute('lsdynaIncludeTree.focus'); await execute('lsdynaKeywordIndex.focus');
             slow = true;
             const scan = execute('extension.scanIncludeTree', deck);
-            const view = language === 'zh-cn' ? 'lsdynaKeywordIndex' : 'lsdynaIncludeTree';
-            await until(() => evaluate('!!' + stopButton('lsdynaKeywordIndex') + ' && !!' + stopButton('lsdynaIncludeTree')), 'both stop buttons');
+            // The index starts in Current File. Later deck changes follow the selected project.
+            const indexScan = language === 'auto' && execute('extension.scanKeywordIndex');
+            await until(() => evaluate('!!' + buttons.join(' && !!')), 'both stop buttons');
             const text = await until(async () => {
                 const value = await body();
                 return value.includes(zh ? '已发现 2 个文件' : 'Files found: 2') &&
                     value.includes(path.basename(deck) + (zh ? ' · 扫描中' : ' · Scanning')) && value.includes('NODE') && value;
             }, 'file counts');
-            const labels = await evaluate("['lsdynaIncludeTree','lsdynaKeywordIndex'].map(id=>document.querySelector('.view-'+id)?.closest('.pane-header')?.querySelector('.codicon-debug-stop')?.getAttribute('aria-label'))");
+            const labels = await evaluate('[' + buttons.join(',') + "].map(button => button.getAttribute('aria-label'))");
             assert.ok(labels.every(label => label === (vscode.env.language === 'zh-cn' ?
                 '停止项目扫描（引用文件树和关键字索引）' : 'Stop Project Scan (Include Tree and Keyword Index)')));
             observations.push({ language, stage: 'scanning', text, labels });
@@ -99,11 +103,11 @@ exports.check = async (root, extension) => {
                 writeEvidence(path.join(evidence, 'waiting.png'), Buffer.from(shot.data, 'base64'));
             }
             const started = performance.now();
-            await evaluate(stopButton(view) + '.click()');
+            await evaluate(buttons[language === 'zh-cn' ? 1 : 0] + '.click()');
             const stopped = zh ? '扫描已停止' : 'Scan stopped';
-            await until(() => evaluate("['lsdynaIncludeTree','lsdynaKeywordIndex'].every(id => document.querySelector('.view-'+id)?.closest('.pane')?.innerText.includes(" +
+            await until(() => evaluate('[' + headers.join(',') + "].every(header => header.closest('.pane').innerText.includes(" +
                 JSON.stringify(stopped) + '))'), 'both stopped');
-            await scan;
+            await Promise.all([scan, indexScan]);
             observations.push({ language, stage: 'stopped', milliseconds: performance.now() - started, text: await body() });
             for (const theme of ['Default Light Modern', 'Default Dark Modern', 'Default High Contrast', 'Default High Contrast Light']) {
                 await set('workbench.colorTheme', theme);

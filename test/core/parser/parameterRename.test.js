@@ -3,6 +3,17 @@ const assert = require('node:assert/strict');
 const { evaluateRenameCandidate, inspectParameterScope, planParameterRename } = require('../../../src/core/parser/parameterRename');
 const { scanParameterSymbols } = require('../../../src/core/parser/parameterScanner');
 
+it('renames mixed-case references together and rejects case-insensitive collisions', async () => {
+    const decks = { main: '*PARAMETER\nRM1_1,2\nRLOAD,3\n*INCLUDE\nchild\n*END',
+        child: '*PARAMETER_EXPRESSION\nRsum,m1_1+&M1_1\n*NODE\n1,&m1_1,0,0\n*END' };
+    const rename = to => planParameterRename('main', { file: 'child', line: 3, character: 4 }, 'm1_1', to,
+        async file => ({ file, lines: decks[file].split('\n') }));
+    const plan = await rename('Mass');
+    assert.deepEqual(plan.changes.map(c => c.file), ['main', 'child', 'child', 'child']);
+    assert.equal((await rename('M1_1')).changes.length, 4);
+    await assert.rejects(rename('Load'), e => e.reason === 'renameCollision');
+});
+
 describe('engineering parameter rename', () => {
     const main = '*KEYWORD\n*PARAMETER\nRthick,1\n';
     const row = '*CONTROL_TERMINATION\n    &thick\n*END\n';
@@ -148,7 +159,7 @@ describe('two-phase scope inspection and live evaluation', () => {
         assert.equal(scope.bottleneck.line, 1);
         assert.equal(scope.bottleneck.keywordHeader, '*NODE');
         assert.equal(scope.bottleneck.cellWidth, 8);
-        assert.deepEqual(scope.occupiedNames.get('existing'), { file: 'main', line: 3 });
+        assert.deepEqual(scope.occupiedNames.get('EXISTING'), { file: 'main', line: 3 });
 
         assert.equal(evaluateRenameCandidate(scope, 'thick').kind, 'same');
         assert.equal(evaluateRenameCandidate(scope, 'pi').kind, 'invalid');
@@ -208,4 +219,44 @@ describe('rename binding and preview invariants', () => {
             await assert.rejects(planParameterRename('main', { file: 'one', line: 1, character: 2 }, 'thick', 'other', read(files)), /renameDuplicateLocal/);
         });
     }
+});
+
+describe('forming deck parameter fields', () => {
+    const plan = tail => planParameterRename('start.dyn', { file: 'start.dyn', line: 2, character: 3 },
+        'blk1pid', 'panelpid', async file => ({ file, lines: ['*KEYWORD', '*PARAMETER', 'I blk1pid         11', ...tail, '*END'] }));
+    it('renames a definition, an expression and the list member below a comment together', async () => {
+        const result = await plan(['*PARAMETER_EXPRESSION', 'I blksid     blk1pid', '*SET_PART_LIST',
+            '$     PSID', '   &blksid', '$     PID1      PID2', '  &blk1pid        42']);
+        assert.deepEqual([...result.rows.get('start.dyn').values()].map(r => r.after),
+            ['I panelpid        11', 'I blksid     panelpid', ' &panelpid        42']);
+    });
+    it('keeps repeated list geometry past the context budget, with a title and comma records', async () => {
+        const result = await plan(['*SET_PART_LIST_TITLE', 'blank', '        10',
+            ...Array(5000).fill('         1'), '123,&blk1pid,4']);
+        assert.equal(result.changes.at(-1).line, 5006);
+        assert.equal(result.rows.get('start.dyn').get(5006).after, '123,&panelpid,4');
+    });
+    it('uses the mandatory shell thickness row even before the conditional tail is known', async () => {
+        const result = await plan(['*SECTION_SHELL_TITLE', 'panel', '        12   &elform     0.833      &nip',
+            '&blk1pid,&blk1pid,&blk1pid,&blk1pid']);
+        assert.equal(result.changes.length, 5);
+    });
+    it('recognizes ordinary rigid motion rows and preserves the conditional offset card', async () => {
+        const row = '         1         3         0         2       1.0         0       1.0  &blk1pid';
+        const header = '*BOUNDARY_PRESCRIBED_MOTION_RIGID';
+        const result = await plan([header, row, row, row]);
+        assert.equal(result.changes.length, 4);
+        await assert.rejects(plan([header, row.replace('3         0', '9         0'), row]), /renameUnsupportedField/);
+    });
+    it('accepts short aligned contact records and rejects an ambiguous cell', async () => {
+        const header = ['*CONTACT_FORMING_SURFACE_TO_SURFACE', '         1         2', '       0.1       0.0'];
+        const result = await plan([...header, '       1.0       1.0       0.0 &blk1pid']);
+        assert.equal(result.changes.at(-1).cellStart, 30);
+        await assert.rejects(plan([...header, '1.0 1.0 0.0 &blk1pid']), /renameUnsupportedField/);
+    });
+    it('distinguishes a longer name from a possible adjoining numeric ID', async () => {
+        assert.equal((await plan(['*UNKNOWN', '  &blk1pidX'])).changes.length, 1);
+        await assert.rejects(plan(['*UNKNOWN', '  &blk1pid1']), err =>
+            err.reason === 'renameUnsupportedField' && err.detail === '*UNKNOWN' && err.line === 4);
+    });
 });

@@ -130023,8 +130023,6 @@
     ],
     "body": [
       "*CONTROL_SUBCYCLE",
-      "$#       k         l",
-      "${1:        16}${2:         1}",
       "$0"
     ],
     "description": "CONTROL_SUBCYCLE"
@@ -155323,41 +155321,9 @@
     ],
     "body": [
       "*KEYWORD",
-      "$#  memory   memory2      ncpu",
-      "${1:          }${2:          }${3:          }",
       "$0"
     ],
     "description": "KEYWORD"
-  },
-  "*KEYWORD_KEYWORD_ID": {
-    "prefix": [
-      "*KEYWORD_KEYWORD_ID",
-      "KEYWORD_KEYWORD_ID"
-    ],
-    "body": [
-      "*KEYWORD_KEYWORD_ID",
-      "$#  memory   memory2      ncpu",
-      "${1:          }${2:          }${3:          }",
-      "$#           project                 numstage                                   ",
-      "${4:                    }${5:                    }${6:                                        }",
-      "$0"
-    ],
-    "description": "KEYWORD_KEYWORD_ID"
-  },
-  "*KEYWORD_KEYWORD_JOBID": {
-    "prefix": [
-      "*KEYWORD_KEYWORD_JOBID",
-      "KEYWORD_KEYWORD_JOBID"
-    ],
-    "body": [
-      "*KEYWORD_KEYWORD_JOBID",
-      "$#  memory   memory2      ncpu",
-      "${1:          }${2:          }${3:          }",
-      "$# jobname",
-      "${4:                                                                                                                                                                                                                                                                }",
-      "$0"
-    ],
-    "description": "KEYWORD_KEYWORD_JOBID"
   },
   "*LOAD_ACOUSTIC_SOURCE": {
     "prefix": [
@@ -200768,5 +200734,31 @@
       "$0"
     ],
     "description": "SENSOR_SWITCH_CALC_LOGIC_TITLE"
+  },
+  "*KEYWORD_ID": {
+    "prefix": [
+      "*KEYWORD_ID",
+      "KEYWORD_ID"
+    ],
+    "body": [
+      "*KEYWORD_ID",
+      "$#           project                 numstage                                   ",
+      "${1:                    }${2:                    }${3:                                        }",
+      "$0"
+    ],
+    "description": "KEYWORD_ID"
+  },
+  "*KEYWORD_JOBID": {
+    "prefix": [
+      "*KEYWORD_JOBID",
+      "KEYWORD_JOBID"
+    ],
+    "body": [
+      "*KEYWORD_JOBID",
+      "$# jobname",
+      "${1:                                                                                                                                                                                                                                                                }",
+      "$0"
+    ],
+    "description": "KEYWORD_JOBID"
   }
 }

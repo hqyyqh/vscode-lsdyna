@@ -9,7 +9,7 @@ function scan(text) {
 }
 
 function firstDefinition(index, name) {
-    const definitions = index.definitions.get(name) || [];
+    const definitions = index.definitions.get(name.toUpperCase()) || [];
     assert.ok(definitions.length > 0, `missing definition ${name}`);
     return definitions[0];
 }
@@ -23,16 +23,16 @@ function permutations(values) {
 }
 
 describe('parameterScanner', () => {
-    it('preserves case-sensitive names in every supported parameter record format', () => {
+    it('groups names by identity and preserves spelling in every supported parameter record format', () => {
         for (const width of [10, 20]) {
             const definitions = ['foo', 'FOO', 'Foo'].map((name, i) =>
                 ('R' + name).padEnd(width) + String(i + 1).padStart(width));
             const index = scan(['*KEYWORD' + (width === 20 ? ' LONG=Y' : ''),
                 '*PARAMETER', ...definitions, '*PARAMETER_EXPRESSION',
                 'Rsum,foo+FOO+Foo', '*NODE', '1,&foo,-&FOO,&Foo'].join('\n'));
-            assert.deepEqual([...index.definitions.keys()], ['foo', 'FOO', 'Foo', 'sum']);
+            assert.deepEqual([...index.definitions.keys()], ['FOO', 'SUM']);
+            assert.deepEqual(index.definitions.get('FOO').map(d => d.name), ['foo', 'FOO', 'Foo']);
             assert.deepEqual(index.references.map(ref => ref.name), ['foo', 'FOO', 'Foo', 'foo', 'FOO', 'Foo']);
-            assert.equal(index.definitions.has('fOO'), false);
         }
     });
     it('keeps function commas inside fixed and comma-format expressions, including continuations', () => {
@@ -301,7 +301,7 @@ describe('parameterScanner', () => {
             'R duplicate 3.0\n'
         );
 
-        assert.deepEqual([...index.definitions.keys()], ['shown']);
+        assert.deepEqual([...index.definitions.keys()], ['SHOWN']);
         assert.equal(index.references.length, 0);
     });
 });

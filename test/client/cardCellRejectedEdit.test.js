@@ -5,7 +5,7 @@ const filename = path.resolve(__dirname, '../../src/client/runtime/editing');
 const source = ['cellEditing', 'compositionEdits', 'editChoices']
     .map(name => fs.readFileSync(path.join(filename, name + '.ts'), 'utf8')).join('\n');
 const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
-const names = ['undoOrRecoverMergedCellEdit', 'handleCardCellDelete', 'finalizeCardCellComposition', 'cancelCardCellComposition', 'handleCardCellTypeWithNavigation'];
+const names = ['undoOrRecoverMergedCellEdit', 'handleCardCellDelete', 'finalizeCardCellComposition', 'cancelCardCellComposition', 'handleCardCellTypeWithNavigation', 'applyTypedCell'];
 const declarations = names.map(name => {
     const node = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
     assert.ok(node, `Missing current production handler: ${name}`);

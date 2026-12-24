@@ -1,5 +1,5 @@
 import type { ParsedParameterDefinition } from './parameterSyntax';
-import { classifyParameterKeyword, isValidParameterName, scanBareParameterReferences } from './parameterSyntax';
+import { parameterKey, classifyParameterKeyword, isValidParameterName, scanBareParameterReferences } from './parameterSyntax';
 import { createParameterLineScanner, type ParameterReference } from './parameterScanner';
 import { globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from './inputFormat';
 import { classifyKeywordLine } from './keywordLine';
@@ -138,7 +138,7 @@ function cellBounds(sourceLine: string, token: Token): { cellStart?: number; cel
 function relevantTokens(symbols: ReturnType<ReturnType<typeof createParameterLineScanner>>, names: Set<string>) {
     const tokens: Token[] = [...symbols.definitions, ...symbols.references];
     for (const segment of symbols.expressionSegments) tokens.push(...scanBareParameterReferences(segment, names));
-    return tokens.filter(token => names.has(token.name)).sort((a, b) => a.startChar - b.startChar);
+    return tokens.filter(token => names.has(parameterKey(token.name))).sort((a, b) => a.startChar - b.startChar);
 }
 
 function buildScopeResult(
@@ -172,19 +172,27 @@ function buildScopeResult(
     return { root, from, selectedOwner, visitOrder, occurrences, excluded: [...excluded.values()], occupiedNames, maxAllowedLength, bottleneck, decks, formats };
 }
 
+function ambiguousReference(ref: ParameterReference, from: string, text: string) {
+    const name = parameterKey(ref.name);
+    if (!ref.uncertainLayout || !name.startsWith(from)) return false;
+    // In an unknown fixed layout a numeric suffix may be an adjacent ID.
+    return name === from || ref.crossesCell || !text.includes(',') && /^\d+$/.test(ref.name.slice(from.length));
+}
+
 function recordNames(symbols: ReturnType<ReturnType<typeof createParameterLineScanner>>, from: string,
     file: string, line: number, used: Map<string, number>, occupiedNames: ParameterRenameScope['occupiedNames']) {
     for (const def of symbols.definitions) {
-        if (def.name === from) continue;
-        if (def.options.local) used.set(def.name, line);
-        else if (!occupiedNames.has(def.name)) occupiedNames.set(def.name, { file, line });
+        if (def.normalizedName === from) continue;
+        if (def.options.local) used.set(def.normalizedName, line);
+        else if (!occupiedNames.has(def.normalizedName)) occupiedNames.set(def.normalizedName, { file, line });
     }
     for (const ref of symbols.references) {
-        if (ref.name !== from && !used.has(ref.name)) used.set(ref.name, line);
+        const name = parameterKey(ref.name);
+        if (name !== from && !used.has(name)) used.set(name, line);
     }
     // A previously unresolved bare reference must not bind to the new name.
     for (const segment of symbols.expressionSegments) {
-        for (const [name] of segment.text.matchAll(/\b[A-Za-z_][A-Za-z0-9_]{0,8}\b/g)) {
+        for (const [name] of segment.text.toUpperCase().matchAll(/\b[A-Za-z_][A-Za-z0-9_]{0,8}\b/g)) {
             if (name !== from && !used.has(name)) used.set(name, line);
         }
     }
@@ -216,7 +224,7 @@ function scopeNames(occupiedNames: ParameterRenameScope['occupiedNames']) {
 // its actual data row, independently of the entity indexer's offset diagnostics.
 function checkTransformRow(text: string, from: string, refs: ParameterReference[], file: string, line: number) {
     for (const match of text.matchAll(/&([a-z_][a-z0-9_]*)/gi)) {
-        if (match[1] === from && !refs.some(ref => ref.name === from && !ref.uncertainLayout &&
+        if (parameterKey(match[1]) === from && !refs.some(ref => parameterKey(ref.name) === from && !ref.uncertainLayout &&
             ref.startChar <= match.index && ref.startChar + ref.length > match.index))
             throw new RenameProblem('renameTransform', file, line);
     }
@@ -247,7 +255,8 @@ export async function inspectParameterScope(
     cancelled = () => false,
     linkedPositions?: Set<string>,
 ): Promise<ParameterRenameScope> {
-    const names = new Set([from]);
+    const sourceKey = parameterKey(from);
+    const names = new Set([sourceKey]);
     let global: string | undefined, selected: string | undefined, work = 0;
     const stack = new Set<string>();
     const occurrences = new Map<string, RawOccurrence>();
@@ -299,12 +308,13 @@ export async function inspectParameterScope(
                 continue;
             }
             if (header === '*INCLUDE_TRANSFORM' && text.includes('&'))
-                checkTransformRow(text, from, symbols.references, file, line);
-            recordNames(symbols, from, file, line, used, occupiedNames);
+                checkTransformRow(text, sourceKey, symbols.references, file, line);
+            if (symbols.references.some(ref => ambiguousReference(ref, sourceKey, text)))
+                throw new RenameProblem('renameUnsupportedField', file, line, header);
+            recordNames(symbols, sourceKey, file, line, used, occupiedNames);
             if (header.startsWith('*PARAMETER') && !symbols.characterLiteral && !symbols.definitions.length &&
-                !symbols.expressionSegments.length && text.includes(from)) fail('renameUnsupported', line);
-            if (symbols.references.some(ref => ref.uncertainLayout && ref.name.startsWith(from))) fail('renameUnsupported', line);
-            if (text.includes('^') && text.includes(from)) fail('renameUnsupported', line);
+                !symbols.expressionSegments.length && text.toUpperCase().includes(sourceKey)) fail('renameUnsupported', line);
+            if (text.includes('^') && text.toUpperCase().includes(sourceKey)) fail('renameUnsupported', line);
             for (const token of relevantTokens(symbols, names)) {
                 const key = JSON.stringify([file, line, token.startChar]);
                 if ('format' in token) {
@@ -367,7 +377,7 @@ function illustrativeChange(occ: ScopedOccurrence, to: string): Replacement {
 export function checkRenameName(scope: ParameterRenameScope, to: string): Pick<CandidateEvaluation, 'kind' | 'collision'> {
     if (to === scope.from) return { kind: 'same' };
     if (!isValidParameterName(to)) return { kind: 'invalid' };
-    const collision = scope.occupiedNames.get(to);
+    const collision = scope.occupiedNames.get(parameterKey(to));
     if (collision) return { kind: 'collision', collision };
     return { kind: to.length > scope.maxAllowedLength ? 'overflow' : 'ready' };
 }
@@ -457,7 +467,7 @@ export async function verifyRename(scope: ParameterRenameScope, ev: CandidateEva
         }
         return ev.rows;
     }
-    const rows = await verifyRows(ev.changes, scope.decks, scope.formats, new Set([scope.from, ev.to]), ev.to, cancelled);
+    const rows = await verifyRows(ev.changes, scope.decks, scope.formats, new Set([parameterKey(scope.from), parameterKey(ev.to)]), ev.to, cancelled);
     const definition = scope.occurrences.find(o => o.definition)!;
     const fail = () => new RenameProblem('renameAmbiguous', definition.file, definition.line);
     const edited = new Map<string, Deck>();

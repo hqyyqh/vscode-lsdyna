@@ -47,6 +47,11 @@ function resolveKeywordCategory(rawKeyword) {
 
     const exact = exactResolution(keyword);
     if (exact) return exact;
+    const extension = require('./keywordRecognition').keywordExtension(keyword);
+    if (extension && !extension.invalid) {
+        const section = exactResolution(extension.section);
+        if (section) return section;
+    }
     const cached = runtimeResolutionCache.get(keyword);
     if (cached) return { ...cached, aliases: cached.aliases.slice() };
 

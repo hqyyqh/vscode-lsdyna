@@ -902,8 +902,8 @@ describe('projectReferenceIndex', () => {
         const differentCase = analyzeParameterReferenceAtLocation(index, '&cid', {
             documentPath: rootFile, lineIndex: 6,
         });
-        assert.equal(differentCase.resolved, false);
-        assert.ok(differentCase.reasons.includes('parameter-unresolved'));
+        assert.equal(differentCase.resolved, true);
+        assert.equal(differentCase.value, 77);
     });
 
     it('does not expose a LOCAL child parameter after returning to the parent file', () => {

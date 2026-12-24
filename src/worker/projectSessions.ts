@@ -1,3 +1,4 @@
+import { isDeckHeader, globalInputFormatFromKeywordLine } from '../core/parser/inputFormat';
 import * as path from 'node:path';
 import { keywordPageRows } from './keywordPageRows';
 import { randomUUID } from 'node:crypto';
@@ -5,7 +6,6 @@ import { entityFilesUnchanged } from '../core/cache/entityFileRevision';
 import { INDEX_PROTOCOL_VERSION, assertIndexPayload, boundedIndexPage, indexJsonBytes } from '../shared/indexPages';
 const { throwIfCancellationRequested, createCancellationError } = require('../core/scanner/scannerContracts');
 const { estimateMemorySize } = require('../core/cache/memorySize');
-
 type State = 'scanning' | 'complete' | 'incomplete' | 'cancelled' | 'stale';
 export type Entry = {
     id: string; key: string; rootFile: string; generation: number; state: State;
@@ -97,8 +97,8 @@ export class ProjectSessions {
             largeFileLineMap: fileIndex.largeFileLineMap, includeEntries: fileIndex.includeEntries,
             pathEntries: fileIndex.pathEntries, searchPaths: fileIndex.searchPaths,
         }, this.maxBytes * 4);
-        this.publish(entry, `file:${filePath}`, { type: 'file', filePath,
-            state: 'complete', size: fileIndex.size, revision: fileIndex.sourceRevision }, metadataBytes);
+        this.publish(entry, `file:${filePath}`, { type: 'file', filePath, state: 'complete', revision: fileIndex.sourceRevision,
+            size: Number.isInteger(fileIndex.documentVersion) ? undefined : fileIndex.size }, metadataBytes);
         for (const block of entry.includeGraphOnly ? [] : fileIndex.keywordBlocks || []) {
             this.block(entry, block, true);
             if (entry.store && entry.bytes >= Math.min(this.maxBytes / 4, 512 * 1024)) await this.flush(entry);
@@ -626,10 +626,10 @@ export class ProjectSessions {
             const offset = request.blockOffset || 0;
             if (!Number.isSafeInteger(offset) || offset < 0) throw new TypeError('Invalid file window cursor');
             const rows = boundedIndexPage(blocks.slice(offset), header);
-            const keywordHeader = index.keywordBlocks.find(block => /^\*KEYWORD$/i.test(block.keyword));
+            const keywordHeader = index.keywordBlocks.find(block => isDeckHeader(block.keyword));
             return assertIndexPayload({ ...header, windowLine: anchor, keywordBlocks: rows,
                 next: offset + rows.length < blocks.length ? offset + rows.length : undefined,
-                inputFormat: keywordHeader ? require('../core/parser/inputFormat').globalInputFormatFromKeywordLine(keywordHeader.rawKeyword) : 'standard',
+                inputFormat: keywordHeader ? globalInputFormatFromKeywordLine(keywordHeader.rawKeyword) : 'standard',
                 largeFileLineMap: { stride: index.largeFileLineMap.stride, offsets: [index.largeFileLineMap.offsets[checkpoint]],
                     baseLine: checkpoint * index.largeFileLineMap.stride, lineCount: index.largeFileLineMap.lineCount, complete: !partial } });
         } catch (error) {

@@ -11,8 +11,9 @@ const { LsdynaKeywordCompletionProvider, LsdynaFieldCompletionProvider, getCardF
 const expand = text => text.replace(/\$\{\d+:((?:\\.|[^\\}])*)\}/g,
     (_, value) => value.replace(/\\([\\$}])/g, '$1')).replace(/\$0/g, '');
 
+const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
+
 describe('shared native keyword templates', () => {
-    const input = JSON.parse(fs.readFileSync('snippets/lsdyna.json', 'utf8'));
     it('ships blank missing values while preserving genuine text defaults and title widths', () => {
         const rows = key => input[key].body.map(expand).filter(line => !line.startsWith('*') && !line.startsWith('$'));
         assert.equal(rows('*MAT_ELASTIC')[0], ' '.repeat(80));
@@ -118,13 +119,33 @@ describe('shared native keyword templates', () => {
         }
         assert.ok(checked >= 100);
     });
+});
 
+describe('keyword completion templates', () => {
     it('uses the same built-in body in keyword completion, including textual placeholders', () => {
         const byPrefix = new Map(Object.values(input).map(snippet => [snippet.prefix[0], snippet]));
+        const { manualSections, isBuiltInKeywordName } = require('../../../out/core/keywordRecognition');
+        const templates = new Map([
+            ['*CASE_BEGIN_n', 'CASE_BEGIN_1'], ['*CASE_END_n', 'CASE_END_1'],
+            ['*CONTROL_SUBCYCLE_K_L', 'CONTROL_SUBCYCLE_16_1'],
+        ]);
         const doc = fakeDoc('*');
         const items = new LsdynaKeywordCompletionProvider().provideCompletionItems(doc, { line: 0, character: 1 });
-        assert.ok(items.length > 100);
+        const labels = new Set(items.map(item => item.label));
+        for (const key of [...templates.keys(), ...Array.from(manualSections.keys(), name => '*' + name)])
+            assert.ok(labels.has(key), key);
+        assert.ok(!labels.has('*CASE_BEGIN') && !labels.has('*CASE_END'));
         for (const item of items) {
+            if (templates.has(item.label)) {
+                const text = expand(item.insertText.value);
+                assert.equal(text, templates.get(item.label));
+                assert.ok(isBuiltInKeywordName(text));
+                continue;
+            }
+            if (manualSections.has(item.label.slice(1))) {
+                assert.equal(item.insertText, item.label.slice(1));
+                continue;
+            }
             const snippet = byPrefix.get(item.label);
             assert.equal(item.detail, undefined);
             if (snippet.description) assert.equal(item.documentation.value, snippet.description);

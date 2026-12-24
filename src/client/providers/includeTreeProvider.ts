@@ -12,10 +12,13 @@
  */
 
 import { directoryHints } from '../../shared/displayPathLabels';
+import { isLsdynaUri } from '../services/deckFiles';
+import { includeFileIcon } from '../services/iconStyle';
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
+const warningIcon = new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground'));
 const includeScanner = require('../../core/parser/includeScanner');
 const i18n = require('../../core/i18n');
 const {
@@ -33,14 +36,6 @@ type IncludeTreeProviderOptions = {
     loadProjectSnapshot?: (rootFile: string, options?: object, onProgress?: (snapshot: any) => void, cancellationToken?: any) => Promise<any>;
     invalidateProjectSnapshot?: (rootFile: string) => Promise<void>;
 };
-
-function getLsdynaConfigurationValue(key, defaultValue) {
-    const config = vscode.workspace.getConfiguration('lsdyna');
-    if (!config || typeof config.get !== 'function') {
-        return defaultValue;
-    }
-    return config.get(key, defaultValue);
-}
 
 /**
  * Formats a size in bytes into a human-readable size string (e.g. "1.2 MB").
@@ -129,9 +124,9 @@ function applyVividDescription(item, relDir, showSize = true) {
     } else if (desc === 'scan failed' || desc === i18n.get('scanFailed')) {
         statusText = i18n.get('scanFailed');
     } else if (item.scanFailed) {
-        statusText = i18n.get('scanStructureIncomplete');
+        statusText = i18n.get('scanFailed');
     } else if (item.fileSizeVal !== undefined && showSize) {
-        statusText = '• ' + formatVividBytes(item.fileSizeVal);
+        statusText = '· ' + formatVividBytes(item.fileSizeVal);
     } else if (showSize && !item.hasProjectMetadata) {
         statusText = i18n.get('includeSizeUnknown');
     }
@@ -141,7 +136,7 @@ function applyVividDescription(item, relDir, showSize = true) {
 }
 
 function withDirectory(description: string, folder: string) {
-    return description?.startsWith('• ') ? folder + ' ' + description
+    return description?.startsWith('· ') ? folder + ' ' + description
         : [description, folder].filter(Boolean).join(' · ');
 }
 
@@ -157,18 +152,8 @@ function normalizePathKey(filePath) {
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
-/**
- * Represents a single Include File Node in the Tree View.
- * @extends vscode.TreeItem
- */
 class IncludeItem extends vscode.TreeItem {
-    /**
-     * Creates an IncludeItem.
-     * 
-     * @param {string} filePath - Absolute path to the file.
-     * @param {boolean} exists - True if the file exists on disk.
-     */
-    constructor(filePath, exists, metadata?: { size?: number }) {
+    constructor(filePath: string, exists: boolean, metadata?: { size?: number }) {
         super(path.basename(filePath), vscode.TreeItemCollapsibleState.Collapsed);
         /**
          * Absolute path to the file.
@@ -186,6 +171,8 @@ class IncludeItem extends vscode.TreeItem {
          */
         this.parent = null;
         this.resourceUri = vscode.Uri.file(filePath);
+        // Progressive scans reuse nodes via Object.assign. Clear a previous scan icon on completion.
+        this.iconPath = undefined;
         /**
          * Formatted file size string.
          * @type {string}
@@ -215,9 +202,9 @@ class IncludeItem extends vscode.TreeItem {
         if (!exists) {
             this.description = 'not found';
             this.contextValue = 'file-missing';
+            this.iconPath = warningIcon;
         } else {
             this.contextValue = 'file';
-            this.iconPath = vscode.Uri.file(path.join(__dirname, '..', '..', '..', 'images', 'ls.svg'));
         }
 
         if (exists) {
@@ -277,38 +264,11 @@ function getActiveUri() {
 }
 
 /**
- * Checks if a URI targets an LS-DYNA file type.
- * 
- * @param {import('vscode').Uri|null} uri - URI to inspect.
- * @returns {boolean} True if file matches lsdyna extensions.
- */
-function isLsdynaUri(uri) {
-    if (!uri) return false;
-    const ext = path.extname(uri.fsPath).toLowerCase();
-    const configExtensions = getLsdynaConfigurationValue('additionalExtensions', ['.k', '.key', '.dyna']) || ['.k', '.key', '.dyna'];
-    const normalizedExtensions = new Set(['.k', '.key', '.dyna', '.asc', ...configExtensions.map(e => {
-        const trimmed = e.trim().toLowerCase();
-        return trimmed.startsWith('.') ? trimmed : '.' + trimmed;
-    })]);
-    return normalizedExtensions.has(ext);
-}
-
-/**
- * Checks if a VS Code TextDocument corresponds to LS-DYNA.
- * 
- * @param {import('vscode').TextDocument|null} document - Document.
- * @returns {boolean} True if lsdyna.
- */
-function isLsdynaFile(document) {
-    if (!document || !document.uri) return false;
-    return isLsdynaUri(document.uri) || document.languageId === 'lsdyna';
-}
-
-/**
  * VS Code TreeDataProvider implementation for LS-DYNA Include Tree side bar.
  * @implements {vscode.TreeDataProvider<IncludeItem>}
  */
 class LsdynaIncludeTreeProvider {
+    private fileIcon?: ReturnType<typeof includeFileIcon>;
     resolveActiveUri: () => any;
     onSelectProject?: (rootFile: string) => void;
     showSize = true;
@@ -338,6 +298,7 @@ class LsdynaIncludeTreeProvider {
         const stored = workspaceState?.get('lsdyna.includeTree.sortMode');
         this.sortMode = ['tree', 'flat-size', 'flat-name'].includes(stored) ? stored : 'tree';
         void vscode.commands.executeCommand('setContext', 'lsdyna.includeSortMode', this.sortMode);
+        void vscode.commands.executeCommand('setContext', 'lsdyna.includeShowSize', this.showSize);
         this.resolveActiveUri = resolveActiveUri;
         this.onSelectProject = onSelectProject;
         this.searchFileFromPaths = searchFileFromPaths;
@@ -381,19 +342,22 @@ class LsdynaIncludeTreeProvider {
         this.treeView.message = status; // ponytail: YAGNI, viewsWelcome handles empty state and root node shows main file name
     }
 
-    toggleShowSize() {
-        if (this.sortMode === 'flat-size') return; // 防呆
-        this.showSize = !this.showSize;
+    setShowSize(show: boolean) {
+        if (this.sortMode === 'flat-size' || this.showSize === show) return;
+        this.showSize = show;
         this.updateAllDescriptions();
         this.refresh();
-        vscode.commands.executeCommand('setContext', 'lsdyna.includeShowSize', this.showSize ? 'true' : 'false');
+        vscode.commands.executeCommand('setContext', 'lsdyna.includeShowSize', this.showSize);
     }
 
     setSortMode(mode) {
-        if (!['tree', 'flat-size', 'flat-name'].includes(mode)) return;
+        if (mode === this.sortMode || !['tree', 'flat-size', 'flat-name'].includes(mode)) return;
         this.sortMode = mode;
         void this.workspaceState?.update('lsdyna.includeTree.sortMode', mode);
-        if (mode === 'flat-size') this.showSize = true;
+        if (mode === 'flat-size' && !this.showSize) {
+            this.showSize = true;
+            void vscode.commands.executeCommand('setContext', 'lsdyna.includeShowSize', true);
+        }
         this.updateAllDescriptions();
         this.refresh();
         vscode.commands.executeCommand('setContext', 'lsdyna.includeSortMode', mode);
@@ -443,7 +407,7 @@ class LsdynaIncludeTreeProvider {
                 const freeze = item => {
                     if (item.pending || ['waiting', 'scanning'].includes(item.scanState)) {
                         item.description = i18n.get('projectScanStopped');
-                        item.iconPath = new vscode.ThemeIcon('debug-stop');
+                        item.iconPath = new vscode.ThemeIcon('circle-slash', new vscode.ThemeColor('descriptionForeground'));
                         item.tooltip = item.filePath;
                     }
                     item.children.forEach(freeze);
@@ -704,11 +668,10 @@ class LsdynaIncludeTreeProvider {
             return item;
         } else if (node.cycle) {
             item.description = 'circular';
-            item.iconPath = new vscode.ThemeIcon('sync', new vscode.ThemeColor('charts.orange'));
+            item.iconPath = warningIcon;
             item.collapsibleState = vscode.TreeItemCollapsibleState.None;
         } else if (node.missing) {
             item.description = 'missing';
-            item.iconPath = new vscode.ThemeIcon('warning');
             item.collapsibleState = vscode.TreeItemCollapsibleState.None;
         } else {
             item.children = preparedChildren || (node.children || []).map(childNode => this._buildItemFromTreeNode(childNode, rootPath || node.filePath, item.id));
@@ -731,8 +694,8 @@ class LsdynaIncludeTreeProvider {
         }
         if (node.scanState === 'failed') {
             item.scanFailed = true;
-            item.description = i18n.get('scanStructureIncomplete');
-            item.iconPath = new vscode.ThemeIcon('warning');
+            item.description = i18n.get('scanFailed');
+            item.iconPath = warningIcon;
         }
 
         const tooltip = new vscode.MarkdownString();
@@ -743,7 +706,9 @@ class LsdynaIncludeTreeProvider {
             tooltip.appendMarkdown(`- **${i18n.get('status')}**: ${i18n.get('circularDependency')}\n`);
         } else if (node.scanState === 'failed') {
             tooltip.appendMarkdown(`- **${i18n.get('status')}**: ${i18n.get('scanStructureIncomplete')}\n`);
-        } else if (!node.missing && item.children.length > 0) {
+        } else if (node.missing) {
+            tooltip.appendMarkdown(`- **${i18n.get('status')}**: ${i18n.get('notFound')}\n`);
+        } else if (item.children.length > 0) {
             tooltip.appendMarkdown(`- **${i18n.get('subIncludes')}**: ${item.children.length}\n`);
         }
         item.tooltip = tooltip;
@@ -792,7 +757,7 @@ class LsdynaIncludeTreeProvider {
         if (!exists || visited.has(filePath)) {
             if (visited.has(filePath)) {
                 item.description = 'circular';
-                item.iconPath = new vscode.ThemeIcon('sync', new vscode.ThemeColor('charts.orange'));
+                item.iconPath = warningIcon;
             }
             item.collapsibleState = vscode.TreeItemCollapsibleState.None;
             applyVividDescription(item, dirStr, this.showSize ?? true);
@@ -820,7 +785,7 @@ class LsdynaIncludeTreeProvider {
                 await includeScanner.collectIncludeDirectivesFromFile(filePath));
         } catch (error) {
             item.scanFailed = true;
-            item.description = 'scan failed';
+            item.iconPath = warningIcon;
             applyVividDescription(item, dirStr, this.showSize ?? true);
 
             const tooltip = new vscode.MarkdownString();
@@ -936,9 +901,18 @@ class LsdynaIncludeTreeProvider {
         return item;
     }
 
+    refreshIcons() {
+        this.fileIcon = undefined;
+        this._onDidChangeTreeData.fire(undefined);
+    }
+
     getTreeItem(element) {
-        if (!element.directoryHint) return element;
-        return { ...element, description: withDirectory(element.description, element.directoryHint) };
+        const showFileIcon = element.contextValue === 'file' && !element.iconPath;
+        if (!showFileIcon && !element.directoryHint) return element;
+        const item = { ...element };
+        if (showFileIcon) item.iconPath = this.fileIcon ??= includeFileIcon();
+        if (element.directoryHint) item.description = withDirectory(element.description, element.directoryHint);
+        return item;
     }
 
     getParent(element) {
@@ -970,9 +944,8 @@ class LsdynaIncludeTreeProvider {
                 clone.collapsibleState = vscode.TreeItemCollapsibleState.None;
                 if (!clone.description) applyVividDescription(clone, clone.relDir, this.showSize);
                 if (node === this.root) {
-                    clone.iconPath = vscode.Uri.file(path.join(__dirname, '..', '..', '..', 'images', 'ls.svg'));
                     const main = i18n.getLanguage() === 'zh-cn' ? '主文件' : 'Main deck';
-                    clone.description = [main, clone.description.replace(/^• /, '')].filter(Boolean).join(' · ');
+                    clone.description = [main, clone.description.replace(/^· /, '')].filter(Boolean).join(' · ');
                 }
                 flatMap.set(node.filePath, clone);
             }

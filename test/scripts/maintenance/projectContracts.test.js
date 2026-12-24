@@ -71,24 +71,6 @@ describe('project contracts', () => {
         }
     });
 
-    it('uses one scope picker per view and hides direct scope commands', () => {
-        const menus = require('../../../package.json').contributes.menus;
-        for (const [command, view] of [
-            ['extension.keywordIndexChooseScope', 'lsdynaKeywordIndex'],
-            ['extension.entityReferences.chooseScope', 'lsdynaEntityReferences'],
-        ]) {
-            const toolbar = menus['view/title'].filter(item => item.command === command);
-            assert.equal(toolbar.length, 1, command);
-            assert.equal(toolbar[0].when, `view == ${view}`, command);
-            assert.equal(toolbar[0].group, 'navigation@2', command);
-        }
-        for (const command of ['extension.keywordIndexSetLocal', 'extension.keywordIndexSetRecursive',
-            'extension.entityReferences.setScopeFile', 'extension.entityReferences.setScopeProject']) {
-            assert.ok(!menus['view/title'].some(item => item.command === command), command);
-            assert.equal(menus.commandPalette.find(item => item.command === command)?.when, 'false', command);
-        }
-    });
-
     it('rejects locale placeholder drift', () => {
         const errors = [];
         validateParallelMessages(
@@ -148,6 +130,23 @@ describe('project contracts', () => {
     });
 });
 
+describe('icon theme manifest localization', () => {
+    it('rejects hard-coded iconThemes and productIconThemes labels', () => {
+        const errors = [];
+        validateManifestLocalization({
+            description: '%extension.description%',
+            contributes: {
+                iconThemes: [{ label: 'Hard-coded file icon theme' }],
+                productIconThemes: [{ label: 'Hard-coded product icon theme' }],
+            },
+        }, errors);
+        assert.deepEqual(errors, [
+            'manifest user-facing text is not localized: contributes.iconThemes[0].label',
+            'manifest user-facing text is not localized: contributes.productIconThemes[0].label',
+        ]);
+    });
+});
+
 describe('compiled extension dependencies', () => {
     it('keeps local runtime imports acyclic and core independent of the client', () => {
         const ts = require('typescript');
@@ -174,5 +173,39 @@ describe('compiled extension dependencies', () => {
             if (!name.endsWith('.d.ts')) visit(path.join(out, name.slice(4, -3) + '.js'));
         }
         assert.ok(visited.size > 0);
+    });
+});
+
+describe('sidebar commands', () => {
+    it('uses one scope picker per view and hides direct scope commands', () => {
+        const menus = require('../../../package.json').contributes.menus;
+        for (const [command, view, key, value] of [
+            ['extension.keywordIndexChooseScope', 'lsdynaKeywordIndex', 'lsdyna.keywordIndexMode', 'recursive'],
+            ['extension.entityReferences.chooseScope', 'lsdynaEntityReferences', 'lsdynaEntityReferences.scope', 'project'],
+        ]) {
+            const project = command.replace('Scope', 'ProjectScope');
+            const toolbar = menus['view/title'].filter(item => [command, project].includes(item.command));
+            assert.deepEqual(toolbar.map(item => item.when), [
+                'view == ' + view + ' && ' + key + ' != ' + value,
+                'view == ' + view + ' && ' + key + ' == ' + value,
+            ]);
+            const icons = toolbar.map(entry => require('../../../package.json').contributes.commands.find(c => c.command === entry.command).icon);
+            assert.deepEqual(icons, ['$(file)', '$(files)']);
+            assert(toolbar.every(item => item.group === 'navigation@3'));
+        }
+        for (const command of ['extension.keywordIndexSetLocal', 'extension.keywordIndexSetRecursive',
+            'extension.entityReferences.setScopeFile', 'extension.entityReferences.setScopeProject']) {
+            assert.ok(!menus['view/title'].some(item => item.command === command), command);
+            assert.equal(menus.commandPalette.find(item => item.command === command)?.when, 'false', command);
+        }
+    });
+
+    it('keeps refresh and stop in the same slot for each scanner', () => {
+        const menu = require('../../../package.json').contributes.menus['view/title'];
+        for (const view of ['lsdynaIncludeTree', 'lsdynaKeywordIndex', 'lsdynaEntityReferences']) {
+            const slot = menu.filter(x => x.group === 'navigation@2' && x.when.startsWith('view == ' + view));
+            assert.equal(slot.filter(x => x.when.includes('!' + view + '.scanRunning')).length, 1);
+            assert.equal(slot.filter(x => x.when.includes(' && ' + view + '.scanRunning')).length, view === 'lsdynaKeywordIndex' ? 2 : 1);
+        }
     });
 });

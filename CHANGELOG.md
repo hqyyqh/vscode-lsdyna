@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed / 改进
 
+- Scan a main deck to browse parameters, jump to uses across include files, and compare values across main decks. Type `&` in a numeric field to see parameters in scope. You can open results while the list is loading.
+  扫描主文件后，可在参数面板查看参数、跳转到引用文件中的使用位置，也可对比不同主文件的参数值。在数值字段输入 `&` 即可补全当前位置可用的参数。列表加载时也能点击已显示的结果。
+- The Parameters view keeps the main deck and expanded rows when you follow a use. It shows compact values with full precision on hover. Expand a missing include to jump to the line that references it.
+  从参数面板跳转到使用位置时，当前主文件和已展开的节点保持不变。参数值采用简短格式，悬停可查看完整数值。展开缺失的引用文件后，可跳转到对应的引用行。
+- Manage file associations and icon styles under **Files & Icons**. Built-in file types now include `.dyn`, `.dynain` and extensionless `dynain` files. DynaSense respects your explicitly selected file icon theme.
+  可在“文件与图标”中管理文件关联和图标风格。内置文件类型新增 `.dyn`、`.dynain` 和无扩展名的 `dynain` 文件。已手动选择的文件图标主题保持不变。
+
 - At a fixed-width field boundary, typing immediately after a value now extends it without prompting. After entering a number, press Space to move to the next field and keep its contents, or Tab to select it for replacement. The active field is highlighted.
   在定宽字段交界处，紧接已有值输入即可续写，无需再选择写入哪个字段。输入数值后，按空格进入下一字段并保留原值，按 Tab 则选中下一字段以便替换。当前编辑的字段会高亮显示。
 - When you rename a parameter with `F2`, you can add related main decks found in the project to one preview. The preview lists the value in each main deck. For files included by multiple selected decks, it shows the deck count. Long filenames wrap in narrow panes.
@@ -27,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   未知关键字默认显示为警告。仍可在设置中调整诊断严重程度。
 
 ### Fixed / 修复
+
+- Parameter lookup, completion, expressions and rename now match names regardless of case. Repeated includes keep their own parameter scope and no longer trigger a warning when the include target can be verified.
+  参数查找、补全、表达式求值和重命名均兼容参数名大小写混用。同一文件被多次引用时，各次引用保留独立的参数作用域。能确认引用目标时，不再因重复引用而提示扫描不完整。
+- Corrected the keyword names and snippets for `*KEYWORD_ID` and `*KEYWORD_JOBID`. The `*KEYWORD` and `*CONTROL_SUBCYCLE` snippets no longer insert an extra data row.
+  修正了 `*KEYWORD_ID` 和 `*KEYWORD_JOBID` 的关键字名称和代码片段。插入 `*KEYWORD` 和 `*CONTROL_SUBCYCLE` 时不再多生成一行数据。
 
 - In Entity References, you can open a result in the current editor or to the side while the search continues.
   “对象引用”搜索尚未结束时，即可点击已显示的结果跳转或在侧边打开。

@@ -6,7 +6,7 @@ const {
     parseParameterDataLine,
 } = require('../parser/parameterSyntax');
 const {
-    globalInputFormatFromKeywordLine,
+    isDeckHeader, globalInputFormatFromKeywordLine,
 } = require('../parser/inputFormat');
 const { throwIfCancellationRequested } = require('../scanner/scannerContracts');
 
@@ -63,7 +63,7 @@ function definitionEvent(definition) {
         length: definition.length,
         availableLine: definition.lineIndex,
         availableCharacter: definition.valueStartChar + definition.valueLength,
-        name: definition.normalizedName,
+        name: definition.name,
         rawName: definition.name,
         parameterType: definition.parameterType,
         rawValue: definition.value,
@@ -158,7 +158,7 @@ async function scanParameterEventsFromFileIndex(
     for (const block of fileIndex && fileIndex.keywordBlocks || []) {
         throwIfCancellationRequested(options.cancellationToken);
         const normalized = normalizeKeyword(block.keyword);
-        if (normalized === '*KEYWORD') {
+        if (isDeckHeader(normalized)) {
             // The header may be followed by millions of comments before the next keyword.
             const headerText = block.rawKeyword || await readKeywordBlockText(block);
             throwIfCancellationRequested(options.cancellationToken);

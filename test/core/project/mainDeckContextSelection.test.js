@@ -13,6 +13,21 @@ describe('mainDeckContextSelection', () => {
     const projectA = { rootFile: rootA };
     const projectB = { rootFile: rootB };
 
+    it('inherits only the current deck and respects explicit selection, clearing and membership', () => {
+        const selector = createMainDeckContextSelector();
+        const both = { containingProjects: [projectA, projectB] };
+        selector.inherit(shared, rootA);
+        assert.equal(selector.resolve(shared, both).rootFile, rootA);
+        assert.equal(selector.resolve('unrelated.k', both).state, 'ambiguous');
+        selector.inherit(shared, rootB);
+        assert.equal(selector.resolve(shared, both).rootFile, rootB);
+        assert.equal(selector.resolve(shared, { containingProjects: [projectA] }).rootFile, rootA);
+        selector.select(shared, rootA, both.containingProjects);
+        assert.equal(selector.resolve(shared, both).rootFile, rootA);
+        selector.clearDocument(shared);
+        assert.equal(selector.resolve(shared, both).state, 'ambiguous');
+    });
+
     it('keeps an exact root authoritative', () => {
         const selector = createMainDeckContextSelector();
         assert.equal(selector.select(shared, rootB, [projectA, projectB]), true);

@@ -92,7 +92,7 @@ exports.check = async (root, extension) => {
             await vscode.window.showTextDocument(doc, { preview: false });
             const underway = execute('extension.scanIncludeTree', main);
             const stop = ".view-lsdynaIncludeTree";
-            const btn = "document.querySelector('" + stop + "')?.closest('.pane-header')?.querySelector('.codicon-debug-stop')";
+            const btn = "document.querySelector('" + stop + "')?.closest('.pane-header')?.querySelector('.codicon-stop-circle')";
             await until(() => evaluate('!!' + btn));
             await until(async () => (lastMetrics = (await metrics()).scanAcceleration)?.active > 0);
             if (mode === 'adaptiveFiles') {

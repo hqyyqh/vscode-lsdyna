@@ -1,23 +1,9 @@
-const BUILT_IN_EXTENSIONS = ['.k', '.key', '.dyna'];
-const VALID_EXTENSION = /^\.[a-z0-9][a-z0-9._-]*$/i;
-
-function normalizeExtension(value: unknown): string | null {
-    if (typeof value !== 'string') return null;
-    let extension = value.trim().toLowerCase();
-    if (!extension) return null;
-    if (!extension.startsWith('.')) extension = `.${extension}`;
-    if (!VALID_EXTENSION.test(extension)) return null;
-    return extension;
-}
-
 export function createWorkspaceWatcherManager({
     createWatcher,
     onFileEvent,
-    logWarning = () => {},
 }: {
     createWatcher: (glob: string) => any;
     onFileEvent: (uri: any) => void;
-    logWarning?: (message: string) => void;
 }) {
     if (typeof createWatcher !== 'function' || typeof onFileEvent !== 'function') {
         throw new TypeError('createWorkspaceWatcherManager requires createWatcher and onFileEvent');
@@ -26,18 +12,11 @@ export function createWorkspaceWatcherManager({
     let watchers: any[] = [];
 
     return {
-        rebuild(configuredExtensions: unknown[]): string[] {
-            const extensions = new Set(BUILT_IN_EXTENSIONS);
-            for (const value of Array.isArray(configuredExtensions) ? configuredExtensions : []) {
-                const normalized = normalizeExtension(value);
-                if (normalized) extensions.add(normalized);
-                else logWarning(`Ignoring invalid LS-DYNA extension: ${String(value)}`);
-            }
-            const ordered = [...extensions].sort();
+        rebuild(patterns: string[]) {
             const nextWatchers: any[] = [];
             try {
-                for (const extension of ordered) {
-                    const watcher = createWatcher(`**/*${extension}`);
+                for (const pattern of patterns) {
+                    const watcher = createWatcher(pattern);
                     nextWatchers.push(watcher);
                     watcher.onDidChange(onFileEvent);
                     watcher.onDidCreate(onFileEvent);
@@ -51,7 +30,6 @@ export function createWorkspaceWatcherManager({
             const previousWatchers = watchers;
             watchers = nextWatchers;
             for (const watcher of previousWatchers) watcher.dispose();
-            return ordered;
         },
 
         dispose(): void {

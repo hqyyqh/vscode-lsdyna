@@ -17,6 +17,7 @@ const { BlockIndex } = require('../../core/incremental/blockIndex');
 const { createKeywordIdentityAccumulatorFactory } = require('../../core/keywordDisplayIdentity');
 const { getCategory } = require('../../core/keywordCategory');
 const i18n = require('../../core/i18n');
+import { isLsdynaFile, isLsdynaUri } from '../services/deckFiles';
 import { directoryHints } from '../../shared/displayPathLabels';
 import { ProjectKeywordPages } from './projectKeywordPages';
 import { waitForProjectProgress } from '../services/projectSessionClient';
@@ -68,12 +69,6 @@ const DEFAULT_MAX_INCREMENTAL_RESCAN_LINES = 10000;
 const VALID_LAYOUTS = new Set(['order', 'alphabetical', 'category']);
 const LAYOUT_STATE_KEY = 'lsdyna.keywordIndex.layout';
 
-function getLsdynaConfigurationValue(key, defaultValue) {
-    const config = vscode.workspace.getConfiguration('lsdyna');
-    if (!config || typeof config.get !== 'function') return defaultValue;
-    return config.get(key, defaultValue);
-}
-
 function getActiveUri() {
     const activeTab = vscode.window.tabGroups?.activeTabGroup?.activeTab;
     if (activeTab?.input) {
@@ -82,21 +77,6 @@ function getActiveUri() {
         if (uri) return uri;
     }
     return vscode.window.activeTextEditor?.document.uri || null;
-}
-
-function isLsdynaUri(uri) {
-    if (!uri) return false;
-    const ext = path.extname(uri.fsPath || '').toLowerCase();
-    const configured = getLsdynaConfigurationValue('additionalExtensions', ['.k', '.key', '.dyna']) || [];
-    const extensions = new Set(['.k', '.key', '.dyna', '.asc', ...configured.map(value => {
-        const normalized = String(value || '').trim().toLowerCase();
-        return normalized.startsWith('.') ? normalized : `.${normalized}`;
-    })]);
-    return extensions.has(ext);
-}
-
-function isLsdynaFile(document) {
-    return !!document?.uri && (isLsdynaUri(document.uri) || document.languageId === 'lsdyna');
 }
 
 class LsdynaKeywordIndexProvider {
@@ -382,14 +362,14 @@ class LsdynaKeywordIndexProvider {
     _updateTreeDescription() {
         if (!this._treeView) return;
 
-        this._treeView.description = scopeLabel(this._mode);
+        this._treeView.description = this._mode === 'recursive' ? i18n.get('sidebarProjectScope') : scopeLabel(this._mode);
         const file = this._mode === 'recursive' ? this.projectRoot : this.scopeFile;
         const status = ['scanning', 'indexing'].includes(this.scanState) ? this.projectScanMessage || i18n.get('sidebarScanning')
             : this.scanState === 'stopped' ? i18n.get('projectScanStopped')
             : this.scanState === 'incomplete' ? this.projectScanMessage || i18n.get('sidebarIncomplete')
             : !file ? ''
             : !this.projectPages && !this._occurrences.length ? i18n.get('sidebarNoKeywords') : '';
-        const source = file ? `${i18n.get(this._mode === 'recursive' ? 'sidebarMainFile' : 'keywordIndexScopeCurrentFile')}: ${path.basename(file)}` : '';
+        const source = file ? path.basename(file) : '';
         this._treeView.message = [source, status].filter(Boolean).join(' · ');
     }
 

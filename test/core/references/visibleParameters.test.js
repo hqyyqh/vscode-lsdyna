@@ -15,12 +15,12 @@ const edge = (line, id) => ({ fromFile: root, filePath: child, keywordLine: line
     occurrenceId: id, keyword: '*INCLUDE', fileName: 'child.k' });
 
 describe('visible parameters at the use position', () => {
-    it('preserves spelling and offers distinct case-sensitive bindings with case-insensitive filtering', async () => {
+    it('offers one effective binding with its original spelling', async () => {
         const data = index([...event('*PARAMETER', 'Rfoo,1', 1),
             ...event('*PARAMETER', 'RFOO,2', 3), ...event('*PARAMETER', 'RFoo,3', 5)]);
         const rows = (await parameterCompletionPage(data, root, 7, 0, 'fO')).items;
         assert.deepEqual(new Map(rows.map(row => [row.name, row.value])),
-            new Map([['foo', 1], ['FOO', 2], ['Foo', 3]]));
+            new Map([['foo', 1]]));
         assert.ok(rows.every(row => !row.ambiguous));
     });
     before(function () {

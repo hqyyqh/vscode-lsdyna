@@ -28,11 +28,16 @@ function state(overrides: Partial<EntityReferencesViewState> = {}): EntityRefere
         labels: {
             title: '对象引用', name: '名称', field: '字段', referenceLocationsTitle: '引用位置',
             noReferences: '在所选范围内未找到引用。', openLocation: '跳转到位置', openDefinition: '跳转到定义', referenceLocations: '{0} 个引用位置',
+            followOn: '跟随光标已开启',
+            followPaused: '结果已固定，跟随光标已暂停',
+            turnOnFollow: '开启跟随光标',
+            runAgain: '重新查询',
+            candidates: '候选',
             search: '查找对象', follow: '跟随光标', resumeFollow: '继续跟随', fixed: '已固定', unconfirmed: '待确认',
             zeroResults: '未找到匹配位置。', definitionsNotConfirmed: '暂未确认定义位置。', referencesNotConfirmed: '暂未确认引用位置。',
             id: 'ID', query: '查询', infer: '从光标获取', file: '当前文件', project: '主文件及其引用文件',
             empty: '请输入对象', definitions: '定义', references: '引用', loadMore: '加载更多',
-            pin: '固定查询', unpin: '取消固定', pinned: '已固定查询', remove: '移除', clear: '清除查询',
+            pin: '固定查询', unpin: '取消固定', pinned: '已固定查询', remove: '移除', clear: '清空全部查询',
             openSide: '在侧边打开', details: '技术详情', partial: '部分结果', loading: '正在查询',
             missing: '没有结果', invalid: '请输入有效 ID',
             openLargeFile: '在大文件视图中打开', modify: '修改',
@@ -101,13 +106,52 @@ test('shows the cursor preference when results are pinned and unpinned', async (
     render(<EntityReferencesApp transport={t.api} />);
     const status = await screen.findByRole('status', { name: value.labels.follow });
     expect(status).toHaveTextContent('跟随光标已开启');
+    expect(screen.getByRole('button', { name: '跟随光标已开启' })).toBeEnabled();
     const pinned = { ...value.activeSession!, pinned: true };
     act(() => t.publish({ ...value, revision: 4, activeSession: pinned }));
     expect(status).toHaveTextContent('结果已固定，跟随光标已暂停');
+    expect(screen.queryByRole('button', { name: /跟随光标/ })).not.toBeInTheDocument();
     act(() => t.publish({ ...value, revision: 5 }));
     expect(status).toHaveTextContent('跟随光标已开启');
     act(() => t.publish({ ...value, revision: 6, following: false, activeSession: pinned }));
-    expect(status).toHaveTextContent('跟随光标已关闭');
+    expect(screen.queryByRole('status', { name: value.labels.follow })).not.toBeInTheDocument();
+    expect(screen.queryByText('跟随光标已关闭')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /跟随光标/ })).not.toBeInTheDocument();
+    act(() => t.publish({ ...value, revision: 7, following: false }));
+    expect(screen.queryByRole('status', { name: value.labels.follow })).not.toBeInTheDocument();
+    expect(screen.queryByText('跟随光标已关闭')).not.toBeInTheDocument();
+});
+
+test('uses provider labels for follow states, retry actions, candidates, and clear all', async () => {
+    const custom = state({
+        locale: 'en',
+        status: 'stale',
+        ambiguous: true,
+        following: true,
+        activeSession: { ...resultState('stale').activeSession!, pinned: true },
+        pinnedSessions: [{ ...resultState('stale').activeSession!, pinned: true }],
+        definitions: resultState('stale').definitions,
+    });
+    custom.labels = {
+        ...custom.labels,
+        followOn: 'Following on (custom)',
+        followPaused: 'Following paused while pinned (custom)',
+        turnOnFollow: 'Enable follow (custom)',
+        runAgain: 'Retry query (custom)',
+        candidates: 'Possible',
+        clear: 'Clear all queries',
+    };
+    const t = transport(custom);
+    render(<EntityReferencesApp transport={t.api} />);
+    expect(await screen.findByText('Following paused while pinned (custom)')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Retry query (custom)' })).toBeVisible();
+    expect(screen.getByText('定义 · Possible')).toBeVisible();
+    await userEvent.click(screen.getByText('已固定查询 (1)'));
+    expect(screen.getByRole('button', { name: 'Clear all queries' })).toBeVisible();
+    act(() => t.publish({ ...custom, revision: 4, activeSession: { ...custom.activeSession!, pinned: false } }));
+    expect(screen.getByRole('button', { name: 'Following on (custom)' })).toBeVisible();
+    act(() => t.publish({ ...custom, revision: 5, status: 'empty', following: false, activeSession: null, pinnedSessions: [], definitions: [] }));
+    expect(screen.getByRole('button', { name: 'Enable follow (custom)' })).toBeVisible();
 });
 
 test('shows the host failure instead of the empty hint and clears it on the next state', async () => {

@@ -139,6 +139,11 @@ async function finalizeCardCellComposition(document, state) {
         if (isActiveEditor) {
             guard.markAp(document, state.lineNum, state.fieldIndex, plan.caret);
             rememberCardCellTypingSession(state.editor, state.lineNum, state.fieldIndex, plan.caret);
+            if (state.suggest && /&\w+$/.test(plan.newText.slice(0, plan.caret)))
+            {
+                cardCellTypingSessions.get(document).suggest = true;
+                void vscode.commands.executeCommand('editor.action.triggerSuggest');
+            }
         }
         vscode.commands.executeCommand(
             'setContext',

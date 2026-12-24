@@ -1,8 +1,11 @@
+import { parameterKey } from '../parser/parameterSyntax';
 /** Bounded LS-DYNA numeric expressions; bindings are already evaluated at their definition. */
+import { parameterNumberPattern } from '../parser/parameterSyntax';
 import { EntityQueryCache } from './entityQueryCache';
 export type ParameterNumber = { value: number; valueState: 'integer' | 'real'; dependencyDepth?: number };
 export type ParameterExpressionResult = ({ resolved: true } & ParameterNumber) | { resolved: false; reason: string };
 
+const numberToken = new RegExp('^' + parameterNumberPattern.source);
 const LIMITS = { bytes: 16 * 1024, nodes: 4096, depth: 64, bindings: 4096, operations: 100000 };
 const nearest = (value: number) => Math.sign(value) * Math.floor(Math.abs(value) + 0.5);
 const cache = new EntityQueryCache(16 * 1024 * 1024);
@@ -62,7 +65,7 @@ export function evaluateParameterExpression(source: string, lookup: (name: strin
             if (!take(')')) fail('parameter-expression-unsupported');
             return result;
         }
-        const number = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?/.exec(source.slice(offset));
+        const number = numberToken.exec(source.slice(offset));
         if (number) {
             offset += number[0].length;
             return numeric(Number(number[0].replace(/[dD]/, 'e')), !/[.eEdD]/.test(number[0]));
@@ -89,7 +92,7 @@ export function evaluateParameterExpression(source: string, lookup: (name: strin
         if (names.size > LIMITS.bindings) fail('parameter-evaluation-budget');
         const binding = lookup(normalized);
         dependencies.set(normalized, binding);
-        if (!binding) fail(normalized === options.self ? 'parameter-cycle' : 'parameter-undefined');
+        if (!binding) fail(options.self && parameterKey(normalized) === parameterKey(options.self) ? 'parameter-cycle' : 'parameter-undefined');
         if (!['integer', 'real'].includes(binding.valueState)) fail(binding.reason || 'parameter-unresolved');
         dependencyDepth = Math.max(dependencyDepth, 1 + (binding.dependencyDepth || 0));
         if (dependencyDepth > LIMITS.depth) fail('parameter-evaluation-budget');

@@ -1,6 +1,7 @@
 import {
     getLsdynaConfigurationValue,
 } from './configuration';
+import { isLsdynaFile, isLsdynaUri } from '../services/deckFiles';
 const path = require('path');
 const { classifyKeywordLine, isKeywordCommentLine } = require('../../core/parser/keywordLine');
 const i18n = require('../../core/i18n');
@@ -16,34 +17,6 @@ const {
     createMainDeckContextSelector,
     projectRootFile,
 } = require('../../core/project/mainDeckContextSelection');
-
-/**
- * Checks if a file URI represents an LS-DYNA file extension.
- *
- * @param {import('vscode').Uri|null} uri - URI to inspect.
- * @returns {boolean} True if lsdyna extension.
- */
-function isLsdynaUri(uri) {
-    if (!uri) return false;
-    const ext = path.extname(uri.fsPath).toLowerCase();
-    const configExtensions = getLsdynaConfigurationValue('additionalExtensions', ['.k', '.key', '.dyna']) || ['.k', '.key', '.dyna'];
-    const normalizedExtensions = configExtensions.map(e => {
-        const trimmed = e.trim().toLowerCase();
-        return trimmed.startsWith('.') ? trimmed : '.' + trimmed;
-    });
-    return normalizedExtensions.includes(ext);
-}
-
-/**
- * Checks if a TextDocument represents an LS-DYNA file.
- *
- * @param {import('vscode').TextDocument|null} document - Document.
- * @returns {boolean} True if lsdyna file.
- */
-function isLsdynaFile(document) {
-    if (!document || !document.uri) return false;
-    return isLsdynaUri(document.uri) || document.languageId === 'lsdyna';
-}
 
 const hoverActionsState = {
     statusDashboardRef: null,

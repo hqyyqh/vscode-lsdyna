@@ -67,117 +67,53 @@ module.exports = function registerConfiguration() {
 
     describe('extension.configureManualsDir command', () => {
         const setup = require('../../../src/manual/manualSetup');
-        let originalChoose;
-        beforeEach(() => { originalChoose = setup.chooseManualDirectory; setup.chooseManualDirectory = async () => '/path/to/manuals'; });
-        afterEach(() => { setup.chooseManualDirectory = originalChoose; });
-        it('should update manualsDir config globally and show success info', async () => {
-            const originalShowOpenDialog = vscodeMock.window.showOpenDialog;
-            const originalGetConfiguration = vscodeMock.workspace.getConfiguration;
-            const originalShowInformationMessage = vscodeMock.window.showInformationMessage;
-
-            let updateCalled = false;
-            let updateKey, updateVal, updateTarget;
-
-            vscodeMock.window.showOpenDialog = async () => [{ fsPath: '/path/to/manuals' }];
-            vscodeMock.workspace.getConfiguration = () => ({
-                update: async (key, val, target) => {
-                    updateCalled = true;
-                    updateKey = key;
-                    updateVal = val;
-                    updateTarget = target;
-                }
-            });
-
-            let infoMsg = '';
-            vscodeMock.window.showInformationMessage = (msg, ...items) => {
-                infoMsg = msg;
-                if (items.length > 0) {
-                    return Promise.resolve(items[0]);
-                }
-                return Promise.resolve();
+        const { workspace, commands, window } = vscodeMock;
+        let original, registeredCallback, infoMsg, errorMsg;
+        beforeEach(() => {
+            original = {
+                choose: setup.chooseManualDirectory,
+                getConfiguration: workspace.getConfiguration,
+                registerCommand: commands.registerCommand,
+                showInformationMessage: window.showInformationMessage,
+                showErrorMessage: window.showErrorMessage,
             };
-
-            const extension = require('../../../src/extension');
-
-            let registeredCallback;
-            const originalRegisterCommand = vscodeMock.commands.registerCommand;
-            vscodeMock.commands.registerCommand = (cmd, cb) => {
-                if (cmd === 'extension.configureManualsDir') {
-                    registeredCallback = cb;
-                }
+            registeredCallback = undefined;
+            infoMsg = errorMsg = '';
+            setup.chooseManualDirectory = async () => '/path/to/manuals';
+            window.showInformationMessage = async (msg, ...items) => {
+                infoMsg = msg;
+                return items[0];
+            };
+            window.showErrorMessage = msg => { errorMsg = msg; };
+            commands.registerCommand = (cmd, cb) => {
+                if (cmd === 'extension.configureManualsDir') registeredCallback = cb;
                 return { dispose() {} };
             };
+        });
+        afterEach(() => {
+            setup.chooseManualDirectory = original.choose;
+            workspace.getConfiguration = original.getConfiguration;
+            commands.registerCommand = original.registerCommand;
+            window.showInformationMessage = original.showInformationMessage;
+            window.showErrorMessage = original.showErrorMessage;
+        });
 
-            const context = { subscriptions: [] };
-            await extension.activate(context);
+        async function configureManuals(update) {
+            workspace.getConfiguration = section => ({ ...original.getConfiguration(section), update });
+            await require('../../../src/extension').activate({ subscriptions: [] });
+            await registeredCallback();
+        }
 
-            if (registeredCallback) {
-                await registeredCallback();
-            }
-
-            assert.ok(updateCalled);
-            assert.equal(updateKey, 'manualsDir');
-            assert.equal(updateVal, '/path/to/manuals');
-            assert.equal(updateTarget, vscodeMock.ConfigurationTarget.Global);
+        it('should update manualsDir config globally and show success info', async () => {
+            const updates = [];
+            await configureManuals(async (...args) => { updates.push(args); });
+            assert.deepEqual(updates, [['manualsDir', '/path/to/manuals', vscodeMock.ConfigurationTarget.Global]]);
             assert.ok(infoMsg.includes('/path/to/manuals'));
-
-            // Restore mocks
-            vscodeMock.window.showOpenDialog = originalShowOpenDialog;
-            vscodeMock.workspace.getConfiguration = originalGetConfiguration;
-            vscodeMock.window.showInformationMessage = originalShowInformationMessage;
-            vscodeMock.commands.registerCommand = originalRegisterCommand;
         });
 
         it('should show error message if global config update fails', async () => {
-            const originalShowOpenDialog = vscodeMock.window.showOpenDialog;
-            const originalGetConfiguration = vscodeMock.workspace.getConfiguration;
-            const originalShowErrorMessage = vscodeMock.window.showErrorMessage;
-
-            vscodeMock.window.showOpenDialog = async () => [{ fsPath: '/path/to/manuals' }];
-            vscodeMock.workspace.getConfiguration = () => ({
-                update: async () => {
-                    throw new Error('Permission Denied');
-                }
-            });
-
-            let errorMsg = '';
-            vscodeMock.window.showErrorMessage = (msg) => {
-                errorMsg = msg;
-            };
-            const originalShowInformationMessage = vscodeMock.window.showInformationMessage;
-            vscodeMock.window.showInformationMessage = (msg, ...items) => {
-                if (items.length > 0) {
-                    return Promise.resolve(items[0]);
-                }
-                return Promise.resolve();
-            };
-
-            const extension = require('../../../src/extension');
-
-            let registeredCallback;
-            const originalRegisterCommand = vscodeMock.commands.registerCommand;
-            vscodeMock.commands.registerCommand = (cmd, cb) => {
-                if (cmd === 'extension.configureManualsDir') {
-                    registeredCallback = cb;
-                }
-                return { dispose() {} };
-            };
-
-            const context = { subscriptions: [] };
-            await extension.activate(context);
-
-            if (registeredCallback) {
-                await registeredCallback();
-            }
-
+            await configureManuals(async () => { throw new Error('Permission Denied'); });
             assert.ok(errorMsg.includes('Permission Denied'));
-
-            // Restore mocks
-            vscodeMock.window.showOpenDialog = originalShowOpenDialog;
-            vscodeMock.workspace.getConfiguration = originalGetConfiguration;
-            vscodeMock.window.showErrorMessage = originalShowErrorMessage;
-            vscodeMock.window.showInformationMessage = originalShowInformationMessage;
-            vscodeMock.commands.registerCommand = originalRegisterCommand;
         });
     });
 };

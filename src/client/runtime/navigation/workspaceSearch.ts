@@ -4,13 +4,10 @@ import { fieldReferenceAtPosition } from './referenceNavigation';
 import {
     getMainDeckContextForDocumentPath,
 } from '../project/projectIndexes';
-import {
-    getLsdynaConfigurationValue,
-} from '../configuration';
+import { workspaceDeckPatterns } from '../../services/deckFiles';
 const vscode = require('vscode');
 const { buildProjectReferenceIndex, analyzeReference } = require('../../../core/references/projectReferenceIndex');
 const {
-    buildWorkspaceSearchFilesToInclude,
     effectiveWorkspaceSearchId,
 } = require('../../../core/references/workspaceReferenceSearch');
 const i18n = require('../../../core/i18n');
@@ -126,12 +123,11 @@ async function handleWorkspaceReferenceSearchCommand(target = null) {
         return null;
     }
 
-    const configuredExtensions = getLsdynaConfigurationValue(
-        'additionalExtensions',
-        ['.k', '.key', '.dyna'],
-        editor.document.uri
-    );
-    const filesToInclude = buildWorkspaceSearchFilesToInclude(configuredExtensions);
+    const { include, exclude } = workspaceDeckPatterns();
+    if (!include.length) {
+        vscode.window.setStatusBarMessage(i18n.get('associationEmpty'), 6000);
+        return null;
+    }
     vscode.window.setStatusBarMessage(
         i18n.get('workspaceReferenceSearchStatus', resolved.id),
         8000
@@ -142,7 +138,8 @@ async function handleWorkspaceReferenceSearchCommand(target = null) {
         isRegex: false,
         isCaseSensitive: false,
         matchWholeWord: true,
-        filesToInclude,
+        filesToInclude: include.join(','),
+        ...(exclude.length && { filesToExclude: exclude.join(',') }),
     };
     try {
         await vscode.commands.executeCommand('workbench.action.findInFiles', searchArgs);

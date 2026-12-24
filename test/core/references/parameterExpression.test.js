@@ -3,7 +3,7 @@ const { evaluateParameterExpression: evaluate } = require('../../../out/core/ref
 const environment = require('../../../out/core/references/parameterEnvironment');
 
 describe('bounded parameter expressions', () => {
-    it('keeps case-only names separate in definitions, expressions and numeric lookup', () => {
+    it('shares one binding across case variants in definitions, expressions and numeric lookup', () => {
         const { scanParameterDefinitionBlock } = require('../../../out/core/references/parameterDefinitionScanner');
         const state = environment.createParameterRuntimeState();
         environment.enterParameterFile(state, 'root', 'case.k');
@@ -14,17 +14,17 @@ describe('bounded parameter expressions', () => {
         events.forEach(event => environment.applyParameterEvent(state, event));
         const bindings = environment.snapshotVisibleParameterBindings(state);
         assert.equal(environment.resolveIntegerParameter(bindings, 'foo').value, 2);
-        assert.equal(environment.resolveNumericParameter(bindings, 'FOO').value, 8);
-        assert.equal(environment.resolveIntegerParameter(bindings, 'sum').value, 10);
-        assert.equal(environment.resolveNumericParameter(bindings, 'Foo').resolved, false);
-        assert.equal(evaluate('foo+&FOO', name => bindings.get(name)).value, 10);
-        assert.equal(evaluate('Foo+1', name => bindings.get(name)).reason, 'parameter-undefined');
+        assert.equal(environment.resolveNumericParameter(bindings, 'FOO').value, 2);
+        assert.equal(environment.resolveIntegerParameter(bindings, 'sum').value, 4);
+        assert.equal(environment.resolveNumericParameter(bindings, 'Foo').value, 2);
+        assert.equal(evaluate('foo+&FOO', name => bindings.get(name.toUpperCase())).value, 4);
+        assert.equal(evaluate('Foo+1', name => bindings.get(name.toUpperCase())).value, 3);
         environment.enterParameterFile(state, 'child', 'child.k');
         scanParameterDefinitionBlock({ keyword: 'PARAMETER_LOCAL', startLine: 0 }, '*PARAMETER_LOCAL\nIfoo,5')
             .forEach(event => environment.applyParameterEvent(state, event));
         const local = environment.snapshotVisibleParameterBindings(state);
         assert.equal(environment.resolveIntegerParameter(local, 'foo', true).value, -5);
-        assert.equal(environment.resolveIntegerParameter(local, 'FOO').value, 8);
+        assert.equal(environment.resolveIntegerParameter(local, 'FOO').value, 5);
         environment.leaveParameterFile(state);
         assert.equal(environment.getVisibleParameterBinding(state, 'foo').value, 2);
     });

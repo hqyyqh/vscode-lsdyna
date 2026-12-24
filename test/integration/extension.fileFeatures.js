@@ -45,7 +45,8 @@ describe('isLsdynaUri', () => {
 
             assert.strictEqual(isLsdynaUri({ fsPath: 'model.dat' }), true);
             assert.strictEqual(isLsdynaUri({ fsPath: 'model.incl' }), true);
-            assert.strictEqual(isLsdynaUri({ fsPath: 'model.k' }), false);
+            assert.strictEqual(isLsdynaUri({ fsPath: 'model.k' }), true);
+            assert.strictEqual(isLsdynaUri({ fsPath: 'model.asc' }), true);
 
         } finally { workspace.getConfiguration = originalGetConfiguration; }
     });
@@ -101,7 +102,7 @@ describe('formatBytes', () => {
         // Test applyVividDescription
         const mockItem1 = { contextValue: 'file', description: '', fileSizeVal: 1024 * 5 };
         applyVividDescription(mockItem1, 'sub');
-        assert.strictEqual(mockItem1.description, '• 5.0 KB');
+        assert.strictEqual(mockItem1.description, '· 5.0 KB');
         assert.strictEqual(mockItem1.relDir, 'sub');
         applyVividDescription(mockItem1, 'sub', false);
         assert.strictEqual(mockItem1.description, '');

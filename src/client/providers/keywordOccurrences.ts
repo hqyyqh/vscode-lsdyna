@@ -282,7 +282,7 @@ class KeywordUsageItem extends IndexTreeItem {
         this.resourceUri = vscode.Uri.file(occurrence.filePath);
         this.description = presentation.description;
         this.contextValue = 'file';
-        this.iconPath = new vscode.ThemeIcon('symbol-keyword');
+        if (parent?.kind !== 'keyword') this.iconPath = new vscode.ThemeIcon('symbol-keyword');
         this.id = makeTreeId('occurrence', occurrence.key);
         this.tooltip = occurrenceTooltip(occurrence, rootDir);
         this.command = {
@@ -302,7 +302,7 @@ class AggregatedKeywordUsageItem extends IndexTreeItem {
         this.resourceUri = vscode.Uri.file(filePath);
         this.description = count === 1 ? i18n.get('usageSingular') : i18n.get('usagesPlural', count);
         if (directory) this.description += ' · ' + directory;
-        this.contextValue = 'file';
+        this.contextValue = 'keywordAggregate';
         const rel = path.relative(rootDir, filePath);
         const tooltip = new vscode.MarkdownString();
         tooltip.appendMarkdown(`### ${i18n.get('aggregatedUsages')}\n\n`);

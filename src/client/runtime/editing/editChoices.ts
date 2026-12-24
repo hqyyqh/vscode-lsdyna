@@ -109,10 +109,12 @@ async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
     if (!nav) {
         return vscode.commands.executeCommand('default:type', args);
     }
+    const session = cardCellTypingSessions.get(editor.document);
+    const suggest = session?.suggest;
     if (/^[A-Za-z]$/.test(text) || /[^\u0000-\u007f]/.test(text)) {
         clearCardCellTypingSession(editor.document);
         const state = {
-            editor,
+            editor, suggest,
             lineNum: nav.line,
             fieldIndex: nav.fieldIndex,
             mode: nav.mode,
@@ -150,6 +152,10 @@ async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
         }
         return;
     }
+    return applyTypedCell(args, text, editor, guard, suggest);
+}
+
+async function applyTypedCell(args, text, editor, guard, suggest) {
     const plan = guard.planType(editor.document, editor.selection, text);
     if (!plan) {
         clearCardCellTypingSession(editor.document);
@@ -180,6 +186,11 @@ async function handleCardCellTypeWithNavigation(args, text, editor, guard) {
         guard.markAp(editor.document, plan.lineNum, plan.fieldIndex, plan.caret);
     }
     rememberCardCellTypingSession(editor, plan.lineNum, plan.fieldIndex, plan.caret);
+    if ((text === '&' || suggest && /^\w$/.test(text)) && vscode.window.activeTextEditor === editor && editor.selection.active.character === plan.caret)
+    {
+        cardCellTypingSessions.get(editor.document).suggest = true;
+        void vscode.commands.executeCommand('editor.action.triggerSuggest');
+    }
     vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', guard.shouldCellEditActive(editor));
 }
 

@@ -22,7 +22,7 @@
 ### 3-Step Setup
 
 1. **Install Extension**: Search for DynaSense in the VS Code Marketplace and install it.
-2. **Open a Model Deck**: Open any .k, .key, or .dyna file (main deck or included file).
+2. **Open a model deck** with the extension .k, .key, .dyna, .asc, .dyn or .dynain, or the filename dynain. In **Files & Icons**, you can associate other file types and choose an icon style. DynaSense uses its Seti-based icons by default and respects your explicit file icon theme selection.
 3. **Start Productive Editing**:
    - Type `*` to insert keywords with pre-formatted cards;
    - Hover over fields to view parameter definitions;
@@ -145,7 +145,7 @@ The Settings editor lists 31 settings in five groups. The first three contain 13
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `lsdyna.additionalExtensions` | `[".k",".key",".dyna"]` | Additional filename extensions to treat as LS-DYNA files. |
+| `lsdyna.additionalExtensions` | `[]` | Legacy extensions recognized on open. Use **Associate files** to recognize files in Explorer before opening them. |
 | `lsdyna.ignoreFormattingKeywords` | `[]` | Keywords or prefixes to exclude from the explicit LS-DYNA formatting command, smart Tab alignment, and field-comment completion. |
 | `lsdyna.customValidKeywords` | `["*END","*TITLE","*CASE_BEGIN","*CASE_END"]` | Additional valid keywords that should not be reported as unknown. Include the leading asterisk (for example, '`*END`'). Add a trailing wildcard (for example, '`*MAT_*`') to match every keyword with that prefix. Entries can also be added from a hover or Quick Fix. |
 | `lsdyna.unknownKeywordSeverity` | `"warning"` | Diagnostic severity for keywords not found in the built-in library or custom valid list. This does not affect keywords beginning with ** or lowercase-keyword warnings. |

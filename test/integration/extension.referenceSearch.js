@@ -62,7 +62,7 @@ describe('manual workspace reference text search', () => {
         vscodeMock.workspace.getConfiguration = () => ({
             get: (key, defaultValue) => key === 'additionalExtensions'
                 ? ['dat', '.incl', '.K', '*.unsafe']
-                : defaultValue,
+                : key === 'associations' ? { '**/models/*.inp': 'lsdyna', '**/other/*.dat': 'plaintext' } : defaultValue,
         });
         const calls = [];
         const statuses = [];
@@ -92,9 +92,9 @@ describe('manual workspace reference text search', () => {
             isRegex: false,
             isCaseSensitive: false,
             matchWholeWord: true,
-            filesToInclude: '**/*.dat,**/*.incl,**/*.k',
+            filesToInclude: '**/*.k,**/*.key,**/*.dyna,**/*.asc,**/*.dyn,**/*.dynain,**/*.dat,**/*.incl,**/dynain,**/models/*.inp',
+            filesToExclude: '**/other/*.dat',
         });
-        assert.equal(Object.hasOwn(calls[0].args, 'filesToExclude'), false);
         assert.equal(Object.hasOwn(calls[0].args, 'useExcludeSettingsAndIgnoreFiles'), false);
         assert.ok(statuses[0].message.includes('text'));
     });

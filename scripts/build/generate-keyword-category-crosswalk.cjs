@@ -47,6 +47,11 @@ function sha256(buffer) {
     return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
+function registeredFileName(category, name) {
+    return name === category || name.startsWith(category + '_') || category === 'NODE' && name === 'NODES'
+        ? name : category + '_' + name;
+}
+
 function addCandidate(registry, keyword, category, score, source) {
     const key = normalize(keyword);
     if (!key || !category) return;
@@ -91,7 +96,7 @@ function buildArtifacts(catalogBuffer, schemaBuffer) {
         const categoryName = normalize(category.name);
         for (const keyword of category.keywords || []) {
             const registeredName = normalize(keyword.normalizedName);
-            addCandidate(candidates, `${categoryName}_${registeredName}`, categoryName, 80, 'category-registration');
+            addCandidate(candidates, registeredFileName(categoryName, registeredName), categoryName, 80, 'category-registration');
 
             for (const definitionFile of keyword.definitionFiles || []) {
                 const definitionName = normalize(definitionFile);
@@ -260,4 +265,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { buildArtifacts, normalize };
+module.exports = { buildArtifacts, normalize, registeredFileName };

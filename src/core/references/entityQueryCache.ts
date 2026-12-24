@@ -1,3 +1,4 @@
+import { isDeckHeader } from '../parser/inputFormat';
 const { createCancellationError } = require('../scanner/scannerContracts');
 const { estimateMemorySize } = require('../cache/memorySize');
 import { createHash } from 'node:crypto';
@@ -144,7 +145,7 @@ export function* entityFileScopes(entries: Iterable<[string, any]>): Generator<[
         }
         const headers = [];
         for (const block of index.keywordBlocks) {
-            if (String(block.keyword).replace(/^\*/, '').toUpperCase() === 'KEYWORD') { headers.push(block); continue; }
+            if (isDeckHeader(block.keyword)) { headers.push(block); continue; }
             yield [file, { ...index, keywordBlocks: [...headers, block], semanticBlockRevision: JSON.stringify([
                 block.contentIdentity, block.startLine, block.endLine, headers.map(header => [header.contentIdentity, header.rawKeyword]),
             ]) }];

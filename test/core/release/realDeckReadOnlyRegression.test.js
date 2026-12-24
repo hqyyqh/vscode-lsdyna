@@ -100,8 +100,11 @@ describe('release regression: real DYNAmore deck remains read-only', function ()
 
         const includeContext = referenceIndex.parameterContextsByFile
             .get(path.join(FIXTURE_ROOT, 'includes.k'))[0];
-        assert.equal(includeContext.initialBindings.get('tEnd').rawValue, '5.0');
-        assert.equal(includeContext.initialBindings.get('bltForce').rawValue, '28.8');
+        for (const [name, value] of [['tEnd', '5.0'], ['bltForce', '28.8']]) {
+            const binding = includeContext.initialBindings.get(name.toUpperCase());
+            assert.equal(binding.name, name);
+            assert.equal(binding.rawValue, value);
+        }
 
         const knownMaterial = analyzeReference(
             referenceIndex,

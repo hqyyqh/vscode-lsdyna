@@ -264,6 +264,7 @@ class LsdynaFieldCompletionProvider {
         const text = line.text;
         const trimmed = text.trimStart();
         const textBeforeCursor = text.slice(0, position.character).trim();
+        if (/&\w*$/.test(text.slice(0, position.character))) return [];
         const isCommentTrigger = textBeforeCursor === '$' || textBeforeCursor === '$#';
         if (isKeywordLineText(text) || (trimmed.startsWith('$') && !isCommentTrigger)) return [];
         const fieldContext = await resolveFieldContextAsync(document, position.line, getFieldData(), options);
@@ -380,7 +381,23 @@ class LsdynaKeywordCompletionProvider {
                 const data = fs.readFileSync(snippetFile, 'utf8');
                 const parsed = JSON.parse(data);
                 keywordSnippets = [];
+                const { manualSections } = require('../../../core/keywordRecognition');
+                for (const name of manualSections.keys()) {
+                    const item = new vscode.CompletionItem('*' + name, vscode.CompletionItemKind.Keyword);
+                    item.insertText = name;
+                    keywordSnippets.push(item);
+                }
+                for (const [label, body] of [
+                    ['CASE_BEGIN_n', 'CASE_BEGIN_${1:1}'],
+                    ['CASE_END_n', 'CASE_END_${1:1}'],
+                    ['CONTROL_SUBCYCLE_K_L', 'CONTROL_SUBCYCLE_${1:16}_${2:1}'],
+                ]) {
+                    const item = new vscode.CompletionItem('*' + label, vscode.CompletionItemKind.Snippet);
+                    item.insertText = new vscode.SnippetString(body);
+                    keywordSnippets.push(item);
+                }
                 for (const key in parsed) {
+                    if (key === '*CASE_BEGIN' || key === '*CASE_END') continue;
                     const snippet = parsed[key];
                     if (!snippet.prefix || snippet.prefix.length === 0) continue;
                     const item = new vscode.CompletionItem(snippet.prefix[0], vscode.CompletionItemKind.Snippet);

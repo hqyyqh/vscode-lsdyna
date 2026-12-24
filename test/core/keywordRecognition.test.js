@@ -14,6 +14,72 @@ const cases = [
     ['PARAMETER_NOECHO_LOCAL_MUTABLE', 'PARAMETER', ['LOCAL', 'MUTABLE', 'NOECHO']],
 ];
 
+describe('keyword line extensions', () => {
+    it('accepts the first token of every generated snippet without relying on snippet registration', () => {
+        const { classifyKeywordLine } = require('../../out/core/parser/keywordLine');
+        const { setKnownKeywordSnippets } = require('../../out/core/keywordRecognition');
+        setKnownKeywordSnippets(new Set());
+        for (const {body} of Object.values(require('../../snippets/lsdyna.json'))) {
+            const token = classifyKeywordLine(body[0]).rawKeyword;
+            assert.ok(isKnownKeywordName(token), body[0]);
+        }
+    });
+
+    it('keeps header arguments off the first physical ID or JOBID record', () => {
+        const { globalInputFormatFromKeywordLine } = require('../../out/core/parser/inputFormat');
+        const snippets = require('../../snippets/lsdyna.json');
+        for (const [name, fields] of [['KEYWORD_ID', ['PROJECT', 'NUM', 'STAGE']], ['KEYWORD_JOBID', ['JOBNAME']]]) {
+            const lookup = schemaApi.lookupKeywordSchema(name);
+            assert.deepEqual(lookup.entry.c.map(card => card.map(field => field.n)), [fields]);
+            const context = { keywordText: '*' + name, currentText: 'example', dataLineOrdinal: 1,
+                observedDataLines: ['example'], globalInputFormat: 'standard' };
+            const schema = schemaApi.loadKeywordSchema();
+            assert.deepEqual(schemaApi.resolveCardFromContext(context, schema).cardInfo.card.map(f => f.n), fields);
+            assert.equal(schemaApi.resolveCardFromContext(context, schema, null, 'cell-edit').status, 'unsupported');
+            assert.equal(classifyManualMatch(name, 'KEYWORD'), 'section');
+            assert.equal(globalInputFormatFromKeywordLine('*' + name + ' LONG=Y'), 'long');
+            assert.equal(globalInputFormatFromKeywordLine('*' + name.toLowerCase() + ',I10=Y'), 'i10');
+            assert.equal(snippets['*' + name].body[0], '*' + name);
+            assert.doesNotMatch(snippets['*' + name].body.join(' '), /memory/i);
+            assert.equal(isKnownKeywordName('KEYWORD_' + name), false);
+        }
+        assert.equal(globalInputFormatFromKeywordLine('*KEYWORD_UNKNOWN LONG=Y'), 'standard');
+    });
+
+    it('shows line parameters once and leaves the data-card manager closed for extensions', async () => {
+        const { LsdynaFieldHoverProvider } = require('../../out/extension')._internals;
+        const provider = new LsdynaFieldHoverProvider();
+        for (const [name, values] of [['CASE_BEGIN_0042', ['0042']], ['CASE_END_0042', ['0042']],
+            ['CONTROL_SUBCYCLE_16_4', ['K = 16', 'L = 4']], ['KEYWORD_ID', ['PROJECT', 'NUM', 'STAGE']]]) {
+            const hover = await provider.provideDetailedHover(fakeDoc('*' + name + '\n*END'), { line: 0, character: 2 });
+            const text = hover.contents.map(item => item.value).join('\n');
+            const body = text.split('\n').filter(line => !line.includes('command:') && !line.includes(name)).join('\n');
+            for (const value of values) assert.equal(body.split(value).length, 2, text);
+            assert.doesNotMatch(text, /lsdynaChooseKeywordOptions|MEMORY2|SCID1|unknown keyword|未知关键字/i);
+        }
+    });
+
+    it('retains subcase digits and subcycle arguments without inheriting data rows', () => {
+        const { keywordExtension, hasExistingKeywordBinding, manualSections } = require('../../out/core/keywordRecognition');
+        const { resolveKeywordCategory } = require('../../out/core/keywordCategory');
+        assert.equal(keywordExtension('*case_begin_001+').id, '001');
+        assert.equal(keywordExtension('CONTROL_SUBCYCLE_16').l, '1');
+        for (const [name, section] of [['CASE_BEGIN_42', 'CASE'], ['CASE_END_42', 'CASE'],
+            ['CONTROL_SUBCYCLE_16_4', 'CONTROL_SUBCYCLE'], ...manualSections]) {
+            assert.ok(isKnownKeywordName(name), name);
+            assert.equal(hasExistingKeywordBinding(name), false, name);
+            assert.equal(classifyManualMatch(name, section), name === section ? 'exact' : 'section', name);
+            assert.equal(resolveKeywordCategory(name).primaryCategory, name.split('_')[0], name);
+        }
+        for (const name of ['CASE_42', 'CASE_BEGIN_ABC', 'CASE_END_1_X', 'CASE_BEGIN_1++',
+            'KEYWORD_ID%%', 'CONTROL_SUBCYCLE_1_1--', 'CONTROL_SUBCYCLE_3_1',
+            'CONTROL_SUBCYCLE_4_8', 'DEFINE_TABLE_99D', 'SET_TSHELL_GENERAL_UNKNOWN']) assert.ok(!isKnownKeywordName(name), name);
+        validator.init(new Set(['NODE', 'END']));
+        const doc = fakeDoc('*CASE_BEGIN_5\n*CASE_BEGIN_3\n*NODE CID=5\n*CASE_END_5\n*CASE_END_3\n*CONTROL_SUBCYCLE_4_8\n*END\n*BAD');
+        assert.deepEqual(validator.collectKeywordValidationDiagnostics(doc).map(d => d.code), ['invalid-subcycle']);
+    });
+});
+
 describe('shared keyword recognition', () => {
     it('recognizes verified native input names without inferring suffix combinations', () => {
         for (const name of ['EM_CIRCUIT_SOURCE_TITLE', 'EM_EOS_PERMEABILITY_TITLE', 'ICFD_MODEL_POROUS_TITLE',

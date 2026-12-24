@@ -9,9 +9,10 @@ import {
     presentationBlockAtLine, readyCardEditBlockIndex, shouldSkipAutomaticDocumentScan,
 } from './presentation/documentPresentation';
 import { handleEnterIndentationRemoval, isVimEnabledInWindow, lineFormattingState } from './editing/lineFormatting';
-import { associateLsdynaLanguages, updateDocumentPresentationAfterChange } from './presentation/documentLinks';
+import { applyLegacyLanguage, workspaceDeckPatterns } from '../services/deckFiles';
+import { updateDocumentPresentationAfterChange } from './presentation/documentLinks';
 import { resolveEntityReferenceCursorEditor } from './navigation/entityQueries';
-import { documentPresentationCache, entityBudget, getExtensionPath, getFieldData, includeDirectiveCache, isLsdynaFile, isLsdynaUri, keywordHelpState, setFileIndexForTesting, startLanguageServer, workspaceState } from './workspace';
+import { documentPresentationCache, entityBudget, getExtensionPath, getFieldData, includeDirectiveCache, isLsdynaFile, keywordHelpState, setFileIndexForTesting, startLanguageServer, workspaceState } from './workspace';
 import { getCardInfoForDocumentLineWithSuggest } from './hover/hoverActions';
 import { getLsdynaConfigurationValue } from './configuration';
 import { analyzeKeywordStructureForDocument, keywordStructureAnalysisCache } from './diagnostics/structureAnalysis';
@@ -293,15 +294,11 @@ async function activate(context) {
         }
     });
 
-    associateLsdynaLanguages();
+    vscode.workspace.textDocuments.forEach(applyLegacyLanguage);
 
     context.subscriptions.push(
         vscode.workspace.onDidOpenTextDocument(doc => {
-            if (isLsdynaUri(doc.uri) && doc.languageId !== 'lsdyna') {
-                vscode.languages.setTextDocumentLanguage(doc, 'lsdyna').then(undefined, err => {
-                    console.error('[lsdyna] Failed to set text document language:', err);
-                });
-            }
+            applyLegacyLanguage(doc);
             updateDiagnostics(doc);
         })
     );
@@ -312,16 +309,16 @@ async function activate(context) {
         vscode.workspace.onDidChangeConfiguration(e => {
             const affects = key => e && typeof e.affectsConfiguration === 'function' && e.affectsConfiguration(key);
             const languageChanged = refreshRuntimeLanguageIfNeeded({ force: affects('lsdyna.language') });
+            if (affects('workbench.iconTheme')) views.includeTreeProvider?.refreshIcons();
             if (languageChanged || affects('lsdyna.codeLens') || affects('files.readonlyInclude') || affects('files.readonlyExclude')) keywordLensChanges.fire();
-            if (affects('lsdyna.additionalExtensions')) {
-                associateLsdynaLanguages();
-                views.workspaceWatcherManager?.rebuild(
-                    getLsdynaConfigurationValue('additionalExtensions', ['.k', '.key', '.dyna', '.asc'])
-                );
+            const filesChanged = affects('lsdyna.additionalExtensions') || affects('files.associations');
+            if (filesChanged) {
+                vscode.workspace.textDocuments.forEach(applyLegacyLanguage);
+                views.workspaceWatcherManager?.rebuild(workspaceDeckPatterns().include);
             }
             if (
                 languageChanged
-                || affects('lsdyna.additionalExtensions')
+                || filesChanged
                 || affects('lsdyna.customValidKeywords')
                 || affects('lsdyna.unknownKeywordSeverity')
                 || affects('lsdyna.warnLowercaseKeyword')

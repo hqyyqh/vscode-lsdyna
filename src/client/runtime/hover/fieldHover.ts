@@ -1,7 +1,8 @@
+import { parameterKey } from '../../../core/parser/parameterSyntax';
 import { resolveFieldLocation } from '../presentation/fieldLocation';
 import {
     appendKeywordHoverActions, appendManualLinks, beginHoverRequest, buildHoverInfoIcon,
-    buildUnknownKeywordHoverMarkdown, compactHoverCard, escapeMarkdownLinkTitle, isFieldHoverEffective,
+    unknownKeywordHover, compactHoverCard, escapeMarkdownLinkTitle, isFieldHoverEffective,
 } from './hoverActions';
 import {
     buildMainDeckContextHoverMarkdown, buildParameterReferenceHoverMarkdown, createReferenceReadGuard, parameterHoverActions, parameterHoverContext,
@@ -93,15 +94,6 @@ const {
     buildCompactReferenceHover,
     uncertaintyReasonLabel,
 } = require('../../../core/references/fieldReferenceHover');
-const manualIndexer = require('../../../core/manualIndexer');
-const {
-    normalizeCustomKeywordEntry,
-    addCustomValidKeyword,
-    addManyCustomValidKeywords,
-    removeCustomValidKeyword,
-    isCoveredByCustomList,
-    suggestPrefixWildcard,
-} = require('../../services/customValidKeywords');
 const keywordSchema = require('../../../core/keywordSchema');
 const { classifyOpaqueCommentDirective } = require('../../../core/parser/opaqueCommentRange');
 const { getSemanticRuntimeCatalogV2 } = require('../../../core/semantics/semanticRuntimeV2');
@@ -113,6 +105,22 @@ const {
     isUnambiguousOperationalProjection,
     parseFieldReferenceValue,
 } = require('../../../core/references/fieldReferenceClassifier');
+
+function extensionHover(kwName, extension, detailed) {
+    const title = '**' + inlineSemanticLabel('*' + kwName) + '**';
+    let body = '';
+    if (extension.boundary) body = extension.boundary === 'BEGIN'
+        ? i18n.get('subcaseBegin', extension.id) : i18n.get('subcaseEnd', extension.id);
+    else if (extension.k) body = i18n.get('subcycleParameters', extension.k, extension.l);
+    else if (extension.section === 'KEYWORD') body = extension.name === 'KEYWORD_ID'
+        ? i18n.get('headerProjectPrefix') : i18n.get('headerJobPrefix');
+    const md = new vscode.MarkdownString(title);
+    md.isTrusted = HOVER_TRUST;
+    md.supportThemeIcons = true;
+    appendManualLinks(md, extension.name, { compact: !detailed });
+    if (body) md.appendMarkdown('\n\n' + body);
+    return new vscode.Hover(md);
+}
 
 class LsdynaFieldHoverProvider {
     /**
@@ -221,7 +229,7 @@ class LsdynaFieldHoverProvider {
                 field.nativeRange && position.character >= field.nativeRange.start && position.character < field.nativeRange.end) : null;
             const parameterName = parameterAtCursor.name;
             const sourceDefinitions = findParameterDefinitions(document)
-                .get(parameterName) || [];
+                .get(parameterKey(parameterName)) || [];
             const mainDeckContext = getMainDeckContextForDocumentPath(document.uri.fsPath);
             const referenceIndexState = parameterHoverContext(mainDeckContext);
             let effectiveAnalysis = nativeField ? nativeParameterContextForDocument(document).resolve(nativeField.rawValue, position.line) : referenceIndexState && referenceIndexState.projectScoped
@@ -338,38 +346,11 @@ class LsdynaFieldHoverProvider {
                 }
             }
 
+            const recognition = require('../../../core/keywordRecognition');
+            const extension = recognition.keywordExtension(kwName);
+            if (extension) return extension.invalid ? null : extensionHover(kwName, extension, detailed);
+            if (!recognition.isBuiltInKeywordName(kwName)) return unknownKeywordHover(kwName, previewMd, document, position.line, detailed, request);
             const lookup = lookupKeywordInfo(kwName);
-            const knownKeyword = require('../../../core/keywordRecognition').isBuiltInKeywordName(kwName);
-            if (!knownKeyword && !detailed) return new vscode.Hover(compactHoverCard(`**${inlineSemanticLabel('*' + kwName)}**`, previewMd, kwName, request));
-            if (!knownKeyword) {
-                const cleanKw = manualIndexer.cleanKeyword(kwName);
-                const manuals = manualIndexer.getManualLocations(cleanKw);
-                const fileCount = manualIndexer.getManualFilesCount();
-                const hasManuals = manuals.length > 0;
-                const notConfigured = fileCount === 0 && !require('./manualContext').hasManualReaderPack?.();
-                const storageEntry = normalizeCustomKeywordEntry(kwName);
-                const inCustomList = storageEntry ? isCoveredByCustomList(storageEntry) : false;
-
-                // Always offer hover for unknown keywords so users can add to custom list
-                // and, when confident, embed closest-keyword help in the same hover.
-                const built = buildUnknownKeywordHoverMarkdown(kwName, {
-                    previewMd,
-                    storageEntry,
-                    inCustomList,
-                    document,
-                    line: position.line,
-                });
-                if (hasManuals || notConfigured || previewMd || storageEntry || built.suggestHelpKeyword || built.markdown.includes('command:extension.pickSimilarKeywordHelp')) {
-                    const md = new vscode.MarkdownString(built.markdown);
-                    md.isTrusted = HOVER_TRUST;
-                    md.supportThemeIcons = true;
-                    md.supportHtml = true;
-                    // Manual links for the suggested keyword when we embedded its help; else the typed name.
-                    appendManualLinks(md, built.suggestHelpKeyword || kwName);
-                    return new vscode.Hover(md);
-                }
-                return null;
-            }
             const prefixRecords = collectBoundedPrefixDataRecords(document, position.line);
             const prefixDataLines = prefixRecords.map(record => record.text);
             const parameterContext = prefixDataLines.some(text => text.includes('&')) ? nativeParameterContextForDocument(document) : undefined;

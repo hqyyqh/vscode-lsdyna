@@ -134,7 +134,22 @@ export function effectiveSearchPathsFromScan(params: {
     });
 }
 
+// Later PATH cards cannot change an include that has already resolved. Compare
+// candidates in search order, stopping at the first proven target.
+export function sameIncludeSearch(indexed: string[], actual: string[], name: string, target?: string): boolean {
+    if (!name) return false;
+    const resolved = target && searchPathKey(target);
+    for (let i = 0; i < indexed.length; i++) {
+        if (!actual[i]) return false;
+        const candidate = searchPathKey(path.resolve(indexed[i], name));
+        if (candidate !== searchPathKey(path.resolve(actual[i], name))) return false;
+        if (candidate === resolved) return true;
+    }
+    return !target && actual.length === indexed.length;
+}
+
 module.exports = {
+    sameIncludeSearch,
     searchPathKey,
     uniqueSearchPaths,
     localDeclaredSearchPaths,

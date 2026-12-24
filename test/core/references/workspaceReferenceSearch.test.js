@@ -1,27 +1,10 @@
 const assert = require('assert');
 const {
-    buildWorkspaceSearchFilesToInclude,
     effectiveWorkspaceSearchId,
-    normalizeWorkspaceSearchExtensions,
     shouldOfferWorkspaceReferenceSearch,
 } = require('../../../out/core/references/workspaceReferenceSearch');
 
 describe('workspaceReferenceSearch', () => {
-    it('builds a bounded LS-DYNA file filter from configured extensions', () => {
-        assert.deepEqual(
-            normalizeWorkspaceSearchExtensions(['dat', '.INCL', '*.bad', 'x,y', '.KEY', 'key']),
-            ['.dat', '.incl', '.key']
-        );
-        assert.equal(
-            buildWorkspaceSearchFilesToInclude(['dat', '.INCL', '*.bad', '.KEY']),
-            '**/*.dat,**/*.incl,**/*.key'
-        );
-        assert.equal(
-            buildWorkspaceSearchFilesToInclude(['*', ',']),
-            '**/*.k,**/*.key,**/*.dyna'
-        );
-    });
-
     it('uses the evaluated effective ID and blocks unresolved transforms', () => {
         const referenceValue = { kind: 'numeric', id: 17, raw: '17' };
         assert.equal(effectiveWorkspaceSearchId(referenceValue, {
