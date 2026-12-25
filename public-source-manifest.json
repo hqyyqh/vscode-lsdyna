@@ -480,7 +480,7 @@
     {
       "path": "CHANGELOG.md",
       "role": "editable-source",
-      "sha256": "440f567e0448d58be07dbade45dc505b5c7012e1edfb18a8e62f37987ac4eef1",
+      "sha256": "446ccd3b299e3fd6d5c3c08b83ee36c070e38dcc22bb652a8275b87140d85405",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -840,7 +840,7 @@
     {
       "path": "keywords/provenance/current-data.json",
       "role": "generated-artifact",
-      "sha256": "2f54292c39321abc8dfd62f1db097e8fcaa61f4171de1ced8c408e14be674aa7",
+      "sha256": "ef4270f4638e30b0a18a2f8d07b97cc91e44d8f0998945e6bd81e741abde076c",
       "reason": "final-data-or-product-language-check"
     },
     {
@@ -2598,19 +2598,19 @@
     {
       "path": "package.json",
       "role": "editable-source",
-      "sha256": "29af86664134a77d52f300d1b52a3a88f8af19e1de4d0c0e4820e8f8de49cae7",
+      "sha256": "d84657397e1a288375b3e402e23b3e3fc3a3f38e4d96a34df2019c215615612d",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "package.nls.json",
       "role": "editable-source",
-      "sha256": "d707a5816081032c9afe3fc08069668bc9a8fd7a2b36053da7c8a94a522e5c1b",
+      "sha256": "6c9e09e9f15ed0660d57bb23cd44d5391b4921e7a713227c4cf058cdee34cc44",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "package.nls.zh-cn.json",
       "role": "editable-source",
-      "sha256": "b66a45c991136ee51c101ea34bb12ddcb69d9f5a36af8da78fda03e74d15ede5",
+      "sha256": "73cff2d44f87653b54d262e64fceb6cb4fb4655b9c407be77d8aae1542726ba3",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -3216,7 +3216,7 @@
     {
       "path": "src/client/providers/documentOutlineProviders.ts",
       "role": "editable-source",
-      "sha256": "50b1e5ecfb7853d316b76dc621d61c9b4eb22f1a63db7b9296c0fb376bd8bddd",
+      "sha256": "c1dc5cb3f492d858648cfd30aaf99d0f3e77d878de6a37178b7d7b2afd478313",
       "reason": "public-contribution"
     },
     {
@@ -3510,7 +3510,7 @@
     {
       "path": "src/client/runtime/navigation/renameParameter.ts",
       "role": "editable-source",
-      "sha256": "66c9f73aff5077f05a59b6915ae823433e7699876756f463b5ad71433cb76d57",
+      "sha256": "5fc1ff774f3da2231eb80d6fbc08d9484b254c9b433e7d3ed4f831a9f9180811",
       "reason": "public-contribution"
     },
     {
@@ -3528,7 +3528,7 @@
     {
       "path": "src/client/runtime/navigation/renameWorkbenchHtml.ts",
       "role": "editable-source",
-      "sha256": "9121d71c9e403d3375cb904d0fbcde42994faa047d9b2d26c9268a5eeb0bb89d",
+      "sha256": "33403445e5542c60971f56afbe1354b4e90b702f43515c360084c12057af08d6",
       "reason": "public-contribution"
     },
     {
@@ -3546,7 +3546,7 @@
     {
       "path": "src/client/runtime/presentation/documentPresentation.ts",
       "role": "editable-source",
-      "sha256": "d6c1b4c391a2b289937d77dbaf48f958de79211565eb91b17000717ad590284c",
+      "sha256": "62c0abfe9ae9f69e938a4f8e4d6244e49f5ef42f43b41070996b9b164b6de191",
       "reason": "public-contribution"
     },
     {
@@ -3558,7 +3558,7 @@
     {
       "path": "src/client/runtime/presentation/fieldLocation.ts",
       "role": "editable-source",
-      "sha256": "9e3aad0c93821b1ed93c10a3086f15dc109a6cce8321883d8a678860fd6c4d45",
+      "sha256": "ac8d254a64112e6c446e1ba95b8d33452448e5078ee868494a409fd5b6753670",
       "reason": "public-contribution"
     },
     {
@@ -3612,7 +3612,7 @@
     {
       "path": "src/client/runtime/project/parameterView.ts",
       "role": "editable-source",
-      "sha256": "11e0b30ff2abcece1a27e623332bf3ec720cbc5a13093a1efa7dcbca77a5cd8d",
+      "sha256": "86365f2cb0113c2274049417db98b2dcd0112c62c4d10a9c596c834b647569eb",
       "reason": "public-contribution"
     },
     {
@@ -3642,7 +3642,7 @@
     {
       "path": "src/client/runtime/project/registerProjectCommands.ts",
       "role": "editable-source",
-      "sha256": "ffb7abfb57728d54fcd89fdfa1ee90024e8e5482a6d2d9cce1dc2ebe9f30b535",
+      "sha256": "b3ce3f02070527495f2ea4f400faf910ac12adacbcd0fad7a20e484aa6cc2c5b",
       "reason": "public-contribution"
     },
     {
@@ -3694,6 +3694,12 @@
       "reason": "editable-product-source-or-resource"
     },
     {
+      "path": "src/client/services/commentFolds.ts",
+      "role": "editable-source",
+      "sha256": "3796dd01f173aacfa197771cff313a7327882ed1417dc32284a253aa7ec8e4f2",
+      "reason": "public-contribution"
+    },
+    {
       "path": "src/client/services/compareFiles.ts",
       "role": "editable-source",
       "sha256": "002663aaf371c79c3aacf0e842edaf4587475bf6c5e7d97c98d2f28e784954b5",
@@ -3720,7 +3726,7 @@
     {
       "path": "src/client/services/documentBlockChanges.ts",
       "role": "editable-source",
-      "sha256": "e43b7b625b9814100d8cdcc9395aebe6beebb674b82b1335d6b5defa0361c363",
+      "sha256": "750e3a84d534bb18673cad00cd251f12693b445a58d6ed68025206ff8135560d",
       "reason": "public-contribution"
     },
     {
@@ -3750,7 +3756,7 @@
     {
       "path": "src/client/services/foldKeywordBlock.ts",
       "role": "editable-source",
-      "sha256": "f27efe14e3030e36d33785c78fd8ab04e2199cadac917630663811274b717510",
+      "sha256": "976ec2938a3404b538bead8b7b7b285a8eb3d5b5a7e6af8f6e467642d830c7cb",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4128,7 +4134,7 @@
     {
       "path": "src/core/i18n/common.ts",
       "role": "editable-source",
-      "sha256": "e020f3d21889c696b6661b327e9d23239facede99662d1350884bd2782fd83d6",
+      "sha256": "c28653b96a352657c529d72fee71028c03dcf284341fb6ec97976337510b019d",
       "reason": "public-contribution"
     },
     {
@@ -4164,13 +4170,13 @@
     {
       "path": "src/core/i18n/references.ts",
       "role": "editable-source",
-      "sha256": "08ea5c9637c30469e6d43669e73206722b46ae1d94970fa296b383e267ac5073",
+      "sha256": "3baf0130556bb0e72e7213f8c46c3984a97e70b797abbed444ed27f730ee482d",
       "reason": "public-contribution"
     },
     {
       "path": "src/core/incremental/blockIndex.ts",
       "role": "editable-source",
-      "sha256": "4a513beda566850d7be5d560daa5138f64d20b7da846033a7b29065038c31fcf",
+      "sha256": "19d8ad531dc633cb8c2ba99bd20d1a5deb95290f123eae9a2b5b4c42fb941d28",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4266,7 +4272,7 @@
     {
       "path": "src/core/parser/blockScanner.ts",
       "role": "editable-source",
-      "sha256": "e21b62c46d6e62ede26021b8fb25667d6bc5a04957edb5ae8010252ce3f7b36c",
+      "sha256": "01e3bd9909a5ec83c64f6653642c2900007789f26613f5c0e1f52587a8fad9cd",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4284,7 +4290,7 @@
     {
       "path": "src/core/parser/includeScanner.ts",
       "role": "editable-source",
-      "sha256": "7f392f9f1764a8b0001ddfe5c85930b866a10ab746a45d488bcdf34b2cefb8d0",
+      "sha256": "48400fc445d4487a130b8f1625258eac10600a0e6918ace0bf5d6d4e47ba31c4",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4308,13 +4314,13 @@
     {
       "path": "src/core/parser/keywordScanner.ts",
       "role": "editable-source",
-      "sha256": "35350942fc498bf2dec932ebd6102cb77d26b80b5adbdc10ad6843fa0fb28cb6",
+      "sha256": "3b241148229cf49cd132730181709cfc69f365c6746db49fa93c666b2828c2d6",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "src/core/parser/keywordValidator.ts",
       "role": "editable-source",
-      "sha256": "df85c30534ff586886c9ff264d4f92622273491a19d1b25ac0a138d8ecbc5f39",
+      "sha256": "22bb1cb2ea5584bfb459fc993f7a956f4fba37a5edceddab750c7a5ce9ff826e",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4326,19 +4332,19 @@
     {
       "path": "src/core/parser/opaqueCommentRange.ts",
       "role": "editable-source",
-      "sha256": "1d9539698fdd13b4e89598b4252188327e8c16e32ceac477d6f202638deac096",
+      "sha256": "5de769c76364126ef4478269703be52b1021c79896444e9b1d5cda21099c68ee",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "src/core/parser/parameterRename.ts",
       "role": "editable-source",
-      "sha256": "9a23381635ef7295254f21a77fb0eccd061fb9346a648980d75373a3eec5aca4",
+      "sha256": "6d0100490654c5688fd2049f0fe5c69dd07985dd9849f42a0ee7582f2d0bc9a7",
       "reason": "public-contribution"
     },
     {
       "path": "src/core/parser/parameterScanner.ts",
       "role": "editable-source",
-      "sha256": "ad2d141a1c193eb0f283a2c90fa1c1b046587d9307af3fa29add8ea13bf34756",
+      "sha256": "3501ce414ae7354e1e426588d8468ab58c790d826883ab6458a1dcbb29df5a06",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4346,6 +4352,12 @@
       "role": "editable-source",
       "sha256": "cc1b80c0f9d117bda817caa76f2a8d5036749f0838a308c4987f77b321621b93",
       "reason": "editable-product-source-or-resource"
+    },
+    {
+      "path": "src/core/parser/pgp.ts",
+      "role": "editable-source",
+      "sha256": "2c06464067b2ec7c2115999abd1a506e952ff48eb113f74f522d376ae802ad58",
+      "reason": "public-contribution"
     },
     {
       "path": "src/core/parser/tailLineLocator.ts",
@@ -4500,7 +4512,7 @@
     {
       "path": "src/core/references/parameterDefinitionScanner.ts",
       "role": "editable-source",
-      "sha256": "44f55cd0118bb62a6f19316d783c6bd431e1ef5f7dceee44291cce4fb3481c97",
+      "sha256": "272717adc5a28621608ab5be754fbfb59d009460a24a8b08b53b68b7546f9e4e",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4632,7 +4644,7 @@
     {
       "path": "src/core/scanner/keywordSkeletonScanner.ts",
       "role": "editable-source",
-      "sha256": "bb22ab9430cb261a0cd19cbc6d31c5d1169acb747857a81c54c99d1f3c6affcb",
+      "sha256": "169a976bec388a58bc3f8f52e3dd90acbbc819d33669773ab17220f9a8662b78",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4650,7 +4662,7 @@
     {
       "path": "src/core/scanner/scannerContracts.ts",
       "role": "editable-source",
-      "sha256": "0a627997bccfaed103b5b05f7c8ca0bf2ac77c0c9b1d82d9081c4db42dcb3cfc",
+      "sha256": "500113f578de488f6f5ab08ab7ce06c2a633754a57b6e986b8e1280a02bfa80d",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -5178,7 +5190,7 @@
     {
       "path": "syntaxes/lsdyna.tmLanguage.json",
       "role": "editable-source",
-      "sha256": "2dddb285479a8ca9a3f8262bcf41768850c6f6582a61801c69da3115c4ae4c26",
+      "sha256": "ba8457850c11cba2ef17eb70b6d13c5bca87f200d82e233d55e28cfc8d776254",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -5796,7 +5808,7 @@
     {
       "path": "test/client/services/foldKeywordBlock.test.js",
       "role": "editable-source",
-      "sha256": "4b8d3e7d8152333298bf470d6357669ccaa7cffaa68bc1ae6d43ee257fb436a9",
+      "sha256": "59cfd7420179f84c6d0096e4cb7125cd76c754f35cc32cdba22766ad69e59d67",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
@@ -5958,7 +5970,7 @@
     {
       "path": "test/client/theme/themeContracts.test.js",
       "role": "editable-source",
-      "sha256": "1fd88f8aefc6ed9b2ff988854c43b59ada2573ace8e525707cb35026fe8af307",
+      "sha256": "acabf25957b93d78d631ad4af0452d093e0237203d305994dbbe3aceb0f07470",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
@@ -6288,7 +6300,7 @@
     {
       "path": "test/core/parser/keywordValidator.test.js",
       "role": "editable-source",
-      "sha256": "025b6337e76b6b390c68991029a2e9f34e6b9d637695bfb75ff9434acafad236",
+      "sha256": "1c5179fccb3018419afcaccd03aab44a3df65f3725e3349de8139a40970bca51",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
@@ -6768,7 +6780,7 @@
     {
       "path": "test/core/scanner/keywordSkeletonScanner.test.js",
       "role": "editable-source",
-      "sha256": "ed48974c2b9f844abae4c046d709fa0dd92e71de37bbbafcdd9fda5ffe331f63",
+      "sha256": "d187c588bc81afb8d93782acace1efd84fc53b24c749a4d625d170e928cec1bd",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
@@ -8286,7 +8298,7 @@
     {
       "path": "test/integration/extension.diagnostics.js",
       "role": "editable-source",
-      "sha256": "6766368e85a62a768b16355e028fd1221061e678e6cf1091c733757cf00f22e4",
+      "sha256": "a28849ade3c3153a0ccb155734a19f35bb529429fccfc05b45d9298a0629005f",
       "reason": "public-contribution"
     },
     {
@@ -8346,7 +8358,7 @@
     {
       "path": "test/integration/extension.parameters.js",
       "role": "editable-source",
-      "sha256": "e22a6366cd58449b07dfd7434613438464fb138b2cbab16b3bcee6ae3c27be0f",
+      "sha256": "91bead81ab8d98017780891dfdb088b8b487562847409852af369c97617e3d40",
       "reason": "public-contribution"
     },
     {
@@ -8808,7 +8820,7 @@
     {
       "path": "test/support/vscode-mock.js",
       "role": "editable-source",
-      "sha256": "7cfdd449804b32edec4e1db790b78972a176e569d3643abfab9f676e87089f5c",
+      "sha256": "5f0b996254a0a5c0430ab5a64a4d94baaa2db93658484216bd75f3682a5e9524",
       "reason": "product-behavior-safety-or-host-test"
     },
     {

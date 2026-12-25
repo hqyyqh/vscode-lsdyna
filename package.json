@@ -36,6 +36,7 @@
         "onCommand:extension.jumpToNextKeyword",
         "onCommand:extension.jumpToPreviousKeyword",
         "onCommand:extension.compareParameters",
+        "onCommand:extension.parameterTree.search",
         "onCommand:extension.parameterTree.rename",
         "onCommand:extension.parameterTree.findReferences",
         "onCommand:extension.parameterTree.openSide",
@@ -113,6 +114,8 @@
         "onCommand:extension.foldKeywordAtCursor",
         "onCommand:extension.foldAllKeywordBlocks",
         "onCommand:extension.unfoldAllKeywordBlocks",
+        "onCommand:extension.foldComments",
+        "onCommand:extension.unfoldComments",
         "onCommand:extension.keywordIndexToggleFollowActive",
         "onCommand:extension.openLsdynaLargeFileViewer",
         "onCommand:extension.openLargeFileInTextEditor",
@@ -460,6 +463,11 @@
         ],
         "commands": [
             {
+                "command": "extension.parameterTree.search",
+                "title": "%commands.parameterTree.search.title%",
+                "icon": "$(search)"
+            },
+            {
                 "command": "extension.parameterTree.rename",
                 "title": "%commands.parameterTree.rename.title%"
             },
@@ -640,6 +648,18 @@
             {
                 "command": "extension.unfoldAllKeywordBlocks",
                 "title": "%commands.unfoldAllKeywordBlocks.title%",
+                "category": "LS-DYNA",
+                "enablement": "editorLangId == lsdyna && resourceScheme == file"
+            },
+            {
+                "command": "extension.foldComments",
+                "title": "%commands.foldComments.title%",
+                "category": "LS-DYNA",
+                "enablement": "editorLangId == lsdyna && resourceScheme == file"
+            },
+            {
+                "command": "extension.unfoldComments",
+                "title": "%commands.unfoldComments.title%",
                 "category": "LS-DYNA",
                 "enablement": "editorLangId == lsdyna && resourceScheme == file"
             },
@@ -1460,6 +1480,10 @@
         "menus": {
             "commandPalette": [
                 {
+                    "command": "extension.parameterTree.search",
+                    "when": "false"
+                },
+                {
                     "command": "extension.parameterTree.rename",
                     "when": "false"
                 },
@@ -1714,9 +1738,14 @@
             ],
             "view/title": [
                 {
+                    "command": "extension.parameterTree.search",
+                    "when": "view == lsdynaParameters",
+                    "group": "navigation@1"
+                },
+                {
                     "command": "extension.selectMainDeckContext",
                     "when": "view == lsdynaParameters && lsdynaParameters.mainDeck == 'selected'",
-                    "group": "navigation@1"
+                    "group": "navigation@1.5"
                 },
                 {
                     "command": "extension.selectMainDeckContext",
@@ -2021,6 +2050,14 @@
                 {
                     "command": "extension.unfoldAllKeywordBlocks",
                     "group": "2_all@2"
+                },
+                {
+                    "command": "extension.foldComments",
+                    "group": "3_comments@1"
+                },
+                {
+                    "command": "extension.unfoldComments",
+                    "group": "3_comments@2"
                 }
             ],
             "lsdyna.compare": [

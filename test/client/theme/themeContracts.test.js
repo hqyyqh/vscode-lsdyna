@@ -20,6 +20,16 @@ function collectNames(value, output = []) {
     return output;
 }
 
+it('isolates PGP and COMMENT before INCLUDE and numeric tokens', () => {
+    const [encrypted, comment, include, ...rest] = readJson('syntaxes/lsdyna.tmLanguage.json').patterns;
+    assert.equal(encrypted.name, 'comment.block.encrypted.lsdyna');
+    assert.match('-----BEGIN PGP MESSAGE-----', new RegExp(encrypted.begin));
+    assert.match('-----END PGP MESSAGE-----', new RegExp(encrypted.end));
+    assert.equal(comment.include, '#opaque_comment_blocks');
+    assert.equal(include.include, '#include_path_blocks');
+    assert.ok(rest.some(pattern => pattern.include === '#dyna_numeric'));
+});
+
 describe('theme contracts', () => {
     it('uses standard TextMate scope families without embedding colors in grammars', () => {
         for (const relativePath of ['syntaxes/lsdyna.tmLanguage.json', 'syntaxes/lspp-cfile.tmLanguage.json']) {
@@ -35,8 +45,6 @@ describe('theme contracts', () => {
 
     it('covers every schema-backed INCLUDE path card before numeric tokenization', () => {
         const grammar = readJson('syntaxes/lsdyna.tmLanguage.json');
-        assert.equal(grammar.patterns[0].include, '#opaque_comment_blocks');
-        assert.equal(grammar.patterns[1].include, '#include_path_blocks');
 
         const blocks = grammar.repository.include_path_blocks.patterns;
         const [repeatableBlock, firstCardBlock, secondCardBlock] = blocks;
@@ -85,11 +93,10 @@ describe('theme contracts', () => {
         assert.ok(covered.length >= 40, 'expected the complete frozen INCLUDE path-keyword family');
     });
 
-    it('gives column-zero COMMENT ranges first priority with keyword and block-comment scopes', () => {
+    it('keeps column-zero COMMENT bodies opaque', () => {
         const grammar = readJson('syntaxes/lsdyna.tmLanguage.json');
         const block = grammar.repository.opaque_comment_blocks.patterns[0];
 
-        assert.equal(grammar.patterns[0].include, '#opaque_comment_blocks');
         assert.equal(block.beginCaptures['1'].name, 'keyword.control.lsdyna');
         assert.equal(block.contentName, 'comment.block.lsdyna');
         assert.match(block.begin, /^\^/);

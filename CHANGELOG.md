@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed / 改进
 
+- In the Parameters view, choose **Search Parameters** and enter a name with or without `&`. Select a result to jump to its definition or, if no definition was found, to a use.
+  在参数面板选择“搜索参数”，输入参数名即可查找，也可带上 `&`。选择结果可跳转到定义，未找到定义时则跳转到使用位置。
+- Right-click in the editor and choose **LS-DYNA Folding → Fold Comments and Encrypted Blocks** to collapse consecutive comments, `*COMMENT`, `*COMMENT_NOECHO` and PGP messages. Field headers (`$#`) stay visible. You can expand keyword blocks separately.
+  在编辑器中右键选择“LS-DYNA 折叠 → 折叠注释和加密段”，可收起连续注释、`*COMMENT`、`*COMMENT_NOECHO` 和 PGP 加密段。字段标题（`$#`）保持可见，关键字块可单独展开。
 - Scan a main deck to browse parameters, jump to uses across include files, and compare values across main decks. Type `&` in a numeric field to see parameters in scope. You can open results while the list is loading.
   扫描主文件后，可在参数面板查看参数、跳转到引用文件中的使用位置，也可对比不同主文件的参数值。在数值字段输入 `&` 即可补全当前位置可用的参数。列表加载时也能点击已显示的结果。
 - The Parameters view keeps the main deck and expanded rows when you follow a use. It shows compact values with full precision on hover. Expand a missing include to jump to the line that references it.
@@ -35,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed / 修复
 
+- PGP messages no longer interfere with parameter detection. Rename previews warn when references inside encrypted content cannot be updated.
+  PGP 加密段不再干扰参数识别。重命名预览会提示加密内容中的引用无法同步修改。
+- In large files, comments and encrypted blocks now stay folded even when the cursor was inside them.
+  修复了大文件中光标位于注释或加密段内时，折叠后立即自动展开的问题。
 - Parameter lookup, completion, expressions and rename now match names regardless of case. Repeated includes keep their own parameter scope and no longer trigger a warning when the include target can be verified.
   参数查找、补全、表达式求值和重命名均兼容参数名大小写混用。同一文件被多次引用时，各次引用保留独立的参数作用域。能确认引用目标时，不再因重复引用而提示扫描不完整。
 - Corrected the keyword names and snippets for `*KEYWORD_ID` and `*KEYWORD_JOBID`. The `*KEYWORD` and `*CONTROL_SUBCYCLE` snippets no longer insert an extra data row.

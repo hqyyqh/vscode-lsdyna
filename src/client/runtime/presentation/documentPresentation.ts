@@ -123,10 +123,10 @@ function getOpaqueCommentLocation(document, position, options: any = {}) {
     const blocks = getReadyKeywordBlocksForDocument(document, {
         allowDiskSnapshot: options.requireLiveSnapshot !== true,
     });
-    if (blocks) return resolveOpaqueLocationFromBlocks(blocks, line, character);
     const readLine = typeof options.readLine === 'function'
         ? options.readLine
         : index => document.lineAt(index).text;
+    if (blocks) return resolveOpaqueLocationFromBlocks(blocks, line, character, readLine);
     return resolveOpaqueLocationBounded(
         readLine,
         line,
@@ -168,10 +168,14 @@ async function parseKeywordBlocksFromDocumentAsync(document, cancellationToken =
     return blocks && isCurrent() ? decorateDocumentKeywordBlocks(document, blocks) : null;
 }
 
-function parseKeywordBlocksFromDocument(document) {
+function parseKeywordBlocksFromDocument(document, observeLine?) {
     return decorateDocumentKeywordBlocks(document, collectBlocksFromLineReader(
         document.lineCount,
-        line => document.lineAt(line).text,
+        line => {
+            const text = document.lineAt(line).text;
+            observeLine?.(text, line);
+            return text;
+        },
     ));
 }
 

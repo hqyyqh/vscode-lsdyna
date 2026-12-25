@@ -3,6 +3,7 @@ import { parameterKey, classifyParameterKeyword, isValidParameterName, scanBareP
 import { createParameterLineScanner, type ParameterReference } from './parameterScanner';
 import { globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from './inputFormat';
 import { classifyKeywordLine } from './keywordLine';
+import { createPgpScan } from './pgp';
 import { classifyOpaqueCommentDirective, isColumnZeroKeywordBoundary } from './opaqueCommentRange';
 const { collectIncludeDirectivesForRename } = require('./includeScanner');
 const path = require('path');
@@ -75,6 +76,7 @@ export type ParameterRenameScope = {
     from: string;
     selectedOwner: string;
     linked?: ParameterRenameScope[];
+    encryptedUsePossible?: boolean;
     visitOrder: string[];
     occurrences: ScopedOccurrence[];
     excluded: ExcludedEntry[];
@@ -246,7 +248,27 @@ function unsupportedScope(text: string, header: string) {
         header.startsWith('*INCLUDE') && !/^\*INCLUDE(?:[+-]|_TRANSFORM|_PATH(?:_RELATIVE)?)?$/.test(header);
 }
 
-/** Phase 1: scan the deck in solver input order and compute scope, collisions, and column budget once. */
+async function renameDirectives(deck: Deck, cancelled: () => boolean) {
+    const directives = deck.directives ??= await collectIncludeDirectivesForRename(deck.lines, path.dirname(deck.file), cancelled, deck.retained)
+        .catch(error => { if (cancelled()) throw error; throw new RenameProblem('renameUnsupported', deck.file, 0); });
+    return {
+        includes: new Map<number, any>(directives.includeEntries.map(item => [item.lineIndex, item])),
+        directories: new Map<number, any>(directives.pathEntries.map(item => [item.lineIndex, item])),
+    };
+}
+
+function checkRenameRow(header: string, text: string, sourceKey: string, file: string, line: number,
+    symbols: ReturnType<ReturnType<typeof createParameterLineScanner>>) {
+    if (header === '*INCLUDE_TRANSFORM' && text.includes('&'))
+        checkTransformRow(text, sourceKey, symbols.references, file, line);
+    if (symbols.references.some(ref => ambiguousReference(ref, sourceKey, text)))
+        throw new RenameProblem('renameUnsupportedField', file, line, header);
+    if (header.startsWith('*PARAMETER') && !symbols.characterLiteral && !symbols.definitions.length &&
+        !symbols.expressionSegments.length && text.toUpperCase().includes(sourceKey)) throw new RenameProblem('renameUnsupported', file, line);
+    if (text.includes('^') && text.toUpperCase().includes(sourceKey)) throw new RenameProblem('renameUnsupported', file, line);
+}
+
+/** Scan in solver order to determine scope, collisions and column budgets. */
 export async function inspectParameterScope(
     root: string,
     cursor: { file: string; line: number; character: number },
@@ -260,6 +282,7 @@ export async function inspectParameterScope(
     let global: string | undefined, selected: string | undefined, work = 0;
     const stack = new Set<string>();
     const occurrences = new Map<string, RawOccurrence>();
+    const exposed = new Set<string>();
     const ownerInfo = new Map<string, { file: string; line: number; local: boolean }>();
     const occupiedNames = new Map<string, { file: string; line: number }>();
     const visitOrder: string[] = [];
@@ -276,17 +299,19 @@ export async function inspectParameterScope(
         decks.set(file, deck);
         formats.set(file, mode);
         const scan = createParameterLineScanner(false, mode);
-        const directives = deck.directives ??= await collectIncludeDirectivesForRename(lines, path.dirname(file), cancelled, deck.retained)
-            .catch(error => { if (cancelled()) throw error; fail('renameUnsupported', 0); });
-        const includes = new Map<number, any>(directives.includeEntries.map(item => [item.lineIndex, item]));
-        const directories = new Map<number, any>(directives.pathEntries.map(item => [item.lineIndex, item]));
+        const { includes, directories } = await renameDirectives(deck, cancelled);
         const localPaths: string[] = [];
         let local: string | undefined, header = '', opaque = false;
+        const encrypted = createPgpScan(opening => {
+            const owner = local || inherited || global;
+            if (opening && owner) exposed.add(owner);
+        });
         for (let index = 0; index < (deck.retained || lines).length; index++) {
             const line = deck.retained ? deck.retained[index] : index;
             if (++work % 2048 === 0) await new Promise<void>(resolve => setImmediate(resolve));
             if (cancelled()) throw new Error('cancelled');
             const text = lines[line];
+            if (encrypted(text)) continue;
             if (opaque && !isColumnZeroKeywordBoundary(text)) continue;
             opaque = !!classifyOpaqueCommentDirective(text);
             const keyword = classifyKeywordLine(text);
@@ -307,14 +332,8 @@ export async function inspectParameterScope(
                 await visit(child, local || inherited, include.inputFormatOverride || mode, [...localPaths, ...paths]);
                 continue;
             }
-            if (header === '*INCLUDE_TRANSFORM' && text.includes('&'))
-                checkTransformRow(text, sourceKey, symbols.references, file, line);
-            if (symbols.references.some(ref => ambiguousReference(ref, sourceKey, text)))
-                throw new RenameProblem('renameUnsupportedField', file, line, header);
+            checkRenameRow(header, text, sourceKey, file, line, symbols);
             recordNames(symbols, sourceKey, file, line, used, occupiedNames);
-            if (header.startsWith('*PARAMETER') && !symbols.characterLiteral && !symbols.definitions.length &&
-                !symbols.expressionSegments.length && text.toUpperCase().includes(sourceKey)) fail('renameUnsupported', line);
-            if (text.includes('^') && text.toUpperCase().includes(sourceKey)) fail('renameUnsupported', line);
             for (const token of relevantTokens(symbols, names)) {
                 const key = JSON.stringify([file, line, token.startChar]);
                 if ('format' in token) {
@@ -345,7 +364,8 @@ export async function inspectParameterScope(
     await visit(await read(root, []), undefined, 'standard', []);
     if (!selected) throw new RenameProblem('cannotRenameSymbol', cursor.file, cursor.line);
     usage.finish(ownerInfo.get(selected)!);
-    return buildScopeResult(root, from, selected, occurrences.values(), visitOrder, ownerInfo, occupiedNames, decks, formats);
+    return { ...buildScopeResult(root, from, selected, occurrences.values(), visitOrder, ownerInfo, occupiedNames, decks, formats),
+        encryptedUsePossible: exposed.has(selected) };
 }
 
 function appendRowGroup(rows: Map<string, Map<number, EvaluatedRow>>, occ: ScopedOccurrence): EvaluatedRow {

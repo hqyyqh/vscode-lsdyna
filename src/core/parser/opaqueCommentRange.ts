@@ -1,5 +1,7 @@
 'use strict';
 
+import { pgpBegin, pgpMarker } from './pgp';
+
 export type OpaqueCommentKind = 'comment' | 'comment-noecho';
 
 export type OpaqueCommentDirective = {
@@ -121,6 +123,7 @@ export function resolveOpaqueLocationFromBlocks(
     blocks: OpaqueBlock[],
     line: number,
     character: number,
+    readGap?: (line: number) => string,
 ): OpaqueLocationResult {
     if (!Array.isArray(blocks) || !Number.isInteger(line) || line < 0
         || !Number.isInteger(character) || character < 0) {
@@ -165,7 +168,7 @@ export function resolveOpaqueLocationFromBlocks(
             };
         }
     }
-    return { state: 'active' };
+    return readGap ? resolveOpaqueLocationBounded(readGap, line, character) : { state: 'active' };
 }
 
 /**
@@ -209,6 +212,8 @@ export function resolveOpaqueLocationBounded(
         if (totalCharacters > maxTotalCharacters) {
             return { state: 'unknown', reason: 'character-budget-exceeded' };
         }
+        const marker = pgpMarker(text);
+        if (marker) return { state: marker === pgpBegin || currentLine === line ? 'opaque' : 'active' };
         if (!isColumnZeroKeywordBoundary(text)) continue;
 
         const directive = classifyOpaqueCommentDirective(text);

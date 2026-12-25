@@ -20,6 +20,28 @@ const {
     LsdynaParameterCodeLensProvider
 } = extensionModule._internals;
 
+async function searchCollapsedFolder(window, view, tree, handlers, folder) {
+    let accept, input, hide;
+    const picker = {
+        onDidAccept(fn) { accept = fn; }, onDidChangeValue(fn) { input = fn; },
+        onDidHide(fn) { hide = fn; }, show() {}, hide() { hide(); }, dispose() {},
+    };
+    window.createQuickPick = () => picker;
+    view.reveal = async (item, options) => {
+        assert.ok(item.id);
+        assert.equal(tree.getParent(item), folder);
+        assert.equal(tree.getChildren(folder)[0], item);
+        assert.ok(options.select && options.expand);
+    };
+    handlers.get('extension.parameterTree.search')();
+    input('&SPEED');
+    assert.equal(picker.value, 'SPEED');
+    assert.deepEqual(picker.items.map(item => item.label), ['speed']);
+    assert.match(picker.items[0].description, /impact\.dyn:3/);
+    picker.selectedItems = picker.items;
+    await accept();
+}
+
 describe('parameter tree navigation', () => {
     it('keeps the tree and query across preview replacement, then reloads for a new deck', async () => {
         const { registerParameterView } = require('../../src/client/runtime/project/parameterView');
@@ -96,13 +118,17 @@ describe('parameter tree navigation', () => {
                 else if (queries.length === 1) assert.strictEqual(tree.getChildren()[0], first);
             }
             handlers.get('extension.groupParameters')();
-            assert.equal(tree.getChildren()[0].label, 'impact.dyn');
+            const folder = tree.getChildren()[0];
+            assert.equal(folder.label, 'impact.dyn');
+            await searchCollapsedFolder(window, view, tree, handlers, folder);
+            assert.equal(opened[0].fsPath, roots[1]);
             handlers.get('extension.ungroupParameters')();
             assert.equal(tree.getChildren()[0].label, 'speed');
             assert.deepEqual(queries, roots);
         } finally {
             subscriptions.forEach(item => item?.dispose?.());
             Object.assign(vscodeMock.commands, commands);
+            if (!saved.createQuickPick) delete window.createQuickPick;
             Object.assign(window, saved);
             for (const root of roots) activeProjectScopeCache.delete(normalizeSnapshotRootKey(root));
             activeMainDeckContextSelector.clearDocument(shared);

@@ -128,6 +128,7 @@ function createIncludeDirectiveState(basePath) {
         pendingPath: null,
         activeTransformEntry: null,
         inputFormatOverride: null,
+        encrypted: require('./pgp').createPgpScan(),
         opaqueActive: false,
         ended: false,
     };
@@ -364,19 +365,21 @@ function flushPathEntry(state) {
  */
 function processIncludeDirectiveLine(state, line, lineIndex) {
     if (state.ended) return;
+    const encrypted = state.encrypted(line);
+    if (encrypted && !state.keyword) return;
     if (state.opaqueActive) {
         if (!isColumnZeroKeywordBoundary(line)) return;
         state.opaqueActive = false;
     }
     const opaqueDirective = classifyOpaqueCommentDirective(line);
-    if (opaqueDirective) {
+    if (opaqueDirective || encrypted) {
         flushIncludeEntry(state);
         flushPathEntry(state);
         finalizeActiveTransformEntry(state);
         state.keyword = '';
         state.keywordLine = lineIndex;
         state.cardCount = 0;
-        state.opaqueActive = true;
+        state.opaqueActive = !!opaqueDirective;
         return;
     }
 
@@ -580,6 +583,7 @@ function collectIncludeDirectivesFromBuffer(buffer, basePath) {
         return { includeEntries: [], searchPaths: [basePath], pathEntries: [] };
     }
 
+    const armored = buffer.includes(require('./pgp').pgpBegin);
     const state = createIncludeDirectiveState(basePath);
     let offset = 0;
     let lineIndex = 0;
@@ -592,7 +596,7 @@ function collectIncludeDirectivesFromBuffer(buffer, basePath) {
         const inIncludeContext = !!state.pendingInclude ||
             (state.keyword && state.keyword.startsWith('*INCLUDE'));
 
-        if (isKeywordLine || inIncludeContext) {
+        if (isKeywordLine || inIncludeContext || armored && buffer.subarray(offset, lineEnd).includes('-----')) {
             const lineStr = buffer.toString('utf8', offset, lineEnd);
             processIncludeDirectiveLine(state, lineStr, lineIndex);
         }

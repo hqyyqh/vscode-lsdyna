@@ -12,6 +12,41 @@ function writeFixture(name, text) {
     return filePath;
 }
 
+it('keeps encrypted sections out of cards, parameter scopes and include paths', async () => {
+    const { collectBlocksFromLineReader } = require('../../../out/core/parser/blockScanner');
+    const { scanParameterSymbols } = require('../../../out/core/parser/parameterScanner');
+    const { collectIncludeDirectivesFromFile } = require('../../../out/core/parser/includeScanner');
+    const { readRenameDeck } = require('../../../out/core/scanner/renameDeck');
+    const { inspectParameterScope, evaluateRenameCandidate } = require('../../../out/core/parser/parameterRename');
+    const armor = ['-----BEGIN PGP MESSAGE-----', 'Version: GnuPG v2', '',
+        'RZXIFuOK16OrgiEZMfZxZ7R', 'IzvVkQqxQN5dAnWLgLqes2D6S', '-----END PGP MESSAGE-----'];
+    const lines = ['*KEYWORD', '*PARAMETER', 'Rload,1', ...armor, '*PARAMETER', 'Rafter,2',
+        '*NODE', '1,&load,0,0', '*END'];
+    const file = writeFixture('armor.key', lines.join('\r\n'));
+    const blocks = await scanKeywordSkeletonFromFile(file, { highWaterMark: 7 });
+    const bounds = rows => rows.map(b => [b.startLine, b.endLine]);
+    assert.deepEqual(bounds(blocks), [[0, 0], [1, 2], [9, 10], [11, 12], [13, 13]]);
+    assert.deepEqual(bounds(collectBlocksFromLineReader(lines.length, i => lines[i])), bounds(blocks));
+    const scan = rows => scanParameterSymbols(rows.length, i => rows[i]);
+    assert.deepEqual(scan(lines).definitionList.map(d => d.name), ['load', 'after']);
+    const sparse = await readRenameDeck(file);
+    assert.equal(sparse.lines[6], undefined);
+    for (const deck of [sparse, { file, lines }]) {
+        const inspect = (line, name) => inspectParameterScope(file, { file, line, character: 2 }, name, async () => deck);
+        const scope = await inspect(2, 'load');
+        assert.equal(scope.encryptedUsePossible, true);
+        assert.deepEqual(evaluateRenameCandidate(scope, 'mass').changes.map(change => change.line), [2, 12]);
+        assert.ok(!(await inspect(10, 'after')).encryptedUsePossible);
+    }
+    const nested = ['*PARAMETER', ...armor, ...armor, '*PARAMETER', 'Rreal,1', ...armor.slice(0, -1),
+        '*PARAMETER', 'Rhidden,2', '*NODE', '1,&real,0,0'];
+    assert.deepEqual(scan(nested).definitionList.map(d => d.name), ['real']);
+    assert.equal(scan(nested).references.length, 0);
+    const inc = writeFixture('include.key', ['*INCLUDE', ...armor, '*INCLUDE', 'real.key'].join('\n'));
+    assert.deepEqual((await collectIncludeDirectivesFromFile(inc)).includeEntries.map(e => e.fileName), ['real.key']);
+});
+
+
 describe('scanKeywordSkeletonFromFile', () => {
     it('records conservative parameter candidates in mesh fast paths and final lines', async () => {
         const text = '*NODE\n1,0,0,0\n2,&base,0,0\n*ELEMENT_MASS\n1,2,<base+1>\n*NODE\n3,0,0,0\n*NODE\n4,&last,0,0';

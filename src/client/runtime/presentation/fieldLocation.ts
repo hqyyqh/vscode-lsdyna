@@ -1,5 +1,6 @@
 import { HEADER_SCAN_LINES, advanceLocation, prepareHeader, rememberLocation } from './fieldEvidence';
 import { classifyKeywordLine, isKeywordCommentLine } from '../../../core/parser/keywordLine';
+import { pgpMarker } from '../../../core/parser/pgp';
 import { classifyOpaqueCommentDirective, isColumnZeroKeywordBoundary } from '../../../core/parser/opaqueCommentRange';
 import { createDocumentReadGuard, documentPresentationCache } from '../workspace';
 import {
@@ -120,7 +121,7 @@ async function scanBack(document, state: State, through: number, consumers: Set<
             break;
         }
         const text = document.lineAt(i).text;
-        if (text.length > 64 * 1024) return null;
+        if (text.length > 64 * 1024 || pgpMarker(text)) return null;
         if (classifyKeywordLine(text).isKeyword) keywordLine ??= i;
         // Indented keywords can start a card, but cannot end a COMMENT body.
         if (isColumnZeroKeywordBoundary(text)) {

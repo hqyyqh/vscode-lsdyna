@@ -143,6 +143,8 @@ function buildStatePayload(session: ScopeSession, value: string, evalSeq: number
         alertMessage = issue?.message;
         alertTarget = issue?.target;
     }
+    if (!alertMessage && (scope.linked || [scope]).some(part => part.encryptedUsePossible))
+        alertMessage = i18n.get('renameEncrypted');
     const bottleneckTip = scope.bottleneck
         ? i18n.get('renameBottleneckTip', shortLabel(scope.bottleneck.file, hints), scope.bottleneck.line + 1, scope.bottleneck.keywordHeader, scope.bottleneck.cellWidth)
         : undefined;
@@ -175,7 +177,7 @@ function workbenchLabels(): WorkbenchLabels {
 }
 
 function canUseFastPath(session: ScopeSession, currentFile: string): boolean {
-    return !session.direct && !session.scope.linked && !session.shared.length &&
+    return !session.scope.encryptedUsePossible && !session.direct && !session.scope.linked && !session.shared.length &&
         !session.readonlyFiles.length && !session.scope.excluded.length &&
         session.touched.size === 1 && session.touched.has(currentFile);
 }

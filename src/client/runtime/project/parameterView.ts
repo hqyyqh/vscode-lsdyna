@@ -10,11 +10,16 @@ const i18n = require('../../../core/i18n');
 
 type LoadedInventory = { rootFile: string; definitions: any[]; uses: any[]; issues: any[]; reasons: string[]; incomplete: boolean; loading?: boolean };
 type BoundUse = { use: any; count: number };
-type Node = vscode.TreeItem & { key?: string; children?: () => Node[]; source?: any };
+type Node = vscode.TreeItem & { parent?: Node; fileGroup?: boolean; searchSource?: any; key?: string; children?: () => Node[]; source?: any };
 
 const range = row => new vscode.Range(row.line, row.start, row.line, row.start + row.name.length);
 const sameFile = (a: string, b: string) => normalizeFileIndexKey(a) === normalizeFileIndexKey(b);
 const plural = (count: number, one: string, many: string) => i18n.get(count === 1 ? one : many, count.toLocaleString('en-US'));
+
+function parameterOpenCommand(source): vscode.Command {
+    return { command: 'vscode.open', title: source.name, arguments: [vscode.Uri.file(source.filePath),
+        { selection: range(source), preserveFocus: true }] };
+}
 
 function node(label: string, description = '', source?: any, children?: () => Node[]): Node {
     const item: Node = new vscode.TreeItem(label, children ? vscode.TreeItemCollapsibleState.Collapsed : 0);
@@ -25,8 +30,7 @@ function node(label: string, description = '', source?: any, children?: () => No
         item.contextValue = source.inactive ? 'inactiveParameter' : source.kind === 'definition' ? 'parameterDefinition'
             : source.missing >= source.occurrences ? 'missingParameterUse' : 'parameterUse';
         item.tooltip = [label, source.kind === 'definition' ? formatValue(source) : description].filter(Boolean).join(' · ') + '\n' + source.filePath + ':' + (source.line + 1) + ':' + (source.start + 1);
-        item.command = { command: 'vscode.open', title: label, arguments: [vscode.Uri.file(source.filePath),
-            { selection: range(source), preserveFocus: true }] };
+        item.command = parameterOpenCommand(source);
     }
     return item;
 }
@@ -197,7 +201,7 @@ function buildTree(data: LoadedInventory, byFile: boolean) {
     const definition = row => {
         const refs = byDefinition.get(siteKey(row)) || [];
         const count = data.loading ? '' : refs.length ? plural(refs.length, 'parameterViewUseOne', 'parameterViewUseMany')
-            : incomplete || row.inactive ? '' : i18n.get('parameterViewUnused');
+            : incomplete || row.inactive || !byDefinition.size ? '' : i18n.get('parameterViewUnused');
         const source = !byFile && !sameFile(row.filePath, data.rootFile) && files.get(row.filePath);
         const item = node(row.name, [formatValue(row, true), count, row.local && 'LOCAL', source]
             .filter(Boolean).join(' · '), row, refs.length ? () => boundLocations(refs) : undefined);
@@ -207,8 +211,16 @@ function buildTree(data: LoadedInventory, byFile: boolean) {
         return item;
     };
     const rows = byFile ? fileGroups(sorted, row => row.filePath, definition) : sorted.map(definition);
+    // reveal() can request a child before VS Code expands its parent.
+    if (byFile) for (const folder of rows) {
+        const create = folder.children;
+        let children: Node[];
+        folder.fileGroup = true;
+        folder.children = () => children ??= identify(create(), folder);
+    }
     const warnings = missingGroups(data, names).map(({ hits, reasonKey }) => {
         const item = node(hits[0].name, i18n.get(reasonKey) + ' · ' + hits.length.toLocaleString('en-US'), null, () => missingLocations(hits));
+        item.searchSource = hits[0];
         item.key = hits[0].name + ':' + reasonKey;
         item.iconPath = reasonKey === 'parameterViewUnverified' ? new vscode.ThemeIcon('question', new vscode.ThemeColor('descriptionForeground'))
             : new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground'));
@@ -268,24 +280,70 @@ function hasOpenTab(file: string | null) {
         tab.input instanceof vscode.TabInputText && sameFile(tab.input.uri.fsPath, file)));
 }
 
+function identify(children: Node[], parent?: Node) {
+    // One physical use can appear under several definitions in repeated includes.
+    for (const item of children) {
+        const key = item.source ? siteKey(item.source) : item.key ?? item.label;
+        item.id = JSON.stringify([parent?.id, key, item.source?.kind]);
+        item.parent = parent;
+    }
+    return children;
+}
+
 function createParameterTree(onDidChangeTreeData: vscode.Event<void>, roots: () => Node[]) {
     return vscode.window.createTreeView<Node>('lsdynaParameters', { showCollapseAll: true, treeDataProvider: {
-        onDidChangeTreeData, getTreeItem: item => item,
+        onDidChangeTreeData, getTreeItem: item => item, getParent: item => item.parent,
         getChildren(parent) {
-            const children = parent ? parent.children?.() || [] : roots();
-            // One physical use may appear under multiple definitions in repeated includes.
-            for (const item of children) {
-                const key = item.source ? siteKey(item.source) : item.key ?? item.label;
-                item.id = JSON.stringify([parent?.id, key, item.source?.kind]);
-            }
-            return children;
+            if (!parent) return roots();
+            const children = parent.children?.() || [];
+            return parent.fileGroup ? children : identify(children, parent);
         },
     } });
 }
 
-function parameterCommands(view: vscode.TreeView<Node>, refresh: () => void, groupByFile: (enabled: boolean) => void) {
+function searchParameters(view: vscode.TreeView<Node>, roots: () => Node[], changed: vscode.Event<void>) {
+    type Choice = vscode.QuickPickItem & { item: Node; target: any };
+    const picker = vscode.window.createQuickPick<Choice>();
+    picker.placeholder = i18n.get('parameterSearch');
+    const refresh = () => {
+        const items: Choice[] = [];
+        for (const root of roots()) {
+            for (const item of root.fileGroup ? root.children() : [root]) {
+                const target = item.searchSource || item.source;
+                if (target?.kind === 'definition' || item.searchSource)
+                    items.push({ label: target.name, item, target });
+            }
+        }
+        const files = displayPathLabels([...new Set<string>(items.map(choice => choice.target.filePath))]);
+        for (const choice of items) {
+            const { item, target } = choice;
+            choice.description = [item.searchSource ? item.description : formatValue(target, true),
+                files.get(target.filePath) + ':' + (target.line + 1)].filter(Boolean).join(' · ');
+        }
+        picker.items = items;
+    };
+    const subscription = changed(refresh);
+    picker.onDidChangeValue(value => {
+        if (value.startsWith('&')) picker.value = value.slice(1);
+    });
+    picker.onDidAccept(async () => {
+        const choice = picker.selectedItems[0];
+        if (!choice) return;
+        picker.hide();
+        const { item, target } = choice;
+        await view.reveal(item, { select: true, focus: true, expand: true });
+        const command = item.command || parameterOpenCommand(target);
+        await vscode.commands.executeCommand(command.command, ...command.arguments);
+    });
+    picker.onDidHide(() => { subscription.dispose(); picker.dispose(); });
+    refresh();
+    picker.show();
+}
+
+function parameterCommands(view: vscode.TreeView<Node>, search: () => void, refresh: () => void, groupByFile: (enabled: boolean) => void) {
     const run = (action: string) => (item?: Node) => handleTreeAction(item ?? view.selection[0], action, refresh);
     return [
+        vscode.commands.registerCommand('extension.parameterTree.search', search),
         vscode.commands.registerCommand('extension.parameterTree.rename', run('rename')),
         vscode.commands.registerCommand('extension.parameterTree.findReferences', run('references')),
         vscode.commands.registerCommand('extension.parameterTree.openSide', run('openSide')),
@@ -309,7 +367,7 @@ export function registerParameterView(context: vscode.ExtensionContext, client) 
     let trackedFiles = new Set<string>();
     const view = createParameterTree(changed.event, () => rows);
     function render() {
-        rows = renderParameterState(view, { loaded, ambiguousFile, lastError, byFile });
+        rows = identify(renderParameterState(view, { loaded, ambiguousFile, lastError, byFile }));
         changed.fire();
     }
     let scope: { root: string; project: boolean; snapshot: unknown } | undefined;
@@ -393,7 +451,7 @@ export function registerParameterView(context: vscode.ExtensionContext, client) 
             if (!view.visible || !e.contentChanges.length || e.document.languageId !== 'lsdyna' || e.document.uri.scheme !== 'file') return;
             if (!trackedFiles.size || trackedFiles.has(normalizeFileIndexKey(e.document.uri.fsPath))) schedule(true, 400);
         }),
-        ...parameterCommands(view, () => schedule(true), enabled => {
+        ...parameterCommands(view, () => searchParameters(view, () => rows, changed.event), () => schedule(true), enabled => {
             byFile = enabled;
             void vscode.commands.executeCommand('setContext', 'lsdynaParameters.byFile', byFile);
             if (loaded) render();

@@ -17,12 +17,14 @@ function normalizeKeyword(value) {
 }
 
 function dataLines(block, text) {
+    const encrypted = require('../parser/pgp').createPgpScan();
     return String(text || '').split(/\r?\n/)
         .map((line, offset) => ({
             text: line,
             lineIndex: (block.startLine || 0) + offset,
         }))
         .filter((entry, index) => {
+            if (encrypted(entry.text)) return false;
             if (index === 0 && entry.text.trimStart().startsWith('*')) return false;
             const trimmed = entry.text.trim();
             return trimmed !== '' && !trimmed.startsWith('$');

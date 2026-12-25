@@ -3,7 +3,55 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { fakeDoc, vscodeMock: vscode } = require('../../support/helpers');
-const { foldKeywordBlock, foldAllKeywordBlocks, foldKeywordAtCursor, unfoldAllKeywordBlocks } = require('../../../src/client/services/foldKeywordBlock');
+const { foldComments, unfoldComments, foldKeywordBlock, foldAllKeywordBlocks, foldKeywordAtCursor, unfoldAllKeywordBlocks } = require('../../../src/client/services/foldKeywordBlock');
+
+const nativeCommands = ['runCommands', 'setSelection', 'createCursor', '_lastCursorMoveToSelect'];
+
+async function checkLiveComments(tab, calls) {
+    const { createDocumentOutlineProviders } = require('../../../src/client/providers/documentOutlineProviders');
+    const { LsDynaFoldingProvider } = createDocumentOutlineProviders({
+        getReadyKeywordBlocksForDocument: () => [{ startLine: 0, endLine: 4 }],
+        shouldSkipAutomaticDocumentScan: () => false,
+    });
+    const doc = fakeDoc('*PART\n$a\n$b\n$# pid\n1');
+    doc.uri = tab.input.uri;
+    vscode.workspace.textDocuments = [doc];
+    vscode.window.activeTextEditor = { document: doc };
+    new LsDynaFoldingProvider().provideFoldingRanges(doc);
+    doc.lineAt = () => assert.fail('must reuse the live provider ranges');
+    await foldComments();
+    await foldAllKeywordBlocks();
+    await unfoldAllKeywordBlocks();
+    await unfoldComments();
+    assert.deepStrictEqual(calls, [
+        ['editor.fold', { levels: 1, selectionLines: [1] }],
+        ['editor.fold', { levels: 1, selectionLines: [0] }],
+        ['editor.unfold', { levels: 1, selectionLines: [0] }],
+        ['editor.unfold', { levels: 1, selectionLines: [1] }],
+    ]);
+}
+
+async function checkDiskComments(item, calls) {
+    fs.writeFileSync(item.occurrence.filePath, [
+        '*NODE', '$a', '$b', '$# nid', '1,0,0,0', '$single', '2,0,0,0', '$other',
+        '*COMMENT', '$1', '$2', '*END', '-----BEGIN PGP MESSAGE-----', 'abc',
+        '-----END PGP MESSAGE-----', '$a', '$b',
+    ].join('\n'));
+    vscode.commands.getCommands = async () => ['editor.action.setSelectionAnchor',
+        'editor.action.goToSelectionAnchor', 'editor.action.cancelSelectionAnchor'];
+    await foldComments();
+    const order = calls.map(([command]) => command);
+    assert(order.indexOf('editor.unfold') > order.lastIndexOf('editor.createFoldingRangeFromSelection'));
+    assert(order.indexOf('editor.action.goToSelectionAnchor') > order.indexOf('editor.unfold'));
+    assert(order.indexOf('editor.fold') > order.indexOf('editor.action.goToSelectionAnchor'));
+    assert.deepStrictEqual(calls.at(-1), ['editor.fold', { levels: 1, selectionLines: [1, 8, 12, 15] }]);
+    assert.equal(calls.filter(c => c[0] === 'editor.createFoldingRangeFromSelection').length, 4);
+    calls.length = 0;
+    await unfoldComments();
+    await unfoldAllKeywordBlocks();
+    const starts = calls.filter(c => c[0] === 'editor.unfold').map(c => c[1].selectionLines);
+    assert.deepStrictEqual(starts, [[1, 8, 12, 15], [0]]);
+}
 
 describe('foldKeywordBlock', () => {
     let root, item, tab, calls, warnings, settings, saved, onProgress;
@@ -38,9 +86,7 @@ describe('foldKeywordBlock', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
     const folded = () => calls.some(call => call[0] === 'editor.createFoldingRangeFromSelection');
-    const nativeCommands = ['runCommands', 'setSelection', 'createCursor', '_lastCursorMoveToSelect'];
-    const cursorCommands = [...nativeCommands, 'editor.action.setSelectionAnchor',
-        'editor.action.goToSelectionAnchor', 'editor.action.cancelSelectionAnchor'];
+    const cursorCommands = [...nativeCommands, 'editor.action.setSelectionAnchor', 'editor.action.goToSelectionAnchor', 'editor.action.cancelSelectionAnchor'];
     it('folds only the primary cursor block in a live document, including unsaved content', async () => {
         const doc = fakeDoc('*NODE\n1,0,0,0\n*PART\nPart\n1,0,0\n*END', item.occurrence.filePath);
         doc.uri = tab.input.uri; doc.version = 1; doc.isDirty = true; tab.isDirty = true;
@@ -49,7 +95,7 @@ describe('foldKeywordBlock', () => {
         vscode.window.activeTextEditor = { document: doc, selection: { active: { line: 4 } },
             set selections(value) { selections.push(value); } };
         await foldKeywordAtCursor();
-        assert.equal(selections.length, 1); assert.equal(selections[0].length, 1);
+        assert.deepEqual(selections.map(batch => batch.length), [1]);
         assert.equal(selections[0][0].start.line, 2); assert.equal(selections[0][0].end.line, 5);
         assert(!calls.some(call => call[0] === 'editor.unfoldAll'));
     });
@@ -58,8 +104,8 @@ describe('foldKeywordBlock', () => {
         await foldKeywordAtCursor();
         const order = calls.map(call => call[0]);
         assert(order.indexOf('editor.action.setSelectionAnchor') < order.indexOf('runCommands'));
-        assert(order.indexOf('runCommands') < order.indexOf('editor.unfoldAll'));
-        assert(order.indexOf('editor.unfoldAll') < order.indexOf('editor.action.goToSelectionAnchor'));
+        assert(order.indexOf('runCommands') < order.indexOf('editor.unfold'));
+        assert(order.indexOf('editor.unfold') < order.indexOf('editor.action.goToSelectionAnchor'));
         assert(order.indexOf('editor.action.goToSelectionAnchor') < order.indexOf('editor.fold'));
         assert(order.includes('editor.action.cancelSelectionAnchor'));
         calls.length = 0;
@@ -197,14 +243,16 @@ describe('foldKeywordBlock', () => {
             assert(!calls.some(call => call[0] === 'runCommands'));
         } finally { fs.promises.stat = stat; }
     });
+    it('reuses live ranges for independent one-level operations', () => checkLiveComments(tab, calls));
+    it('targets comments separately on disk, including trailing metadata', () => checkDiskComments(item, calls));
     it('unfolding supersedes a pending fold scan', async () => {
         let release, ready;
         const started = new Promise(resolve => { ready = resolve; });
         const gate = new Promise(resolve => { release = resolve; });
         vscode.window.withProgress = async (_options, run) => { ready(); await gate; return run({}, { isCancellationRequested: false }); };
         const pending = foldAllKeywordBlocks(); await started;
-        await unfoldAllKeywordBlocks(); release(); await pending;
-        assert(!folded()); assert(calls.some(call => call[0] === 'editor.unfoldAll'));
+        await Promise.all([unfoldAllKeywordBlocks(), release(), pending]);
+        assert(!folded()); assert(calls.some(call => call[0] === 'editor.unfold'));
     });
     it('scans the active file and creates each nonempty keyword range', async () => {
         fs.writeFileSync(item.occurrence.filePath, '*NODE\n1,0,0,0\n*PART\nPart\n1,0,0\n*END\n');

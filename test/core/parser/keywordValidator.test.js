@@ -9,6 +9,17 @@ const keywordValidator = require('../../../src/core/parser/keywordValidator');
 // they stay independent of schema drift.
 keywordValidator.init(new Set(['NODE', 'END', 'PART', 'SECTION_SHELL']));
 
+it('reports only an unclosed armor boundary and ignores markers inside comments', () => {
+    const validate = text => keywordValidator.collectKeywordValidationDiagnostics(fakeDoc(text));
+    const open = '*KEYWORD\n-----BEGIN PGP MESSAGE-----\n*NOT_A_KEYWORD';
+    const warnings = validate(open);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].range.start.line, 1);
+    assert.match(warnings[0].message, /END PGP MESSAGE/);
+    assert.deepEqual(validate(open + '\n-----END PGP MESSAGE-----\n*END'), []);
+    assert.deepEqual(validate('$ -----BEGIN PGP MESSAGE-----\n*END'), []);
+});
+
 function unknownDiagnostics(document) {
     return keywordValidator
         .collectKeywordValidationDiagnostics(document, () => false)

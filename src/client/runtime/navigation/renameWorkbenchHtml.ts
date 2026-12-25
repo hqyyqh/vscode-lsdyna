@@ -224,7 +224,7 @@ function renderAlert(){
   if(lastState.kind==='readonly'){
     actions+='<button type="button" id="alertRecheck">'+esc(L.recheck)+'</button>';
   }
-  box.innerHTML='<div role="alert" class="alert err"><span id="alertMessage">'+esc(lastState.alertMessage)+'</span>'+(actions?'<div class="alert-actions">'+actions+'</div>':'')+'</div>';
+  box.innerHTML='<div role="alert" class="alert '+(lastState.kind==='same'||lastState.canApply?'warn':'err')+'"><span id="alertMessage">'+esc(lastState.alertMessage)+'</span>'+(actions?'<div class="alert-actions">'+actions+'</div>':'')+'</div>';
   if($('joinBtn'))$('joinBtn').onclick=()=>request('join');
   if($('alertOpen'))$('alertOpen').onclick=()=>api.postMessage({type:'reveal',file:lastState.alertTarget.file,line:lastState.alertTarget.line,col:0});
   if($('alertRecheck'))$('alertRecheck').onclick=()=>request('recheck');

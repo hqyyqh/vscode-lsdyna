@@ -1,9 +1,47 @@
+import { pgpMarker } from '../../core/parser/pgp';
 import { classifyOpaqueCommentDirective } from '../../core/parser/opaqueCommentRange';
 import { classifyKeywordLine } from '../../core/parser/keywordLine';
 
 export function countInsertedLineBreaks(text) {
     const matches = String(text || '').match(/\r\n|\r|\n/g);
     return matches ? matches.length : 0;
+}
+
+function needsFullScan(document, keywordBlocks, changes) {
+    // Recomputing ends from adjacent headers would absorb encrypted gaps into the preceding card.
+    const previousLineCount = document.lineCount - changes.reduce((total, change) => total + change.lineDelta, 0);
+    if (keywordBlocks.some((block, i) => block.endLine + 1 < (keywordBlocks[i + 1]?.startLine ?? previousLineCount))) return true;
+    const opaqueBlocks = keywordBlocks.filter(block => !!block?.opaqueKind);
+    if (opaqueBlocks.length > 0) {
+        for (const change of changes) {
+            const touchesOpaqueControl = opaqueBlocks.some(block =>
+                block.startLine >= change.startLine && block.startLine <= change.endLine
+            );
+            const canChangePhysicalBoundaries = change.startCharacter === 0
+                || change.startLine !== change.endLine
+                || /\r|\n/.test(String(change.text || ''));
+            if (touchesOpaqueControl || canChangePhysicalBoundaries) return true;
+        }
+    }
+
+    // This mapper intentionally carries only existing metadata.  A newly created COMMENT
+    // control must be rebuilt by the comment-aware scanner rather than published briefly as
+    // an ordinary keyword block.
+    let precedingInspectionDelta = 0;
+    for (const change of changes) {
+        const finalStartLine = change.startLine + precedingInspectionDelta;
+        const finalEndLine = finalStartLine + change.insertedLineBreaks;
+        for (
+            let line = Math.max(0, finalStartLine);
+            line <= Math.min(document.lineCount - 1, finalEndLine);
+            line++
+        ) {
+            const text = document.lineAt(line).text;
+            if (classifyOpaqueCommentDirective(text) || pgpMarker(text)) return true;
+        }
+        precedingInspectionDelta += change.lineDelta;
+    }
+    return false;
 }
 
 export function updateKeywordBlocksAfterDocumentChange(document, keywordBlocks, contentChanges) {
@@ -38,35 +76,7 @@ export function updateKeywordBlocksAfterDocumentChange(document, keywordBlocks, 
         left.startLine - right.startLine || left.startCharacter - right.startCharacter
     );
 
-    const opaqueBlocks = keywordBlocks.filter(block => !!block?.opaqueKind);
-    if (opaqueBlocks.length > 0) {
-        for (const change of changes) {
-            const touchesOpaqueControl = opaqueBlocks.some(block =>
-                block.startLine >= change.startLine && block.startLine <= change.endLine
-            );
-            const canChangePhysicalBoundaries = change.startCharacter === 0
-                || change.startLine !== change.endLine
-                || /\r|\n/.test(String(change.text || ''));
-            if (touchesOpaqueControl || canChangePhysicalBoundaries) return null;
-        }
-    }
-
-    // This mapper intentionally carries only existing metadata.  A newly created COMMENT
-    // control must be rebuilt by the comment-aware scanner rather than published briefly as
-    // an ordinary keyword block.
-    let precedingInspectionDelta = 0;
-    for (const change of changes) {
-        const finalStartLine = change.startLine + precedingInspectionDelta;
-        const finalEndLine = finalStartLine + change.insertedLineBreaks;
-        for (
-            let line = Math.max(0, finalStartLine);
-            line <= Math.min(document.lineCount - 1, finalEndLine);
-            line++
-        ) {
-            if (classifyOpaqueCommentDirective(document.lineAt(line).text)) return null;
-        }
-        precedingInspectionDelta += change.lineDelta;
-    }
+    if (needsFullScan(document, keywordBlocks, changes)) return null;
 
     const retained = [];
     for (const block of keywordBlocks) {

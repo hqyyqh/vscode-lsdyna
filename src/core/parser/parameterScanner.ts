@@ -172,6 +172,7 @@ export function createParameterLineScanner(retainExpressionText = true, initialF
     let currentExpressionDefinition: ParameterDefinition | null = null;
     let globalInputFormat = initialFormat;
     let opaqueActive = false;
+    const encrypted = require('./pgp').createPgpScan();
     const history = recordHistory();
 
     return (text: string, lineIndex: number, candidates = true, dataOrdinal?: number) => {
@@ -179,14 +180,12 @@ export function createParameterLineScanner(retainExpressionText = true, initialF
             expressionSegments: ReturnType<typeof inlineExpressionSegments> } =
             { definitions: [], references: [], expressionSegments: [] };
         if (ended) return result;
+        if (encrypted(text)) return result;
+        if (opaqueActive && !isColumnZeroKeywordBoundary(text)) return result;
+        opaqueActive = !!classifyOpaqueCommentDirective(text);
         if (opaqueActive) {
-            if (!isColumnZeroKeywordBoundary(text)) return result;
-            opaqueActive = false;
-        }
-        if (classifyOpaqueCommentDirective(text)) {
             currentKeyword = null;
             currentExpressionDefinition = null;
-            opaqueActive = true;
             return result;
         }
         if (text.trimStart().startsWith('$')) return result;

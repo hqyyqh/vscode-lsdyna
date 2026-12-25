@@ -25,6 +25,7 @@ type KeywordSkeletonScanOptions = {
     cancellationToken?: { isCancellationRequested?: boolean };
     onScanProgress?: (bytes: number, lines: number) => void;
     onParameterLine?: (line: number, bytes: Buffer, ordinal?: number) => void;
+    onNonMeshLine?: (text: Buffer, line: number) => void;
     onLineStart?: (line: number, byteOffset: number) => void;
     onBlock?: (block: any, complete: boolean) => void;
     onYield?: () => Promise<void>;
@@ -163,6 +164,8 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
     const yieldInterval = options.yieldInterval || DEFAULT_SCAN_YIELD_INTERVAL;
     let currentSummaryAccumulator = null;
     let currentBlockOpen = false;
+    const { createPgpScan, pgpMarker } = require('../parser/pgp');
+    const encrypted = createPgpScan();
     let opaqueActive = false;
 
     function finishCurrentSummary() {
@@ -184,13 +187,21 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
     let chunkHasParameters = true;
     function processLine(lineBuffer, startOffset, currentLine) {
         options.onLineStart?.(currentLine, startOffset);
-        if (opaqueActive) {
-            if (!isColumnZeroKeywordBoundary(lineBuffer)) return;
+        options.onNonMeshLine?.(lineBuffer, currentLine);
+        const pgp = encrypted(lineBuffer);
+        if (pgp) {
+            // Sparse rename decks need both boundaries, never the payload.
+            if (options.onParameterLine && pgpMarker(lineBuffer)) options.onParameterLine(currentLine, lineBuffer);
+            if (!currentBlockOpen) return;
+        }
+        if (opaqueActive || pgp) {
+            if (!pgp && !isColumnZeroKeywordBoundary(lineBuffer)) return;
             finishCurrentSummary();
             closePreviousBlock(blocks, startOffset, currentLine);
             options.onBlock?.(blocks[blocks.length - 1], true);
             currentBlockOpen = false;
             opaqueActive = false;
+            if (pgp) return;
         }
 
         const activeBlock = currentBlockOpen ? blocks[blocks.length - 1] : null;

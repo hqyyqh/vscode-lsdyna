@@ -406,6 +406,25 @@ describe('status dashboard diagnostic details', () => {
     });
 });
 
+it('keeps field labels and isolated notes visible, including after *END', () => {
+    const document = fakeDoc(['$a', '  $b', '*PART', '$a', '$b', '$# pid', '1', '$one',
+        '*COMMENT_NOECHO', '$hidden', '$hidden', '*END', '$tail', '$tail', '-----BEGIN PGP MESSAGE-----', '$x', '$y'].join('\n'));
+    document.languageId = 'lsdyna';
+    const ranges = new LsDynaFoldingProvider().provideFoldingRanges(document);
+    assert.deepStrictEqual(ranges.filter(r => r.kind).map(r => [r.start, r.end]), [[0, 1], [3, 4], [8, 10], [12, 13]]);
+    const limited = new LsDynaFoldingProvider().provideFoldingRanges(document, { rangeLimit: 3 });
+    assert(limited.some(r => r.start === 2 && r.end === 7));
+    assert(limited.length <= 3);
+});
+
+it('folds only the encrypted section between cards without adding an outline keyword', () => {
+    const document = fakeDoc('*KEYWORD\n*PARAMETER\nRload,1\n-----BEGIN PGP MESSAGE-----\nRANDOMDATA\n-----END PGP MESSAGE-----\n*END');
+    document.languageId = 'lsdyna';
+    const ranges = new LsDynaFoldingProvider().provideFoldingRanges(document);
+    assert.deepStrictEqual(ranges.map(r => [r.start, r.end]), [[1, 2], [3, 5]]);
+    assert.equal(new LsdynaKeywordSymbolProvider().provideDocumentSymbols(document).length, 3);
+});
+
 describe('indented keyword editor features', () => {
     it('provides symbols and folds for indented mixed-case keywords', () => {
         const document = fakeDoc(' \t*node\n1,2,3\n  *Part\ntitle\n');

@@ -3,6 +3,7 @@
 	"name": "LS-Dyna",
 	"scopeName": "source.lsdyna",
 	"patterns": [
+		{"name": "comment.block.encrypted.lsdyna", "begin": "^\\s*-----BEGIN PGP MESSAGE-----\\s*$", "end": "^\\s*-----END PGP MESSAGE-----\\s*$"},
 		{"include": "#opaque_comment_blocks"},
 		{"include": "#include_path_blocks"},
 		{"include": "#comments"},

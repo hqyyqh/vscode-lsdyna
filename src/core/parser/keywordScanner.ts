@@ -40,9 +40,11 @@ type LargeFileScanOptions = {
  */
 function collectKeywordsFromLineReader(lineCount, getLine, filePath) {
     const keywords = [];
+    const encrypted = require('./pgp').createPgpScan();
     let opaqueActive = false;
     for (let i = 0; i < lineCount; i++) {
         const text = getLine(i);
+        if (encrypted(text)) continue;
         if (opaqueActive) {
             if (!isColumnZeroKeywordBoundary(text)) continue;
             opaqueActive = false;

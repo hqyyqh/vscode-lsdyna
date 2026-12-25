@@ -15,6 +15,7 @@
 
 const blockScanner = require('../parser/blockScanner');
 const { classifyKeywordLine } = require('../parser/keywordLine');
+import { pgpMarker } from '../parser/pgp';
 const { classifyOpaqueCommentDirective } = require('../parser/opaqueCommentRange');
 
 type KeywordBlock = {
@@ -123,11 +124,13 @@ class BlockIndex {
      * @returns {Promise<void>}
      */
     async buildIndexFromFile(filePath, options: {
+        onNonMeshLine?: (text: Buffer, line: number) => void;
+        onScanProgress?: (bytes: number, lines: number) => void;
         cancellationToken?: { isCancellationRequested?: boolean };
     } = {}) {
         const nextBlocks = await blockScanner.collectBlocksFromFile(filePath, {
             createBlockSummaryAccumulator: this.createBlockSummaryAccumulator,
-            cancellationToken: options.cancellationToken,
+            ...options,
         });
         this.blocks = nextBlocks;
         if (nextBlocks.length > 0) {
@@ -160,29 +163,8 @@ class BlockIndex {
             return true;
         }
 
-        // Find overlapping blocks
-        let firstOverlapIdx = -1;
-        let lastOverlapIdx = -1;
-        for (let i = 0; i < this.blocks.length; i++) {
-            const block = this.blocks[i];
-            const overlaps = Math.max(block.startLine, editStartLine) <= Math.min(block.endLine, editEndLine);
-            if (overlaps) {
-                if (firstOverlapIdx === -1) firstOverlapIdx = i;
-                lastOverlapIdx = i;
-            }
-        }
-
-        // A bare column-zero `*` terminates COMMENT but does not itself create a block.
-        // Include the adjacent COMMENT block when that otherwise unindexed line changes.
-        if (firstOverlapIdx === -1) {
-            const previousOpaqueIdx = this.blocks.findIndex(block =>
-                block.opaqueKind && block.endLine === editStartLine - 1
-            );
-            if (previousOpaqueIdx !== -1) {
-                firstOverlapIdx = previousOpaqueIdx;
-                lastOverlapIdx = previousOpaqueIdx;
-            }
-        }
+        let { firstOverlapIdx, lastOverlapIdx } = overlappingBlocks(this.blocks, editStartLine, editEndLine);
+        if (firstOverlapIdx < 0 && this.blocks.some(block => block.endLine < editStartLine)) return false;
 
         let commentSensitive = firstOverlapIdx !== -1 && (
             !!this.blocks[firstOverlapIdx]?.opaqueKind
@@ -211,7 +193,9 @@ class BlockIndex {
                 lineIndex < Math.min(lineCountAfterChange, editStartLine + insertedPhysicalLines);
                 lineIndex++
             ) {
-                if (classifyOpaqueCommentDirective(getLineAfterChange(lineIndex))) {
+                const text = getLineAfterChange(lineIndex);
+                if (pgpMarker(text)) return false;
+                if (classifyOpaqueCommentDirective(text)) {
                     commentSensitive = true;
                     break;
                 }
@@ -295,7 +279,7 @@ class BlockIndex {
         if (!block || startLine === block.startLine) return false;
         if (block.opaqueKind) { block.contentVersion = (block.contentVersion || 0) + 1; return true; }
         const finalLine = getLineAfterChange(startLine);
-        if (classifyKeywordLine(finalLine).isKeyword) return false;
+        if (classifyKeywordLine(finalLine).isKeyword || pgpMarker(finalLine)) return false;
         block.contentVersion = (block.contentVersion || 0) + 1;
 
         const displaySourceEndLine = Number.isFinite(block.displaySourceEndLine)
@@ -403,3 +387,30 @@ module.exports = {
 };
 
 export {};
+
+function overlappingBlocks(blocks, editStartLine: number, editEndLine: number) {
+    // Find overlapping blocks
+    let firstOverlapIdx = -1;
+    let lastOverlapIdx = -1;
+    for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+        const overlaps = Math.max(block.startLine, editStartLine) <= Math.min(block.endLine, editEndLine);
+        if (overlaps) {
+            if (firstOverlapIdx === -1) firstOverlapIdx = i;
+            lastOverlapIdx = i;
+        }
+    }
+
+    // A bare column-zero `*` terminates COMMENT but does not itself create a block.
+    // Include the adjacent COMMENT block when that otherwise unindexed line changes.
+    if (firstOverlapIdx === -1) {
+        const previousOpaqueIdx = blocks.findIndex(block =>
+            block.opaqueKind && block.endLine === editStartLine - 1
+        );
+        if (previousOpaqueIdx !== -1) {
+            firstOverlapIdx = previousOpaqueIdx;
+            lastOverlapIdx = previousOpaqueIdx;
+        }
+    }
+    return { firstOverlapIdx, lastOverlapIdx };
+}

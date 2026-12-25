@@ -177,7 +177,8 @@ module.exports = {
         file: p => ({ fsPath: p }),
         parse: value => ({ fsPath: value, scheme: String(value).split(':')[0], toString: () => value })
     },
-    FoldingRange: class FoldingRange { constructor(s, e) { this.start = s; this.end = e; } },
+    FoldingRangeKind: { Comment: 'comment' },
+    FoldingRange: class FoldingRange { constructor(s, e, kind) { this.start = s; this.end = e; this.kind = kind; } },
     DocumentSymbol: class DocumentSymbol { constructor(name, detail, kind, range, selectionRange) { Object.assign(this, { name, detail, kind, range, selectionRange }); } },
     DocumentLink: class DocumentLink { constructor(r, t) { this.range = r; this.target = t; } },
     InlayHint: class InlayHint { constructor(p, l) { this.position = p; this.label = l; } },

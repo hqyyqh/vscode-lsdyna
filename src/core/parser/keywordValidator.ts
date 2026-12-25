@@ -59,9 +59,11 @@ function builtInKeywordMatches(keyword, schema) {
  */
 function findEndDirectiveLine(document) {
     if (!document || typeof document.lineCount !== 'number') return 0;
+    const encrypted = require('./pgp').createPgpScan();
     let opaqueActive = false;
     for (let i = 0; i < document.lineCount; i++) {
         const text = document.lineAt(i).text;
+        if (encrypted(text)) continue;
         if (opaqueActive) {
             if (!isColumnZeroKeywordBoundary(text)) continue;
             opaqueActive = false;
@@ -136,9 +138,12 @@ function collectKeywordValidationDiagnostics(document, shouldSkipAutomaticDocume
     // not beyond, so that content never produces unknown-keyword false positives.
     const scanUpperBound = Math.min(document.lineCount, findEndDirectiveLine(document) + 1);
 
+    let start = -1, i = 0;
+    const encrypted = require('./pgp').createPgpScan(opening => { start = opening ? i : -1; });
     let opaqueActive = false;
-    for (let i = 0; i < scanUpperBound; i++) {
+    for (; i < scanUpperBound; i++) {
         const line = document.lineAt(i);
+        if (encrypted(line.text)) continue;
         if (opaqueActive) {
             if (!isColumnZeroKeywordBoundary(line.text)) continue;
             opaqueActive = false;
@@ -194,6 +199,12 @@ function collectKeywordValidationDiagnostics(document, shouldSkipAutomaticDocume
         }
     }
     
+    if (start >= 0) {
+        const warning = new vscode.Diagnostic(new vscode.Range(start, 0, start, document.lineAt(start).text.length),
+            i18n.get('pgpMissingEnd'), vscode.DiagnosticSeverity.Warning);
+        warning.source = 'lsdyna';
+        diagnostics.push(warning);
+    }
     return diagnostics;
 }
 

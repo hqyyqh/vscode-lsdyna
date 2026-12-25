@@ -30,6 +30,7 @@ const DEFAULT_LINE_READER_YIELD_INTERVAL = 5000;
 
 function createLineReaderCollector(options: BlockScannerOptions = {}) {
     const blocks: any[] = [];
+    const encrypted = require('./pgp').createPgpScan();
     let currentBlock: any = null;
     let currentSummaryAccumulator = null;
 
@@ -46,6 +47,14 @@ function createLineReaderCollector(options: BlockScannerOptions = {}) {
     }
 
     function acceptLine(line, lineIndex) {
+        if (encrypted(line)) {
+            if (currentBlock) {
+                finishCurrentSummary();
+                currentBlock.endLine = lineIndex - 1;
+                currentBlock = null;
+            }
+            return;
+        }
         if (currentBlock?.opaqueKind && lineIndex > currentBlock.startLine) {
             if (!isColumnZeroKeywordBoundary(line)) return;
             finishCurrentSummary();

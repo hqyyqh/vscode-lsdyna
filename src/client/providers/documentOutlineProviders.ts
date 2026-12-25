@@ -1,5 +1,7 @@
 const vscode = require('vscode');
 
+import { createCommentFolds, documentFolds } from '../services/commentFolds';
+
 export function createDocumentOutlineProviders({ getReadyKeywordBlocksForDocument, shouldSkipAutomaticDocumentScan, parseKeywordBlocksFromDocument }) {
     /**
      * Folding range provider to collapse individual keyword blocks (*KEYWORD) in LS-DYNA decks.
@@ -12,19 +14,31 @@ export function createDocumentOutlineProviders({ getReadyKeywordBlocksForDocumen
          * @param {import('vscode').TextDocument} document - Target document.
          * @returns {import('vscode').FoldingRange[]} Folding ranges.
          */
-        provideFoldingRanges(document) {
-            const indexedBlocks = getReadyKeywordBlocksForDocument(document);
-            if (indexedBlocks) {
-                return indexedBlocks
-                    .filter(block => block.endLine > block.startLine)
-                    .map(block => new vscode.FoldingRange(block.startLine, block.endLine));
+        provideFoldingRanges(document, context?) {
+            const indexed = getReadyKeywordBlocksForDocument(document);
+            const automatic = !shouldSkipAutomaticDocumentScan(document);
+            if (!indexed && !automatic) return [];
+            const comments = createCommentFolds();
+            const blocks = indexed || parseKeywordBlocksFromDocument(document, comments.accept);
+            if (indexed && automatic) {
+                for (let i = 0; i < document.lineCount; i++) comments.accept(document.lineAt(i).text, i);
             }
-
-            if (shouldSkipAutomaticDocumentScan(document)) return [];
-
-            return parseKeywordBlocksFromDocument(document)
-                .filter(block => block.endLine > block.startLine)
-                .map(block => new vscode.FoldingRange(block.startLine, block.endLine));
+            const ranges = [];
+            for (const block of blocks) {
+                if (block.endLine > block.startLine) ranges.push(new vscode.FoldingRange(block.startLine, block.endLine,
+                    block.opaqueKind ? vscode.FoldingRangeKind.Comment : undefined));
+            }
+            // Reserve the editor's range budget for keyword navigation first.
+            const spans = comments.finish(blocks);
+            const complete = automatic && ranges.length + spans.length <= (context?.rangeLimit ?? Infinity);
+            for (const span of spans) {
+                if (ranges.length >= context?.rangeLimit) break;
+                ranges.push(new vscode.FoldingRange(span.startLine, span.endLine, vscode.FoldingRangeKind.Comment));
+            }
+            ranges.sort((a, b) => a.start - b.start);
+            if (complete) documentFolds.set(document, { version: document.version, ranges });
+            else documentFolds.delete(document);
+            return ranges;
         }
     }
 

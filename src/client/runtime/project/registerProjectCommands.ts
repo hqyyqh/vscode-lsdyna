@@ -154,6 +154,10 @@ keywordIndexProvider.attachTreeView(keywordTreeView);
             require('../../services/foldKeywordBlock').foldAllKeywordBlocks()),
         vscode.commands.registerCommand('extension.unfoldAllKeywordBlocks', () =>
             require('../../services/foldKeywordBlock').unfoldAllKeywordBlocks()),
+        vscode.commands.registerCommand('extension.foldComments', () =>
+            require('../../services/foldKeywordBlock').foldComments()),
+        vscode.commands.registerCommand('extension.unfoldComments', () =>
+            require('../../services/foldKeywordBlock').unfoldComments()),
         vscode.commands.registerCommand('extension.keywordIndexRefresh', () => keywordIndexProvider.refreshScope())
     );
     context.subscriptions.push(
