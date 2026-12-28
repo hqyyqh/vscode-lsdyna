@@ -249,5 +249,5 @@ export async function registerProjectLifecycle({
     }));
 
     Object.assign(views, { includeTreeProvider, keywordIndexProvider, keywordTreeView, includeTreeView, fileDecorationProvider });
-    return { selectProject, includeTreeProvider, keywordIndexProvider };
+    return { selectProject, includeTreeProvider, keywordIndexProvider, entityReferenceProvider };
 }

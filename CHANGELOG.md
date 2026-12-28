@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added / 新增
+
+- Open **DynaSense: Interactive Guide** from the Command Palette to practice on a separate copy of a rigid barrier impact model. Follow the includes, trace a material, edit fixed-width fields and check the deck for format errors. The exercises work offline.
+  在命令面板打开 **DynaSense: 交互指南**，用刚性壁碰撞模型的独立副本离线练习。沿引用树查找子文件、追溯材料、编辑定宽字段，再检查模型的输入格式。
+- Format diagnostics flag issues such as tabs, misplaced keyword lines and values that run into the next field.
+  格式检查可标出制表符、关键字行缩进和数值超出字段宽度等问题。
+
+### Fixed / 修复
+
+- When looking up an ID from an include file, project searches now preserve required blank cards when reading definitions. This fixes missed matches such as a load curve defined in another include file.
+  从子文件按 ID 查询时，工程扫描会保留关键字要求的空白卡片，修复了在载荷文件中查不到其他子文件所定义曲线等漏查问题。
+
 ### Changed / 改进
 
 - In the Parameters view, choose **Search Parameters** and enter a name with or without `&`. Select a result to jump to its definition or, if no definition was found, to a use.

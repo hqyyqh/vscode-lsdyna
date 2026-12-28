@@ -1,10 +1,44 @@
+import {
+    clearStandaloneFormatContributions, getStandaloneFormatContribution, hasForegroundFormatOwnerKey,
+    normalizePathKey, isFormatDiagnosticCode, onFormatDiagnosticStateChange, refreshDiagnosticLanguageInPlace, translateFormatDiagnostics,
+} from './formatDiagnostics';
 const path = require('path');
 const vscode = require('vscode');
 const i18n = require('../../core/i18n');
 
-function normalizePathKey(filePath: string): string {
-    const normalized = path.normalize(filePath);
-    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+function visibleDiagnosticsForUriKey(uriKey: string, diagnostics: any[]): any[] {
+    const hideFormat = hasForegroundFormatOwnerKey(uriKey);
+    const result = [];
+    for (const item of diagnostics) {
+        if (hideFormat && isFormatDiagnosticCode(item?.code)) continue;
+        result.push(refreshDiagnosticLanguageInPlace(item));
+    }
+    return result;
+}
+
+function normalizeDiagnosticsMap(diagnosticsByUri: Map<any, any[]>): Map<string, { filePath: string; diagnostics: any[] }> {
+    const result = new Map();
+    for (const [uriOrPath, diagnostics] of diagnosticsByUri || []) {
+        const filePath = typeof uriOrPath === 'string' ? uriOrPath : uriOrPath?.fsPath;
+        if (!filePath) continue;
+        result.set(normalizePathKey(filePath), {
+            filePath,
+            diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
+        });
+    }
+    return result;
+}
+
+function collectTrackedProjectPaths(projects: Map<string, Map<string, { filePath: string; diagnostics: any[] }>>) {
+    const uriKeys = new Set<string>();
+    const fallbackPaths = new Map<string, string>();
+    for (const projectDiagnostics of projects.values()) {
+        for (const [uriKey, value] of projectDiagnostics) {
+            uriKeys.add(uriKey);
+            fallbackPaths.set(uriKey, value.filePath);
+        }
+    }
+    return { uriKeys, fallbackPaths };
 }
 
 export function createProjectDiagnosticStore(
@@ -21,19 +55,6 @@ export function createProjectDiagnosticStore(
 
     const projects = new Map<string, Map<string, { filePath: string; diagnostics: any[] }>>();
     const projectRootFiles = new Map<string, string>();
-
-    function normalizeDiagnostics(diagnosticsByUri: Map<any, any[]>): Map<string, { filePath: string; diagnostics: any[] }> {
-        const result = new Map();
-        for (const [uriOrPath, diagnostics] of diagnosticsByUri || []) {
-            const filePath = typeof uriOrPath === 'string' ? uriOrPath : uriOrPath?.fsPath;
-            if (!filePath) continue;
-            result.set(normalizePathKey(filePath), {
-                filePath,
-                diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
-            });
-        }
-        return result;
-    }
 
     function republish(uriKeys: Set<string>, fallbackPaths = new Map<string, string>()): void {
         for (const uriKey of uriKeys) {
@@ -61,8 +82,16 @@ export function createProjectDiagnosticStore(
                 if (selectedRootKey && rootKey !== selectedRootKey) continue;
                 merged.push(...contribution.diagnostics);
             }
-            const uri = vscode.Uri.file(resolvedFilePath);
-            if (merged.length > 0) collection.set(uri, merged);
+            if (!contributions.length) {
+                const standalone = getStandaloneFormatContribution(uriKey);
+                if (standalone) {
+                    filePath ||= standalone.filePath;
+                    merged.push(...standalone.diagnostics);
+                }
+            }
+            const visible = visibleDiagnosticsForUriKey(uriKey, merged);
+            const uri = vscode.Uri.file(filePath || resolvedFilePath);
+            if (visible.length > 0) collection.set(uri, visible);
             else collection.delete(uri);
         }
     }
@@ -70,7 +99,7 @@ export function createProjectDiagnosticStore(
     function publish(rootFile: string, diagnosticsByUri: Map<any, any[]>): void {
         const rootKey = normalizePathKey(rootFile);
         const previous = projects.get(rootKey) || new Map();
-        const next = normalizeDiagnostics(diagnosticsByUri);
+        const next = normalizeDiagnosticsMap(diagnosticsByUri);
         projects.set(rootKey, next);
         projectRootFiles.set(rootKey, rootFile);
         const fallbackPaths = new Map();
@@ -94,32 +123,27 @@ export function createProjectDiagnosticStore(
             republish(new Set([uriKey]), new Map([[uriKey, filePath]]));
             return;
         }
-        const uriKeys = new Set<string>();
-        const fallbackPaths = new Map<string, string>();
-        for (const projectDiagnostics of projects.values()) {
-            for (const [uriKey, value] of projectDiagnostics) {
-                uriKeys.add(uriKey);
-                fallbackPaths.set(uriKey, value.filePath);
-            }
-        }
+        const { uriKeys, fallbackPaths } = collectTrackedProjectPaths(projects);
         republish(uriKeys, fallbackPaths);
     }
 
     function clearAll(): void {
-        const uriKeys = new Set<string>();
-        const fallbackPaths = new Map<string, string>();
-        for (const projectDiagnostics of projects.values()) {
-            for (const [uriKey, value] of projectDiagnostics) {
-                uriKeys.add(uriKey);
-                fallbackPaths.set(uriKey, value.filePath);
-            }
-        }
+        const { uriKeys, fallbackPaths } = collectTrackedProjectPaths(projects);
         projects.clear();
         projectRootFiles.clear();
+        for (const standalonePath of clearStandaloneFormatContributions()) {
+            const key = normalizePathKey(standalonePath);
+            uriKeys.add(key);
+            fallbackPaths.set(key, standalonePath);
+        }
         republish(uriKeys, fallbackPaths);
     }
 
+    const unsubscribeFormatState = onFormatDiagnosticStateChange(changedPath => {
+        refresh(changedPath);
+    });
     function dispose(): void {
+        unsubscribeFormatState();
         clearAll();
     }
 
@@ -179,6 +203,20 @@ export function collectProjectDiagnostics(snapshot) {
         diagnostic.source = 'lsdyna';
         diagnostic.code = 'circular-include';
         addDiag(record.fromFile, diagnostic);
+    }
+
+    const formatSource = snapshot.fileStates instanceof Map && snapshot.fileStates.size > 0
+        ? snapshot.fileStates
+        : snapshot.fileIndexes instanceof Map ? snapshot.fileIndexes : null;
+    if (formatSource) {
+        for (const [key, record] of formatSource.entries()) {
+            if (!record?.formatIssues?.length && !record?.formatIssuesOmitted) continue;
+            const targetFile = record.filePath || key;
+            if (!targetFile) continue;
+            for (const diag of translateFormatDiagnostics(record.formatIssues, record.formatIssuesOmitted || 0)) {
+                addDiag(targetFile, diag);
+            }
+        }
     }
 
     return fileDiagnostics;

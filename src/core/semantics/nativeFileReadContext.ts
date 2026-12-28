@@ -18,12 +18,18 @@ import { nativeSpellingBinding, nativeFilePrefixBinding, nativeSpellingFieldHelp
 export function nativeKeywordReadContext(keywordText: string, rows: string[], globalFormat: KeywordInputFormatMode,
     recordLines?: number[], parameters?: NativeParameterContext) {
     const keyword = stripKeywordInputFormatMarker(keywordText.trim().split(/[\s,]/)[0]).replace(/^\*/, '').toUpperCase();
+    const rule = nativeFileRule(keyword);
+    return rule ? nativeFileReadContext(rule, keywordText, rows, globalFormat, recordLines, parameters) : null;
+}
+
+// The rule depends on spelling alone. Record selection still runs for each block.
+export function nativeFileRule(keyword: string) {
     const form = getCatalogInputFormCatalogV4().formForKeyword(nativeFileCatalogKeyword(keyword), false);
     if (form?.source?.datasetSha256 !== NATIVE_FILE_SOURCE || form.source.isUnauditedDiagnostic) return null;
     const rules = (Array.isArray(form.reference.formRuleIds) ? form.reference.formRuleIds : [])
         .map(id => ({ ...form.rules[id], catalogSource: form.source }))
         .filter(rule => nativeFileLayoutKind(rule, keyword) !== 'unsupported-source');
-    return rules.length === 1 ? nativeFileReadContext(rules[0], keywordText, rows, globalFormat, recordLines, parameters) : null;
+    return rules.length === 1 ? rules[0] : null;
 }
 
 /** Check a manual append against native records without creating another instance. */

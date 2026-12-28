@@ -9,6 +9,21 @@ import { getMainDeckContextForDocumentPath } from '../project/projectIndexes';
 import { activeLargeFileViewerUri, activeUnsynchronizedLargeFileUri } from './referenceNavigation';
 import { fileIndexScopeEntries, lookupNormalizedFileIndex } from '../project/liveReferenceFiles';
 import { invalidateParameterReferences, parameterNavigationState } from './parameterNavigation';
+import { publishStandaloneFormatDiagnostics } from '../../services/formatDiagnostics';
+
+async function loadLargeViewerFileIndex(indexClient, filePath, cancellationToken, onProgress) {
+    const result = indexClient.projectSession
+        ? await require('../../services/projectSessionClient').followLargeFileIndex(
+            (request, token) => indexClient.projectSession(request, token), filePath, onProgress, cancellationToken)
+        : lookupNormalizedFileIndex(
+            new Map(fileIndexScopeEntries((await indexClient.loadProjectSnapshot(
+                filePath, { singleFileOnly: true, largeFileThresholdBytes: 0 }, null, cancellationToken,
+            ))?.fileIndexes)),
+            filePath,
+        );
+    if (result) publishStandaloneFormatDiagnostics(filePath, result.formatIssues || [], result.formatIssuesOmitted || 0);
+    return result;
+}
 async function preparedEntityTarget(editor, requireUnambiguous = false, token?) {
     const position = editor?.selection?.active;
     if (!position || !await prepareNavigationField(editor.document, position, token) ||
@@ -306,22 +321,8 @@ export function registerEntityReferences({
         context.extensionPath,
         context.workspaceState,
         {
-            loadFileIndex: async (filePath, cancellationToken, onProgress) => {
-                if (indexClient.projectSession) {
-                    return require('../../services/projectSessionClient').followLargeFileIndex(
-                        (request, token) => indexClient.projectSession(request, token), filePath, onProgress, cancellationToken);
-                }
-                const snapshot = await indexClient.loadProjectSnapshot(
-                    filePath,
-                    { singleFileOnly: true, largeFileThresholdBytes: 0 },
-                    null,
-                    cancellationToken,
-                );
-                return lookupNormalizedFileIndex(
-                    new Map(fileIndexScopeEntries(snapshot?.fileIndexes)),
-                    filePath,
-                );
-            },
+            loadFileIndex: (filePath, cancellationToken, onProgress) =>
+                loadLargeViewerFileIndex(indexClient, filePath, cancellationToken, onProgress),
             readFileIndex: (index, request) => indexClient.projectSession({ ...request, action: 'file-view', lease: index.lease, generation: index.generation }),
             releaseFileIndex: index => { if (index?.remote) void indexClient.projectSession({ action: 'release', lease: index.lease }).catch(() => {}); },
             queryObject: target => {
@@ -363,6 +364,14 @@ export function registerEntityReferences({
             );
         }),
     );
+    const detectCursorEntityTarget = async () => {
+        const largeFileUri = activeLargeFileViewerUri();
+        const largeFileTarget = largeFileUri ? largeFileViewerProvider?.selectedQueryTarget(largeFileUri) : null;
+        if (largeFileTarget) return largeFileTarget;
+        const editor = resolveEntityReferenceCursorEditor(lastEntityReferenceCursorEditor);
+        if (editor) lastEntityReferenceCursorEditor = editor;
+        return preparedEntityTarget(editor);
+    };
     entityReferencesWebviewProvider = new EntityReferencesWebviewProvider(
         context.extensionPath,
         entityReferenceProvider,
@@ -372,6 +381,7 @@ export function registerEntityReferences({
             follow: () => { lastObjectFollowKey = ''; objectReferenceNavigation = null; scheduleObjectReferenceFollow(); },
             query: (targetKind, id, scopePreference) =>
                 runObjectReferenceQuery({ targetKind, id }, scopePreference).then(Boolean),
+            cursorTarget: detectCursorEntityTarget,
             infer: inferAndQueryObjectReference,
             refresh: refreshCurrentObjectReference,
             togglePin: async sessionKey => {

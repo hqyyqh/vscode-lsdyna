@@ -32,6 +32,10 @@ function scanPublicSourceBoundary(root, files, { readFile = file => fs.readFileS
         findings.push({ file, location, value });
     };
     for (const file of files) {
+        if (file.startsWith('docs/')) {
+            findings.push({ file, location: 'path', value: 'No extension help approved for publication yet' });
+            continue;
+        }
         if (file === "scripts/release/validate-public-source-boundary.cjs") continue;
         if (!/\.(?:json|gz|br|[cm]?js|tsx?|py|md|k|txt|html|css|cpp|jsonl|log|ya?ml|toml)$/.test(file) && !/(?:^|\/)LICENSE(?:\.[^/]+)?$/.test(file)) continue;
         let bytes = readFile(file);

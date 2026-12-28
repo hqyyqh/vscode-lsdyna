@@ -309,7 +309,7 @@ class BlockIndex {
         for (let lineIndex = block.startLine + 1; lineIndex <= block.endLine; lineIndex++) {
             const line = getLine(lineIndex);
             const trimmed = String(line || '').trimStart();
-            if (!trimmed || trimmed.startsWith('$')) continue;
+            if (trimmed.startsWith('$')) continue;
             try {
                 if (accumulator.acceptLine?.(line) === true) {
                     capturedLines++;

@@ -1,4 +1,7 @@
 {
+    "learn.title": "Interactive Guide",
+    "learn.description": "Complete a 5-stop offline tour in one practice window: includes, ID tracing, fixed-width editing, Keyword Manager, and format checks.",
+    "learn.link": "[Interactive Guide](command:extension.dynasenseLearn)",
     "config.scan.basic": "Standard (up to 4 files)",
     "config.scan.adaptiveFiles": "Auto speedup (up to 16 files)",
     "config.scan.basic.description": "Default: scan up to 4 files at once with low resource use.",

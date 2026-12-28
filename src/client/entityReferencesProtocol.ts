@@ -39,6 +39,11 @@ export type EntityReferenceSessionSummary = {
     keyword?: string;
 };
 
+export type EntityReferencesGuideCue = {
+    target: 'split';
+    text: string;
+};
+
 export type EntityReferencesViewState = {
     locale?: 'en' | 'zh';
     following: boolean;
@@ -72,6 +77,7 @@ export type EntityReferencesViewState = {
         fileName: string;
         reason: string;
     };
+    guideCue?: EntityReferencesGuideCue | null;
     labels: Record<string, string>;
 };
 

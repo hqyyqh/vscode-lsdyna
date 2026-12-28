@@ -9,6 +9,62 @@ const { scanOnDemandReferences } = require('../../../src/core/references/onDeman
 const { queryIndexedEntityId } = require('../../../src/core/references/indexedEntityQuery');
 const { scanBlockLinesFromDisk } = require('../../../src/core/references/onDemandDefinitionScanner');
 
+function prefixCases(fixture, lookup, row) {
+    it('keeps both ID and MPP prefix positions through comments in a contact block', async () => {
+        const keyword = 'CONTACT_RIGID_BODY_ONE_WAY_TO_RIGID_BODY_ID_MPP';
+        const { activeDataEntries } = require('../../../src/core/references/registryReferenceScanner');
+        const { createKeywordIdentityAccumulator } = require('../../../src/core/keywordDisplayIdentity');
+        const lines = ['$ CID', ' '.repeat(80), '$ MPP', '', '$ SURFA', row([73, 82, 2, 2, 201, 0, 0, 0], 10)];
+        const entries = activeDataEntries({ keyword }, ['*' + keyword, ...lines].join('\n'));
+        assert.deepEqual(entries.map(e => e.lineIndex), [2, 4, 6]);
+        const display = createKeywordIdentityAccumulator(keyword);
+        assert.deepEqual(lines.map(l => display.acceptLine(l)), [false, true, false, true, false, true]);
+        assert.equal(display.finish().title, undefined);
+        const body = Array(4).fill(row([0, 0, 0, 0, 0, 0, 0, 0], 10));
+        const deck = ['*KEYWORD', '*' + keyword, ...lines, ...body, '*END'].join('\n');
+        const { fileIndex } = await fixture(deck, 65536);
+        const box = fileIndex.registryReferences.referenceOccurrences.find(x => x.fieldName === 'SABOXID');
+        assert.equal(box?.referenceValue?.id, 201);
+        assert.equal(box.lineIndex, 7);
+    });
+
+    it('preserves an empty TITLE before a set header and its streamed member list', async () => {
+        for (const limit of [65536, 25]) {
+            const value = await fixture(['*KEYWORD', '*SET_PART_LIST_TITLE', '$ title', ' '.repeat(80),
+                '$ sid', row([970001], 10), row([1, 73], 10), '*END'].join('\n'), limit);
+            const found = limit === 25 ? (await lookup(value, {
+                query: { id: 73, targetKinds: ['part'], targetDefinitions: [] },
+            })).occurrences : value.fileIndex.registryReferences.referenceOccurrences;
+            assert.deepEqual(found.filter(x => x.referenceValue?.id === 73).map(x => [x.lineIndex, x.fieldName]),
+                [[6, 'PID2']]);
+        }
+    });
+
+    it('keeps the LCID after a blank option card in indexed and deferred queries', async () => {
+        for (const [suffix, header] of [
+            ['RIGID_ID', ' '.repeat(80)], ['NODE_ID', ''], ['SET_ID', ' '.repeat(80)],
+            ['RIGID_ID', '       901'], ['RIGID_ID', '          impact'], ['RIGID', ''],
+        ]) {
+            const keyword = 'BOUNDARY_PRESCRIBED_MOTION_' + suffix;
+            const text = ['*KEYWORD', '*' + keyword, '$# ID HEADING', header, '$# PID DOF VAD LCID',
+                row([1001001, 1, 2, 201, 1.2, 0, '1.00000E28', 0], 10), '$# offsets', ' '.repeat(50),
+                '*DEFINE_CURVE', row([201, 0, 1, 1, 0, 0, 0, 0], 10), row([0, 0], 20), '*END'].join('\r\n');
+            for (const limit of [65536, 45]) {
+                const value = await fixture(text, limit);
+                if (suffix === 'RIGID_ID') {
+                    const block = value.fileIndex.keywordBlocks.find(b => b.startLine === 1);
+                    assert.equal(block.displayIdentity?.title, header.includes('impact') ? 'impact' : undefined);
+                }
+                const found = limit === 45 ? (await lookup(value, {
+                    query: { id: 201, targetKinds: ['curve'], targetDefinitions: [] },
+                })).occurrences : value.fileIndex.registryReferences.referenceOccurrences;
+                assert.deepEqual(found.filter(x => x.referenceValue?.id === 201).map(x => [x.lineIndex, x.fieldName]),
+                    [[5, 'LCID']], keyword + '/' + limit);
+            }
+        }
+    });
+}
+
 describe('on-demand reference scanner', function () {
     this.timeout(60000);
     const tempDirectory = trackTempDirectories();
@@ -28,7 +84,7 @@ describe('on-demand reference scanner', function () {
     const lookup = (value, overrides = {}) => scanOnDemandReferences({
         referenceIndex: value.referenceIndex, fileIndexes: value.snapshot.fileIndexes,
         query: { id: 73, targetKinds: ['node'], targetDefinitions: [] }, ...overrides });
-
+    prefixCases(fixture, lookup, row);
     it('replays deferred manual supplements instead of certifying them from native-only namespaces', async () => {
         const keyword = 'BOUNDARY_PRESCRIBED_MOTION_SET_SEGMENT_ID';
         const schema = require('../../../out/core/keywordSchema');

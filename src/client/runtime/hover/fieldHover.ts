@@ -122,6 +122,11 @@ function extensionHover(kwName, extension, detailed) {
     return new vscode.Hover(md);
 }
 
+let hoverObserver: ((info: { filePath: string; line: number; character: number }) => void) | undefined;
+function setHoverObserver(fn?: (info: { filePath: string; line: number; character: number }) => void) {
+    hoverObserver = fn;
+}
+
 class LsdynaFieldHoverProvider {
     /**
      * Generates Hover cards for includes, parameter references, keywords, or card fields.
@@ -148,6 +153,9 @@ class LsdynaFieldHoverProvider {
             const args = encodeURIComponent(JSON.stringify([request.id]));
             const content = hover.contents[0];
             if (content?.value) content.value = `[$(chevron-up)](command:extension.toggleHoverDetails?${args} "${i18n.get('hoverCollapse')}")\n\n${content.value}`;
+        }
+        if (hover && document?.uri?.fsPath) {
+            hoverObserver?.({ filePath: document.uri.fsPath, line: position.line, character: position.character });
         }
         return hover;
     }
@@ -681,5 +689,5 @@ class LsdynaFieldHoverProvider {
 }
 
 export {
-    LsdynaFieldHoverProvider,
+    LsdynaFieldHoverProvider, setHoverObserver,
 };

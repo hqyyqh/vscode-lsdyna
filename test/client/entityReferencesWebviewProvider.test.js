@@ -726,3 +726,70 @@ describe('Progressive result navigation', () => {
         model.dispose();
     });
 });
+
+describe('EntityReferences cursor search preselection', () => {
+    it('pre-selects the cursor entity with an empty input box so Enter queries it or typing replaces it directly', async () => {
+        const original = vscode.window.createQuickPick;
+        let change, accept, hide, picker;
+        vscode.window.createQuickPick = () => (picker = {
+            value: '', items: [], activeItems: [], selectedItems: [],
+            onDidChangeValue(fn) { change = fn; return { dispose() {} }; },
+            onDidChangeActive() { return { dispose() {} }; },
+            onDidAccept(fn) { accept = fn; return { dispose() {} }; },
+            onDidHide(fn) { hide = fn; return { dispose() {} }; },
+            show() {}, hide() { hide(); }, dispose() {},
+        });
+        const calls = [];
+        const model = new LsdynaEntityReferenceProvider();
+        let target = { targetKind: 'curve', id: 201 };
+        const provider = new EntityReferencesWebviewProvider(process.cwd(), model, () => ['curve', 'material'], {
+            ...actions(calls),
+            cursorTarget: async () => target,
+        });
+        try {
+            // 1. Direct Enter queries the pre-selected cursor entity with empty input.
+            const first = provider.search();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(picker.value, '');
+            assert.equal(picker.items[0].targetKind, 'curve');
+            assert.equal(picker.items[0].id, '201');
+            assert.deepEqual(picker.activeItems, [picker.items[0]]);
+            picker.selectedItems = picker.activeItems;
+            accept();
+            assert.equal(await first, true);
+            assert.deepEqual(calls, [['query', 'curve', '201', 'file']]);
+
+            // 2. Typing immediately replaces the suggestion without clearing; invalid input does not leak cursor item.
+            const second = provider.search();
+            await new Promise(resolve => setImmediate(resolve));
+            picker.value = '-1'; change();
+            assert.equal(picker.items[0].id, undefined);
+            picker.value = 'material 3001'; change();
+            assert.equal(picker.items.length, 1);
+            assert.equal(picker.items[0].targetKind, 'material');
+            assert.equal(picker.items[0].id, '3001');
+            picker.selectedItems = [picker.items[0]];
+            accept();
+            assert.equal(await second, true);
+            assert.deepEqual(calls[1], ['query', 'material', '3001', 'file']);
+
+            // 3. Failing cursor detection falls back quietly to normal empty search.
+            const third = new EntityReferencesWebviewProvider(process.cwd(), model, () => ['curve'], {
+                ...actions(calls),
+                cursorTarget: async () => { throw Error('cursor unavailable'); },
+            });
+            try {
+                const pending = third.search();
+                await new Promise(resolve => setImmediate(resolve));
+                assert.equal(picker.items[0].id, undefined);
+                hide();
+                assert.equal(await pending, true);
+                assert.equal(third.viewState().message, '');
+            } finally { third.dispose(); }
+        } finally {
+            vscode.window.createQuickPick = original;
+            provider.dispose();
+            model.dispose();
+        }
+    });
+});

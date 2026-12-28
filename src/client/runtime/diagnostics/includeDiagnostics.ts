@@ -2,6 +2,12 @@ import {
     createDocumentReadGuard, isKeywordLineText, isLsdynaFile,
 } from '../workspace';
 import {
+    setForegroundFormatOwner, translateFormatDiagnostics,
+} from '../../services/formatDiagnostics';
+import {
+    collectDocumentFormatIssuesAsync,
+} from '../../../core/diagnostics/lightweightFormatScanner';
+import {
     prepareDocumentPresentation, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
 import {
@@ -193,8 +199,35 @@ async function collectIncludePathCaseDiagnostics(document, options: any = {}) {
     return diagnostics;
 }
 
+const FOREGROUND_FORMAT_SCAN_MAX_LINES = 100000;
+async function collectLightweightFormatDiagnostics(document, current: () => boolean) {
+    if (!document || !isLsdynaFile(document) || shouldSkipAutomaticDocumentScan(document) ||
+        document.lineCount > FOREGROUND_FORMAT_SCAN_MAX_LINES) {
+        return { covered: false, diagnostics: [] };
+    }
+    const config = vscode.workspace.getConfiguration('lsdyna', document.uri);
+    const customList: string[] = (config && typeof config.get === 'function'
+        ? config.get('customValidKeywords') : null) || keywordValidator.DEFAULT_CUSTOM_VALID_KEYWORDS;
+    const customValidKeywords = new Set<string>(customList.map(keywordValidator.normalizeKeyword));
+    const summary = await collectDocumentFormatIssuesAsync(
+        document.lineCount,
+        line => document.lineAt(line).text,
+        { customValidKeywords, hasUtf8Bom: document.encoding === 'utf8bom', shouldCancel: () => !current() },
+    );
+    if (!summary || !current()) return { covered: false, diagnostics: [] };
+    return {
+        covered: true,
+        diagnostics: translateFormatDiagnostics(summary.issues, summary.omittedCount),
+    };
+}
+
+function clearDocumentDiagnostics(document, diagnostics) {
+    setForegroundFormatOwner(document?.uri?.fsPath, false);
+    if (document?.uri) diagnostics.delete(document.uri);
+}
+
 /**
- * Updates document-local diagnostics (line length, path limits, case fidelity, keywords).
+ * Updates document-local diagnostics (line length, path limits, case fidelity, keywords, format).
  *
  * @param {import('vscode').TextDocument} document
  * @param {import('vscode').DiagnosticCollection} diagnostics
@@ -203,7 +236,7 @@ async function collectIncludePathCaseDiagnostics(document, options: any = {}) {
  */
 async function updateDocumentDiagnostics(document, diagnostics, options: any = {}) {
     if (!isLsdynaFile(document)) {
-        diagnostics.delete(document.uri);
+        clearDocumentDiagnostics(document, diagnostics);
         return;
     }
     const current = createDocumentReadGuard(document);
@@ -215,13 +248,18 @@ async function updateDocumentDiagnostics(document, diagnostics, options: any = {
         document,
         shouldSkipAutomaticDocumentScan
     );
-    const includePathCaseDiagnostics = await collectIncludePathCaseDiagnostics(document, options);
+    const [includePathCaseDiagnostics, formatResult] = await Promise.all([
+        collectIncludePathCaseDiagnostics(document, options),
+        collectLightweightFormatDiagnostics(document, current),
+    ]);
     if (!current()) return;
+    setForegroundFormatOwner(document.uri?.fsPath, formatResult.covered);
     diagnostics.set(document.uri, [
         ...lineLengthDiagnostics,
         ...includePathLengthDiagnostics,
         ...includePathCaseDiagnostics,
         ...keywordValidationDiagnostics,
+        ...formatResult.diagnostics,
     ]);
 }
 
@@ -253,6 +291,7 @@ async function chooseKeywordOptionsForEditor(editor = vscode.window.activeTextEd
 }
 
 export {
-    chooseKeywordOptionsForEditor, collectIncludePathCaseDiagnostics, collectIncludePathLengthDiagnostics,
-    resolveIncludeWithCaseCheckImpl, setResolveIncludeWithCaseCheckForTesting, updateDocumentDiagnostics,
+    chooseKeywordOptionsForEditor, clearDocumentDiagnostics, collectIncludePathCaseDiagnostics,
+    collectIncludePathLengthDiagnostics, resolveIncludeWithCaseCheckImpl, setResolveIncludeWithCaseCheckForTesting,
+    updateDocumentDiagnostics,
 };

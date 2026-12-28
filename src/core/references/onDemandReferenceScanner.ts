@@ -1,4 +1,5 @@
-'use strict';
+import { requiredPrefixCardCount } from '../parser/leadingCards';
+import { normalizeKeyword } from './nativeFieldReferenceInfo';
 
 const fs = require('node:fs');
 const { isMeshKeyword } = require('../scanner/scannerContracts');
@@ -57,19 +58,32 @@ function retainMatches(scratch, referenceIndex, query, result, seen, maxMatches,
     return failed;
 }
 
+// Delay blanks until another record arrives so trailing whitespace never becomes
+// a card. Both streaming paths keep only a count, even for very large blocks.
+function referenceLines(block, result, accept, limit = Infinity) {
+    let count = 0, pending = 0, start = 0, leading: number | undefined;
+    return (line, lineIndex) => {
+        result.scannedLines++;
+        if (count >= limit) return;
+        const trimmed = line.trim();
+        if (trimmed.startsWith('$') || trimmed.startsWith('*')) return;
+        if (!trimmed) {
+            if (count || (leading ??= requiredPrefixCardCount(normalizeKeyword(block.keyword)))) {
+                if (!pending) start = lineIndex;
+                pending++;
+            }
+            return;
+        }
+        for (let i = 0; i < pending && count < limit; i++, count++) accept('', start + i);
+        pending = 0;
+        if (count < limit) { accept(line, lineIndex); count++; }
+    };
+}
+
 async function scanReferencePrefix(block, limit, scanBlockLines, result, cancellationToken) {
     const prefix = [];
-    let pending = 0, pendingLine = 0;
-    const read = await scanBlockLines(block, (line, lineIndex) => {
-        result.scannedLines++;
-        const trimmed = line.trim();
-        if (trimmed.startsWith('$') || trimmed.startsWith('*') || prefix.length >= limit) return;
-        if (!trimmed) { if (prefix.length) { if (!pending) pendingLine = lineIndex; pending++; } return; }
-        for (let index = 0; index < pending && prefix.length < limit; index++)
-            prefix.push({ text: '', lineIndex: pendingLine + index });
-        pending = 0;
-        if (prefix.length < limit) prefix.push({ text: line, lineIndex });
-    }, cancellationToken);
+    const visit = referenceLines(block, result, (text, lineIndex) => prefix.push({ text, lineIndex }), limit);
+    const read = await scanBlockLines(block, visit, cancellationToken);
     result.scannedBlocks++;
     return { prefix, read };
 }
@@ -274,7 +288,7 @@ async function scanOnDemandReferences({ referenceIndex, fileIndexes, query,
                 return value.resolved ? String(value.value) : raw;
             });
             const size = layout.cardCount + Number(layout.title && !['ordinal-fixed', 'batch-fixed'].includes(layout.kind));
-            let ordinal = 0, pendingBlanks = 0, pendingStart = 0;
+            let ordinal = 0;
             let instance: any[] = [], failed = false;
             const prefixEntries: any[] = [];
             const retainedStart = result.occurrences.length;
@@ -329,18 +343,7 @@ async function scanOnDemandReferences({ referenceIndex, fileIndexes, query,
                 }
                 scanInstance();
             };
-            const read = await scanBlockLines(block, (line, lineIndex) => {
-                result.scannedLines++;
-                const trimmed = line.trim();
-                if (trimmed.startsWith('$') || trimmed.startsWith('*')) return;
-                if (!trimmed) {
-                    if (ordinal > 0) { if (!pendingBlanks) pendingStart = lineIndex; pendingBlanks++; }
-                    return;
-                }
-                for (let index = 0; index < pendingBlanks; index++) scanRecord('', pendingStart + index);
-                pendingBlanks = 0;
-                scanRecord(line, lineIndex);
-            }, cancellationToken);
+            const read = await scanBlockLines(block, referenceLines(block, result, scanRecord), cancellationToken);
             result.scannedBlocks++;
             if (read?.cancelled || cancellationToken?.isCancellationRequested) return { ...result, cancelled: true };
             if (!await fileUnchanged()) {

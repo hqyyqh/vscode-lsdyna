@@ -1,4 +1,4 @@
-'use strict';
+import { requiredPrefixCardCount } from './parser/leadingCards';
 
 /**
  * @fileoverview Bounded, schema-aware display identity extraction for LS-DYNA keyword blocks.
@@ -19,7 +19,7 @@ const { getReferenceRuleCatalog } = require('./references/referenceRuleCatalog')
 const { StringDecoder } = require('node:string_decoder');
 const { formattedFields, readRecordField, detectRecordFormat } = require('./edit/keywordRecordSerializer');
 const { hasNativeFileReader } = require('./semantics/nativeFieldResolution');
-const { nativeKeywordReadContext } = require('./semantics/nativeFileReadContext');
+const { nativeFileRule, nativeFileReadContext } = require('./semantics/nativeFileReadContext');
 
 const {
     isDeckHeader, globalInputFormatFromKeywordLine,
@@ -110,11 +110,6 @@ function compactText(value: unknown, maxLength = MAX_DISPLAY_TEXT): string {
     return `${normalized.slice(0, Math.max(1, maxLength - 1)).trimEnd()}…`;
 }
 
-function isCommentOrBlank(line: string): boolean {
-    const trimmed = String(line || '').trimStart();
-    return trimmed === '' || trimmed.startsWith('$');
-}
-
 function fixedFieldValue(
     line: string,
     field: any,
@@ -143,11 +138,18 @@ function fixedFieldValue(
     return '';
 }
 
+type IdentityLayoutOptions = {
+    longFormat?: boolean;
+    percentFormat?: boolean;
+    lookup?: any;
+    fileRules?: Map<string, any>;
+};
+
 function collectFieldValues(
     keyword: string,
     dataLines: string[],
     schema: any,
-    options: { longFormat?: boolean; percentFormat?: boolean; lookup?: any } = {},
+    options: IdentityLayoutOptions = {},
 ): { lookup: any; values: DisplayFieldValue[] } {
     const lookup = Object.prototype.hasOwnProperty.call(options, 'lookup')
         ? options.lookup
@@ -155,7 +157,14 @@ function collectFieldValues(
     if (hasNativeFileReader(keyword)) {
         const values: DisplayFieldValue[] = [];
         try {
-            const reading = nativeKeywordReadContext('*' + keyword, dataLines,
+            const cache = options.fileRules;
+            if (cache && !cache.has(keyword)) {
+                const rule = nativeFileRule(keyword);
+                if (cache.size >= 4) cache.delete(cache.keys().next().value);
+                cache.set(keyword, rule);
+            }
+            const rule = cache ? cache.get(keyword) : nativeFileRule(keyword);
+            const reading = rule && nativeFileReadContext(rule, '*' + keyword, dataLines,
                 options.percentFormat ? 'i10' : options.longFormat ? 'long' : 'standard');
             const records = reading?.select(true)?.current || [];
             const prefixFormat = require("./semantics/catalogNativeFileLayout").nativeSpellingBinding(keyword)?.prefixFormat;
@@ -323,12 +332,9 @@ function engineeringSignature(keyword: string, values: DisplayFieldValue[]): Dis
 function summarizeKeywordIdentity(
     rawKeyword: string,
     dataLines: string[],
-    options: {
+    options: IdentityLayoutOptions & {
         schema?: any;
-        lookup?: any;
         dataLineCount?: number;
-        longFormat?: boolean;
-        percentFormat?: boolean;
         managerSummary?: boolean;
         sourceValues?: DisplayFieldValue[];
     } = {},
@@ -441,11 +447,8 @@ function summarizeKeywordIdentity(
 
 function createKeywordIdentityAccumulator(
     rawKeyword: string,
-    options: {
+    options: IdentityLayoutOptions & {
         schema?: any;
-        lookup?: any;
-        longFormat?: boolean;
-        percentFormat?: boolean;
         maxDataLines?: number;
         maxBytes?: number;
         managerSummary?: boolean;
@@ -453,6 +456,7 @@ function createKeywordIdentityAccumulator(
 ): IdentityAccumulator {
     const dataLines: string[] = [];
     let capturedBytes = 0;
+    let leading: number | undefined;
     const maxDataLines = Math.max(1, Number(options.maxDataLines) || MAX_CAPTURED_DATA_LINES);
     const maxBytes = Math.max(256, Number(options.maxBytes) || MAX_CAPTURED_BYTES);
 
@@ -460,7 +464,13 @@ function createKeywordIdentityAccumulator(
         acceptLine(line) {
             if (dataLines.length >= maxDataLines || capturedBytes >= maxBytes) return false;
             const text = Buffer.isBuffer(line) ? line.toString('utf8') : String(line || '');
-            if (isCommentOrBlank(text)) return false;
+            const trimmed = text.trimStart();
+            if (trimmed.startsWith('$')) return false;
+            if (!trimmed) {
+                if (dataLines.length >= (leading ??= requiredPrefixCardCount(normalizeKeyword(rawKeyword)))) return false;
+                dataLines.push('');
+                return true;
+            }
             const remaining = maxBytes - capturedBytes;
             const bytes = Buffer.from(text, 'utf8');
             const clipped = new StringDecoder('utf8').write(bytes.subarray(0, remaining));
@@ -488,6 +498,7 @@ function createKeywordIdentityAccumulatorFactory(options: { schema?: any } = {})
     const schema = options.schema || loadKeywordLayoutSchema();
     let globalInputFormat = 'standard';
     const lookupCache = new Map();
+    const fileRules = new Map();
 
     return function createAccumulator(block: any, keywordLineText = ''): IdentityAccumulator {
         const rawToken = String(block?.rawKeyword || block?.keyword || keywordLineText || '');
@@ -508,6 +519,7 @@ function createKeywordIdentityAccumulatorFactory(options: { schema?: any } = {})
         return createKeywordIdentityAccumulator(keyword, {
             schema,
             lookup: lookupCache.get(keyword),
+            fileRules,
             longFormat: inputFormat === 'long',
             percentFormat: inputFormat === 'i10',
         });

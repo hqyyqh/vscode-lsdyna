@@ -163,6 +163,11 @@ export type KeywordOptionPreview = {
     };
 };
 
+export type KeywordOptionsGuideCue = {
+    target: 'option-id' | 'field-SF' | 'apply';
+    text: string;
+};
+
 export type KeywordOptionsViewState = {
     manualConditions?: Array<{ id: string; condition: string | null; fields: string[]; applicability: string;
         cards: string[]; summaries: Array<string | { english: string; localized?: string | null }>; evidence: Array<{ evidenceId: string; page: number; ruleId: string }>;
@@ -198,6 +203,7 @@ export type KeywordOptionsViewState = {
     preview: KeywordOptionPreview | null;
     hasDrafts: boolean;
     canApply: boolean;
+    guideCue?: KeywordOptionsGuideCue | null;
     message: string;
     labels: {
         selectorReload: string;

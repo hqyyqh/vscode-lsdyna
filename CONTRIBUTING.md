@@ -59,9 +59,9 @@ the built-in host's existing VS Code process.
 
 ## Development and data / 开发与数据
 
-See [public source checks](docs/public-source-boundary.md) for build and verification commands, and [keyword data](keywords/README.md) before changing generated data. Do not edit generated runtime data directly.
+Run `npm run check:contracts` and `npm run data:check` after building. Before changing generated data, read [keyword data](keywords/README.md). Do not edit generated runtime data directly.
 
-构建与验证命令见[公开源码检查](docs/public-source-boundary.md)；修改生成数据前阅读[关键字数据说明](keywords/README.md)，不要直接编辑生成的运行时数据。
+构建后运行 `npm run check:contracts` 和 `npm run data:check`。修改生成数据前阅读[关键字数据说明](keywords/README.md)，不要直接编辑生成的运行时数据。
 
 ## Platform packages / 平台安装包
 

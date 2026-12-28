@@ -7,6 +7,7 @@ const { scanRegistryReferenceOccurrencesFromFileIndex } = require('../references
 const { readBlockText, readBlockHeaderText, createBlockReadWindow } = require('./blockReader');
 const { SCANNER_VERSION, throwIfCancellationRequested, isMeshKeyword } = require('./scannerContracts');
 const { scanKeywordSkeletonFromFile } = require('./keywordSkeletonScanner');
+const { createByteFormatScanner } = require('../diagnostics/lightweightFormatScanner');
 const { createKeywordIdentityAccumulatorFactory } = require('../keywordDisplayIdentity');
 const { isDeckHeader, globalInputFormatFromKeywordLine } = require('../parser/inputFormat');
 type FileIndexBuildOptions = {
@@ -62,15 +63,26 @@ function fileStructureOptionsKey(options: FileIndexBuildOptions = {}) {
 // Any possible Include directive needs the ordinary parser (including comments and mixed case).
 async function mayContainInclude(filePath: string, options: FileIndexBuildOptions) {
     const stream = fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 });
-    let tail = '', leadingBytes = 0;
+    let tail = '', leadingBytes = 0, firstChunk = true;
     try {
         for await (const chunk of stream) {
             throwIfCancellationRequested(options.cancellationToken);
             if (options.needsFullStructure?.()) return true;
+            if (firstChunk) {
+                firstChunk = false;
+                if (chunk.length >= 3 && chunk[0] === 0xef && chunk[1] === 0xbb && chunk[2] === 0xbf) return true;
+                if (chunk.subarray(0, 256).includes(0xc2)) return true;
+            }
+            if (chunk.includes(0x09)) return true;
+            // A column-one $ is common in exports. Only indented candidates need full parsing.
+            for (let pos = chunk.indexOf(36); pos >= 0; pos = chunk.indexOf(36, pos + 1)) {
+                if ((pos ? chunk[pos - 1] : tail.charCodeAt(tail.length - 1)) === 32) return true;
+            }
             // Numeric mesh data usually contains no asterisk. Decode only a token-sized window.
             const boundary = tail + chunk.toString('latin1', 0, 7);
-            if (/\*include|\*[^\n]{0,6}[^\x00-\x7f]/i.test(boundary)) return true;
+            if (/[ \xa0]\*|\*include|\*[^\n]{0,6}[^\x00-\x7f]/i.test(boundary)) return true;
             for (let star = chunk.indexOf(42); star >= 0; star = chunk.indexOf(42, star + 1)) {
+                if (star && (chunk[star - 1] === 32 || chunk[star - 1] === 0xa0)) return true;
                 const token = chunk.toString('latin1', star, star + 8);
                 if (token.toUpperCase() === '*INCLUDE' || /[^\x00-\x7f]/.test(token)) return true;
             }
@@ -105,17 +117,23 @@ async function collectNativeReadEvents(keywordBlocks, read) {
     return nativeReadEvents;
 }
 
+function emptyIncludeGraphStructure(filePath, stat, options, startedAt) {
+    return {
+        filePath, size: stat.size, mtimeMs: stat.mtimeMs, scannerVersion: SCANNER_VERSION,
+        structureOptionsKey: fileStructureOptionsKey(options), keywordBlocks: [], includeEntries: [],
+        pathEntries: [], searchPaths: [require('node:path').dirname(filePath)], parameterEvents: [],
+        nativeReadEvents: [], structuralMetadataBytes: 0,
+        scanStats: { mode: 'include-graph', decodedLineCount: 0, keywordCount: 0, durationMs: Date.now() - startedAt },
+    };
+}
+
 async function buildFileStructure(filePath, options: FileIndexBuildOptions = {}) {
     throwIfCancellationRequested(options.cancellationToken);
     const startedAt = Date.now();
     const stat = options.liveSource?.signature || await fs.promises.stat(filePath);
     if (options.includeGraphOnly && !options.liveSource && stat.size >= 1024 * 1024 &&
         !await mayContainInclude(filePath, options)) {
-        return { filePath, size: stat.size, mtimeMs: stat.mtimeMs, scannerVersion: SCANNER_VERSION,
-            structureOptionsKey: fileStructureOptionsKey(options), keywordBlocks: [], includeEntries: [],
-            pathEntries: [], searchPaths: [require('node:path').dirname(filePath)], parameterEvents: [],
-            nativeReadEvents: [], structuralMetadataBytes: 0,
-            scanStats: { mode: 'include-graph', decodedLineCount: 0, keywordCount: 0, durationMs: Date.now() - startedAt } };
+        return emptyIncludeGraphStructure(filePath, stat, options, startedAt);
     }
     const largeFileThresholdBytes = options.largeFileThresholdBytes ?? LARGE_FILE_THRESHOLD_BYTES;
     const collectLargeFileLineMap = !options.liveSource && stat.size >= largeFileThresholdBytes;
@@ -131,8 +149,10 @@ async function buildFileStructure(filePath, options: FileIndexBuildOptions = {})
         cancellationToken: options.cancellationToken,
     };
     let ended = false;
+    const formatScanner = options.liveSource?.keywordBlocks ? undefined : createByteFormatScanner();
     const physicalBlocks = options.liveSource?.keywordBlocks || await scanKeywordSkeletonFromFile(filePath, {
         ...options,
+        formatScanner,
         onBlock: (block, complete) => {
             if (collectLargeFileLineMap && complete) closedBlocks.push(block);
             if (ended) return;
@@ -186,6 +206,7 @@ async function buildFileStructure(filePath, options: FileIndexBuildOptions = {})
         const includeResult = await collectIncludeDirectivesFromKeywordBlocks(filePath, keywordBlocks, block => read(block), { cancellationToken: options.cancellationToken });
         const parameterEvents = await scanParameterEventsFromFileIndex({ filePath, keywordBlocks }, block => read(block), { cancellationToken: options.cancellationToken });
         const nativeReadEvents = await collectNativeReadEvents(keywordBlocks, read);
+        const formatSummary = formatScanner?.finish();
         return {
             filePath,
             ...(options.liveSource ? { documentVersion: stat.documentVersion, documentRevision: stat.sourceRevision } : {}),
@@ -194,6 +215,8 @@ async function buildFileStructure(filePath, options: FileIndexBuildOptions = {})
             scannerVersion: SCANNER_VERSION,
             structureOptionsKey: fileStructureOptionsKey(options),
             keywordBlocks,
+            ...(formatSummary?.issues.length ? { formatIssues: formatSummary.issues } : {}),
+            ...(formatSummary?.omittedCount ? { formatIssuesOmitted: formatSummary.omittedCount } : {}),
             ...(collectLargeFileLineMap ? {
                 largeFileLineMap: {
                     stride: LARGE_FILE_LINE_MAP_STRIDE,
@@ -274,6 +297,8 @@ async function completeFileIndex(structure, options: FileIndexBuildOptions = {})
         return { filePath: structure.filePath, size: structure.size, mtimeMs: structure.mtimeMs,
             scannerVersion: structure.scannerVersion, structureOptionsKey: structure.structureOptionsKey, excludeMeshEntities: options.excludeMeshEntities === true, keywordBlocks: structure.keywordBlocks,
             ...(structure.largeFileLineMap ? { largeFileLineMap: structure.largeFileLineMap } : {}),
+            ...(structure.formatIssues?.length ? { formatIssues: structure.formatIssues } : {}),
+            ...(structure.formatIssuesOmitted ? { formatIssuesOmitted: structure.formatIssuesOmitted } : {}),
             referenceDefinitions, registryReferences, parameterEvents: structure.parameterEvents,
             nativeReadEvents: structure.nativeReadEvents,
             includeEntries: structure.includeEntries, searchPaths: structure.searchPaths,

@@ -98,8 +98,8 @@ function createLineReaderCollector(options: BlockScannerOptions = {}) {
 
         if (currentBlock && typeof options.createBlockSummaryAccumulator === 'function') {
             const trimmed = String(line || '').trimStart();
-            if (trimmed && !trimmed.startsWith('$')) {
-                currentBlock.dataLineCount = (currentBlock.dataLineCount || 0) + 1;
+            if (!trimmed.startsWith('$')) {
+                if (trimmed) currentBlock.dataLineCount = (currentBlock.dataLineCount || 0) + 1;
                 try {
                     const captured = currentSummaryAccumulator?.acceptLine?.(line);
                     if (captured === true) currentBlock.displaySourceEndLine = lineIndex;

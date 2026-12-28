@@ -29,6 +29,10 @@ type KeywordSkeletonScanOptions = {
     onLineStart?: (line: number, byteOffset: number) => void;
     onBlock?: (block: any, complete: boolean) => void;
     onYield?: () => Promise<void>;
+    formatScanner?: {
+        acceptLineBuffer: (lineBuffer: Buffer, line: number, chunkHasTab?: boolean, pgpActive?: boolean) => void;
+        acceptMeshFastRow: (buf: Uint8Array, start: number, end: number, line: number, chunkHasTab: boolean, chunkHasParam: boolean) => void;
+    };
 };
 
 const DEFAULT_SCAN_YIELD_INTERVAL = 1000;
@@ -81,7 +85,7 @@ function closePreviousBlock(blocks, nextStartOffset, nextStartLine) {
     previous.endLine = Math.max(previous.startLine, nextStartLine - 1);
 }
 
-function isDataLine(lineBuffer) {
+function recordKind(lineBuffer) {
     let index = 0;
     while (
         index < lineBuffer.length
@@ -89,7 +93,7 @@ function isDataLine(lineBuffer) {
     ) {
         index++;
     }
-    return index < lineBuffer.length && lineBuffer[index] !== 0x24;
+    return index === lineBuffer.length ? 'blank' : lineBuffer[index] === 0x24 ? 'comment' : 'data';
 }
 
 // Sparse mesh hits retain the original data ordinal for fixed-width card resolution.
@@ -146,6 +150,17 @@ function startBlock(filePath, parsed, startOffset, lineBuffer, currentLine, size
     };
 }
 
+function finalizeBlockSummary(block, accumulator) {
+    if (!block || !accumulator) return;
+    try {
+        if (typeof accumulator.finish === 'function') {
+            block.displayIdentity = accumulator.finish({ dataLineCount: block.dataLineCount || 0 });
+        }
+    } catch (_error) {
+        // Display metadata is best-effort and must never make structural indexing fail.
+    }
+}
+
 async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonScanOptions = {}) {
     throwIfCancellationRequested(options.cancellationToken);
     const stat = await fs.promises.stat(filePath);
@@ -169,26 +184,18 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
     let opaqueActive = false;
 
     function finishCurrentSummary() {
-        if (!currentBlockOpen) return;
-        const block = blocks[blocks.length - 1];
-        if (!block || !currentSummaryAccumulator) return;
-        try {
-            if (typeof currentSummaryAccumulator.finish === 'function') {
-                block.displayIdentity = currentSummaryAccumulator.finish({
-                    dataLineCount: block.dataLineCount || 0,
-                });
-            }
-        } catch (_error) {
-            // Display metadata is best-effort and must never make structural indexing fail.
-        }
+        if (currentBlockOpen) finalizeBlockSummary(blocks[blocks.length - 1], currentSummaryAccumulator);
         currentSummaryAccumulator = null;
     }
 
     let chunkHasParameters = true;
+    let chunkHasTab = false;
+    const formatScanner = options.formatScanner;
     function processLine(lineBuffer, startOffset, currentLine) {
         options.onLineStart?.(currentLine, startOffset);
         options.onNonMeshLine?.(lineBuffer, currentLine);
         const pgp = encrypted(lineBuffer);
+        formatScanner?.acceptLineBuffer(lineBuffer, currentLine, chunkHasTab, pgp);
         if (pgp) {
             // Sparse rename decks need both boundaries, never the payload.
             if (options.onParameterLine && pgpMarker(lineBuffer)) options.onParameterLine(currentLine, lineBuffer);
@@ -214,9 +221,12 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
             if (!mesh && chunkHasParameters && activeBlock && (lineBuffer.includes(0x26) || lineBuffer.includes(0x3c)))
                 activeBlock.parameterCandidates = true;
             const block = currentBlockOpen ? blocks[blocks.length - 1] : null;
-            if (block && isDataLine(lineBuffer)) {
+            const kind = block && recordKind(lineBuffer);
+            if (kind === 'data') {
                 block.dataLineCount = (block.dataLineCount || 0) + 1;
                 if (mesh && chunkHasParameters) meshHit(block, lineBuffer, currentLine, startOffset, options, budget);
+            }
+            if (kind === 'data' || (kind === 'blank' && currentSummaryAccumulator && !currentSummaryAccumulator.isCaptureComplete?.())) {
                 try {
                     const captured = currentSummaryAccumulator?.acceptLine?.(lineBuffer);
                     if (captured === true) block.displaySourceEndLine = currentLine;
@@ -258,6 +268,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
             if (!absoluteOffset) options.onFirstChunk?.(chunk.subarray(0,65536));
             const combined = remainder.length > 0 ? Buffer.concat([remainder, chunk]) : chunk;
             chunkHasParameters = combined.includes(0x26) || combined.includes(0x3c) || combined.includes(0x5e);
+            chunkHasTab = formatScanner ? combined.includes(0x09) : false;
             if (options.onParameterLine && (combined.includes(0) || combined.includes(13) && /\r(?!\n|$)/.test(combined.toString('latin1'))))
                 throw new Error('Unsupported line encoding');
             const combinedStartOffset = absoluteOffset - remainder.length;
@@ -277,6 +288,7 @@ async function scanKeywordSkeletonFromFile(filePath, options: KeywordSkeletonSca
                     options.onLineStart?.(lineIndex, startOffset);
                     block.dataLineCount++;
                     if (chunkHasParameters) meshHit(block, combined.subarray(offset, nextNewLine), lineIndex, startOffset, options, budget);
+                    formatScanner?.acceptMeshFastRow(combined, offset, nextNewLine, lineIndex, chunkHasTab, chunkHasParameters);
                 } else {
                     processLine(combined.subarray(offset, nextNewLine), startOffset, lineIndex);
                 }

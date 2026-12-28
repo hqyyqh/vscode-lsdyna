@@ -209,3 +209,27 @@ describe('sidebar commands', () => {
         }
     });
 });
+
+describe('tracked help source paths', () => {
+    it('allows help drafts and site config while rejecting generated site outputs', () => {
+        const errors = [];
+        validateTrackedPaths([
+            'docs/user-guide/zh/index.md',
+            'docs/user-guide/assets/shared/scope.svg',
+            'docs/site/package.json',
+            'docs/site/.vitepress/config.mts',
+            'docs/site/.vitepress/cache/deps.json',
+            'docs/site/.vitepress/dist/index.html',
+            'docs/site/node_modules/vitepress/index.js',
+            'docs/plans/dynasense-help-plan.md',
+            'docs/notes.md',
+        ], errors);
+        assert.deepEqual(errors, [
+            'process artifact must not be tracked: docs/site/.vitepress/cache/deps.json',
+            'process artifact must not be tracked: docs/site/.vitepress/dist/index.html',
+            'process artifact must not be tracked: docs/site/node_modules/vitepress/index.js',
+            'process artifact must not be tracked: docs/plans/dynasense-help-plan.md',
+            'process artifact must not be tracked: docs/notes.md',
+        ]);
+    });
+});

@@ -41,6 +41,7 @@ DATA_REGENERATION.md
 release-audit/
 out/**
 !out/extension.js
+!out/client/learn/examples.json
 !out/{client,core,manual,platform,server,shared,worker}/**/*.js
 !out/{core,manual,platform,server,shared,worker}/**/*.json
 !out/client/icons/[a-z]*-{file,product}.json

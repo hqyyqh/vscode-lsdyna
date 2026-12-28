@@ -437,6 +437,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
     const toggleDetailLabel = showingConditions
         ? (isZh ? (helpCollapsed ? '展开卡片条件' : '折叠卡片条件') : (helpCollapsed ? 'Expand card conditions' : 'Collapse card conditions'))
         : (isZh ? (helpCollapsed ? '展开字段帮助' : '折叠字段帮助') : (helpCollapsed ? 'Expand field help' : 'Collapse field help'));
+    const cue = state.guideCue;
 
     return <main aria-busy={busy}>
         <header>
@@ -537,9 +538,9 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                 {(state.controls || []).filter(control => control.visible && control.kind !== 'field').map(control => {
                     const isSelector = control.kind === 'selector';
                     const isActive = isSelector && control.value != null && control.value !== '';
-                    return <div className={`dimension ${isSelector ? 'tagSelect' : ''} ${isSelector ? (isActive ? 'active' : 'inactive') : ''}`} key={control.controlId} title={control.reason}>
+                    return <div className={`dimension ${isSelector ? 'tagSelect' : ''} ${isSelector ? (isActive ? 'active' : 'inactive') : ''}${cue?.target === 'option-id' && /^id$/i.test(control.label) ? ' guideCheckSpotlight' : ''}`} key={control.controlId} title={control.reason}>
                         {control.kind === 'boolean' ?
-                                <label className="dynamicToggle" title={control.label}>
+                                <label className={`dynamicToggle${cue?.target === 'option-id' && /^id$/i.test(control.label) ? ' guideCheckSpotlight' : ''}`} title={control.label}>
                                     <input type="checkbox" checked={control.value === true} disabled={busy || state.status === 'stale' || !control.enabled}
                                         onChange={event => {
                                             const value = event.target.checked;
@@ -564,6 +565,10 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                     </div>;
                 })}
             </div>
+            {cue?.target === 'option-id' && <div className="guideCue cueOptionTitle" role="status">
+                <span className="guideCueArrowUp" aria-hidden="true" />
+                <span>{cue.text}</span>
+            </div>}
         </section>}
         {(state.postChoices || []).length > 1 && !(state.controls || []).some(control => control.kind === 'selector') &&
         <section className="options">
@@ -600,6 +605,10 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
         </section>}
         </details>}
         {visibleCards.length > 0 && <>
+            {cue?.target === 'field-SF' && <div className="guideCue cueFieldSF" role="status">
+                <span>{cue.text}</span>
+                <span className="guideCueArrow" aria-hidden="true" />
+            </div>}
             <div className="editorLayout" ref={cardViewport} tabIndex={0} aria-label={isZh ? '卡片字段浏览区域' : 'Card field browser'}
                 onFocusCapture={event => revealField((event.target as HTMLElement).closest<HTMLElement>('.field'))}>
             <section className="cards" aria-label={isZh ? '卡片与字段' : 'Cards and fields'}>
@@ -617,7 +626,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                             <div className="cardScroller">
                                 <div className="fieldGrid">
                                     {visibleFields.map(field => <label
-                                        className={`field${field.width >= 80 ? ' fullCard' : ''}${!field.editable ? ' disabled' : ''}${field.fieldId === selectedFieldId ? ' helpSelected' : ''}`}
+                                        className={`field${field.width >= 80 ? ' fullCard' : ''}${!field.editable ? ' disabled' : ''}${field.fieldId === selectedFieldId ? ' helpSelected' : ''}${cue?.target === 'field-SF' && field.name === 'SF' ? ' guideSpotlight' : ''}`}
                                         data-field-id={field.fieldId}
                                         style={{
                                             gridColumn: `${field.position + 1} / span ${field.width}`,
@@ -667,6 +676,10 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
             ? `${state.locale === 'zh' ? '字段帮助：' : 'Field help: '}${selectedField.name}` : ''}</span>
         {helpSelectionMessage && <p className="message" role="status">{helpSelectionMessage}</p>}
         {(selectedField || conditions.length > 0 || state.hasDrafts || localDraftCount > 0 || state.canApply) && <section className="detailsDock" aria-label={isZh ? '字段与卡片详情' : 'Field and card details'}>
+        {cue?.target === 'apply' && <div className="guideCue cueApply" role="status">
+            <span>{cue.text}</span>
+            <span className="guideCueArrow" aria-hidden="true" />
+        </div>}
         <div className="detailsToolbar">
             <div className="detailTopics" role="group" aria-label={isZh ? '详情内容' : 'Detail content'}>
                 <button className={!showingConditions ? 'selected' : ''} aria-pressed={!showingConditions}
@@ -686,7 +699,7 @@ export function KeywordOptionsApp({ transport }: { transport: KeywordOptionsTran
                         title={isZh ? '还原' : 'Reset'} aria-label={isZh ? '还原所有修改' : 'Reset all changes'}
                         onMouseDown={event => event.preventDefault()} onClick={() => void reset()}>{isZh ? '还原' : 'Reset'}</button>}
                 {(state.hasDrafts || localDraftCount > 0 || state.canApply) &&
-                    <button className="iconButton toolbarTextAction primaryText" disabled={busy || ['stale', 'error'].includes(state.status) || (!state.canApply && localDraftCount === 0)}
+                    <button className={`iconButton toolbarTextAction primaryText${cue?.target === 'apply' ? ' guideSpotlight' : ''}`} disabled={busy || ['stale', 'error'].includes(state.status) || (!state.canApply && localDraftCount === 0)}
                         onMouseDown={event => event.preventDefault()} onClick={() => void apply()}>{state.status === 'applying'
                             ? (isZh ? '应用中…' : 'Applying…') : (isZh ? '应用' : 'Apply')}</button>}
                 {(showingConditions ? conditionsHasEnglish : hasEnglish) && <button type="button" className="fieldHelpLangToggle"

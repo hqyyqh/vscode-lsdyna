@@ -12,13 +12,13 @@ import { handleEnterIndentationRemoval, isVimEnabledInWindow, lineFormattingStat
 import { applyLegacyLanguage, workspaceDeckPatterns } from '../services/deckFiles';
 import { updateDocumentPresentationAfterChange } from './presentation/documentLinks';
 import { resolveEntityReferenceCursorEditor } from './navigation/entityQueries';
-import { documentPresentationCache, entityBudget, getExtensionPath, getFieldData, includeDirectiveCache, isLsdynaFile, keywordHelpState, setFileIndexForTesting, startLanguageServer, workspaceState } from './workspace';
+import { documentPresentationCache, entityBudget, getExtensionPath, getFieldData, hoverActionsState, includeDirectiveCache, isLsdynaFile, keywordHelpState, setFileIndexForTesting, startLanguageServer, workspaceState } from './workspace';
 import { getCardInfoForDocumentLineWithSuggest } from './hover/hoverActions';
 import { getLsdynaConfigurationValue } from './configuration';
 import { analyzeKeywordStructureForDocument, keywordStructureAnalysisCache } from './diagnostics/structureAnalysis';
 import { keywordStructureDefiniteLabel } from './diagnostics/keywordStructure';
 import { cardCellCompositions, isDocumentStillOpenInTextTab } from './editing/cellNavigation';
-import { chooseKeywordOptionsForEditor, updateDocumentDiagnostics } from './diagnostics/includeDiagnostics';
+import { chooseKeywordOptionsForEditor, clearDocumentDiagnostics, updateDocumentDiagnostics } from './diagnostics/includeDiagnostics';
 import { resolveManualPackRoot } from './hover/manualContext';
 import { clearSumatraPathCache } from './presentation/manualReader';
 import { planOfficialFieldChoicesForDocument } from './editing/cardMaintenance';
@@ -247,9 +247,8 @@ async function activate(context) {
         views.largeFileViewerProvider?.refreshUiLanguage();
         refreshKeywordOptionsProductView();
         ManualReaderPanel.refreshUiLanguage();
-        if (healthService) {
-            healthService.invalidate();
-        }
+        hoverActionsState.projectDiagnosticStoreRef?.refresh?.();
+        if (healthService) healthService.invalidate();
         return true;
     }
 
@@ -353,11 +352,26 @@ async function activate(context) {
     ({ keywordOptionsWebviewProvider, refreshKeywordOptionsProductView } = registerKeywordManager({ context, logDebug }));
 
     await new Promise(resolve => setTimeout(resolve, 0));
-    const { selectProject, includeTreeProvider, keywordIndexProvider } = await registerProjectLifecycle({
+    const { selectProject, includeTreeProvider, keywordIndexProvider, entityReferenceProvider } = await registerProjectLifecycle({
         context, indexClient, logDebug, lastEntityReferenceCursorEditor, keywordOptionsWebviewProvider,
         columnGuides, getJumpPulseController: () => jumpPulseController,
         refreshActiveIncludeDecorations: () => refreshActiveIncludeDecorations(), views,
     });
+    let learn;
+    const openLearn = async (restore = false, action?: unknown) => {
+        const { LearningCenter } = await import('../learn/center');
+        learn ??= new LearningCenter(
+            context, includeTreeProvider, entityReferenceProvider, keywordOptionsWebviewProvider,
+            views.includeTreeView, views.entityReferencesWebviewProvider, keywordIndexProvider,
+            () => manualPackManager.hasPack(resolveManualPackRoot(context)),
+        );
+        return learn.open(restore, typeof action === 'string' ? action : undefined);
+    };
+    context.subscriptions.push(vscode.commands.registerCommand('extension.dynasenseLearn', (action?: unknown) => openLearn(false, action)),
+        { dispose: () => learn?.dispose() });
+    if (/^DynaSense-T-[0-9a-f]{32}$/.test(vscode.workspace.workspaceFolders?.[0]?.name || '')) {
+        void openLearn(true).catch(error => console.warn('DynaSense Learn', error));
+    }
     registerManualCommands({
         context,
         manualPackManager,
@@ -405,7 +419,7 @@ async function activate(context) {
             keywordStructureAnalysisCache.delete(doc);
             keywordSchema.clearFieldContextCache(doc);
             releaseLiveFileIndexForClosedDocument(doc);
-            diagnostics.delete(doc.uri);
+            clearDocumentDiagnostics(doc, diagnostics);
         })
     );
     vscode.workspace.textDocuments.forEach(updateDiagnostics);

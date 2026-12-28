@@ -16,6 +16,8 @@
         "vscode": "^1.100.0"
     },
     "activationEvents": [
+        "workspaceContains:.dynasense-learn",
+        "onCommand:extension.dynasenseLearn",
         "onCommand:extension.entityReferences.cancel",
         "onCommand:extension.cancelIncludeScan",
         "onCommand:extension.cancelKeywordScan",
@@ -135,7 +137,7 @@
         "Programming Languages"
     ],
     "scripts": {
-        "compile": "tsc -p . && node scripts/build/icon-themes.cjs && npm run build:runtime-data",
+        "compile": "tsc -p . && node scripts/build/learn.cjs && node scripts/build/icon-themes.cjs && npm run build:runtime-data",
         "build:field-help-delta": "node scripts/build/generate-field-help-zh-delta.cjs",
         "check:contracts": "npm run check:architecture && node scripts/release/validate-public-source-contracts.cjs",
         "check:field-data-zh": "python scripts/build/keywords/validate_field_data_translation.py --check-content && python scripts/build/keywords/audit_field_data_quality.py",
@@ -208,6 +210,27 @@
         "vscode-messenger-webview": "^0.6.1"
     },
     "contributes": {
+        "walkthroughs": [
+            {
+                "id": "learn",
+                "title": "%learn.title%",
+                "description": "%learn.description%",
+                "steps": [
+                    {
+                        "id": "openLearn",
+                        "title": "%learn.title%",
+                        "description": "%learn.link%",
+                        "media": {
+                            "image": "images/extension-icon.png",
+                            "altText": "DynaSense"
+                        },
+                        "completionEvents": [
+                            "onCommand:extension.dynasenseLearn"
+                        ]
+                    }
+                ]
+            }
+        ],
         "colors": [
             {
                 "id": "lsdyna.changeMarks.unsaved",
@@ -462,6 +485,11 @@
             }
         ],
         "commands": [
+            {
+                "command": "extension.dynasenseLearn",
+                "title": "%learn.title%",
+                "category": "DynaSense"
+            },
             {
                 "command": "extension.parameterTree.search",
                 "title": "%commands.parameterTree.search.title%",
@@ -1737,6 +1765,11 @@
                 }
             ],
             "view/title": [
+                {
+                    "command": "extension.dynasenseLearn",
+                    "when": "view == lsdynaIncludeTree",
+                    "group": "learn"
+                },
                 {
                     "command": "extension.parameterTree.search",
                     "when": "view == lsdynaParameters",

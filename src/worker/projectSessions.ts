@@ -23,6 +23,8 @@ export type Entry = {
     flushing?: Promise<void>; committed: number; heartbeat?: ReturnType<typeof setInterval>;
 };
 
+const formatFields = (index: any) => ({ ...(index?.formatIssues?.length ? { formatIssues: index.formatIssues } : {}),
+    ...(index?.formatIssuesOmitted ? { formatIssuesOmitted: index.formatIssuesOmitted } : {}) });
 /** Worker-owned structure sessions. Only requested, bounded projections cross the worker boundary. */
 export class ProjectSessions {
     private entries = new Map<string, Entry>();
@@ -92,13 +94,12 @@ export class ProjectSessions {
 
     private async file(entry: Entry, event: any) {
         const { filePath, fileIndex, graph } = event;
-        const metadataBytes = estimateMemorySize({
-            parameterEvents: fileIndex.parameterEvents, nativeReadEvents: fileIndex.nativeReadEvents,
-            largeFileLineMap: fileIndex.largeFileLineMap, includeEntries: fileIndex.includeEntries,
-            pathEntries: fileIndex.pathEntries, searchPaths: fileIndex.searchPaths,
-        }, this.maxBytes * 4);
+        const metadataBytes = estimateMemorySize({ parameterEvents: fileIndex.parameterEvents,
+            nativeReadEvents: fileIndex.nativeReadEvents, largeFileLineMap: fileIndex.largeFileLineMap,
+            includeEntries: fileIndex.includeEntries, pathEntries: fileIndex.pathEntries,
+            searchPaths: fileIndex.searchPaths, formatIssues: fileIndex.formatIssues }, this.maxBytes * 4);
         this.publish(entry, `file:${filePath}`, { type: 'file', filePath, state: 'complete', revision: fileIndex.sourceRevision,
-            size: Number.isInteger(fileIndex.documentVersion) ? undefined : fileIndex.size }, metadataBytes);
+            size: Number.isInteger(fileIndex.documentVersion) ? undefined : fileIndex.size, ...formatFields(fileIndex) }, metadataBytes);
         for (const block of entry.includeGraphOnly ? [] : fileIndex.keywordBlocks || []) {
             this.block(entry, block, true);
             if (entry.store && entry.bytes >= Math.min(this.maxBytes / 4, 512 * 1024)) await this.flush(entry);
@@ -584,10 +585,9 @@ export class ProjectSessions {
                 return { state: 'incomplete', reason: 'large-file-line-map-unavailable' };
             }
             const header = { state: partial ? 'scanning' : 'complete', lease: handle.lease, generation: handle.generation,
-                scannedBytes: partial ? index.scannedBytes : index.size,
-                confirmedThroughLine: index.keywordBlocks?.at(-1)?.endLine ?? -1,
-                size: index.size, mtimeMs: index.mtimeMs, scannerVersion: index.scannerVersion,
-                lineCount: index.largeFileLineMap.lineCount };
+                scannedBytes: partial ? index.scannedBytes : index.size, confirmedThroughLine: index.keywordBlocks?.at(-1)?.endLine ?? -1,
+                size: index.size, mtimeMs: index.mtimeMs, scannerVersion: index.scannerVersion, lineCount: index.largeFileLineMap.lineCount,
+                ...(!partial ? formatFields(index) : {}) };
             if (request.action === 'file-view-open' || request.mode === 'progress') return header;
             if (partial && request.mode !== 'window') return { state: 'scanning' };
             const anchor = Math.max(0, Math.min(index.largeFileLineMap.lineCount - 1, Number(request.line) || 0));

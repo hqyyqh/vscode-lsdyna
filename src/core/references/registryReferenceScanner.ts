@@ -1,3 +1,4 @@
+import { requiredPrefixCardCount } from '../parser/leadingCards';
 import { normalizeKeyword, lsppReferenceRecordsForKeyword, lsppBlockedRecordsForKeyword,
     getCatalogFieldReferenceInfo, nativeReferenceCoversField, relationNamespaces } from './nativeFieldReferenceInfo';
 const {
@@ -23,21 +24,18 @@ const {
 const DEFAULT_MAX_REFERENCE_OCCURRENCES = 50_000;
 const DEFAULT_MAX_VALUE_DOMAIN_OCCURRENCES = 100_000;
 
-function splitLines(text) {
-    return String(text || '').split(/\r\n|\r|\n/);
-}
-
 function activeDataEntries(block, text) {
-    const lines = splitLines(text);
+    const lines = String(text || '').split(/\r\n|\r|\n/);
     const entries = [];
     let pendingBlanks = [];
+    let prefix: number | undefined;
     for (let offset = 1; offset < lines.length; offset++) {
         const source = lines[offset];
         const trimmed = source.trim();
         if (trimmed.startsWith('$')) continue;
         if (source[0] === '*') break;
         if (!trimmed) {
-            if (entries.length > 0) {
+            if (entries.length || (prefix ??= requiredPrefixCardCount(normalizeKeyword(block.keyword || lines[0])))) {
                 pendingBlanks.push({ text: source, lineIndex: (block.startLine || 0) + offset });
             }
             continue;

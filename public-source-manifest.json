@@ -69,6 +69,7 @@
       "test/client/keywordStructureDiagnostics.test.js",
       "test/client/largeFileViewerEdits.test.js",
       "test/client/largeFileViewerIndexContract.test.js",
+      "test/client/learn.test.js",
       "test/client/lsdynaNavigation.test.js",
       "test/client/managerScanSource.test.js",
       "test/client/nativeRulePrecedence.test.js",
@@ -128,6 +129,7 @@
       "test/core/compactHover.test.js",
       "test/core/completion/fieldComment.test.js",
       "test/core/completion/includePathCompletion.test.js",
+      "test/core/diagnostics/lightweightFormatScanner.test.js",
       "test/core/edit/cardCellModel.test.js",
       "test/core/edit/cardLayoutDangerousInput.test.js",
       "test/core/edit/cardLayoutSafety.test.js",
@@ -474,19 +476,19 @@
     {
       "path": ".vscodeignore",
       "role": "editable-source",
-      "sha256": "b671290be0049eb178752a3f8d6b4e95525aa28b826c64838b673a29d2eb93c3",
+      "sha256": "60dfecbca26f0a46e5f0ec4b8e0f9b5a00f59d922b853682dd428373a82f912d",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "CHANGELOG.md",
       "role": "editable-source",
-      "sha256": "446ccd3b299e3fd6d5c3c08b83ee36c070e38dcc22bb652a8275b87140d85405",
+      "sha256": "6d74bee97845930382df2db194295c750ba95095ef6eebad911c6c8f3eb1198d",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "CONTRIBUTING.md",
       "role": "editable-source",
-      "sha256": "d39575376a52aebcc58e7342dc47985b5680cee62624b9d18b4a76973126d3a4",
+      "sha256": "23650d6311f78fd8f15cbc3e826ba909f8e76c99ecb2792b1ac2989401976066",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -506,18 +508,6 @@
       "role": "editable-source",
       "sha256": "de67fb75550b56e8dea75ee8af21e50e0089ae285a1436675aff197090dff023",
       "reason": "editable-product-source-or-resource"
-    },
-    {
-      "path": "docs/field-data-zh-translation-guide.md",
-      "role": "editable-source",
-      "sha256": "bd9084c5c5ab8416e2dfd26a366479ea8abfec57e6d3e13a88e840e1d17fe871",
-      "reason": "language-and-terminology-contract"
-    },
-    {
-      "path": "docs/public-source-boundary.md",
-      "role": "editable-source",
-      "sha256": "9f07125a5422f09bb11b358e6d646d709fbb0f2d8df3046bf0b2533e178ad178",
-      "reason": "public-source-maintenance-contract"
     },
     {
       "path": "images/Example.gif",
@@ -840,7 +830,7 @@
     {
       "path": "keywords/provenance/current-data.json",
       "role": "generated-artifact",
-      "sha256": "ef4270f4638e30b0a18a2f8d07b97cc91e44d8f0998945e6bd81e741abde076c",
+      "sha256": "143b02051c94cdff2ebfd4a4e5eaa5c0f9a89039d84d4e3b3467cd87362624ca",
       "reason": "final-data-or-product-language-check"
     },
     {
@@ -2598,19 +2588,19 @@
     {
       "path": "package.json",
       "role": "editable-source",
-      "sha256": "d84657397e1a288375b3e402e23b3e3fc3a3f38e4d96a34df2019c215615612d",
+      "sha256": "9d38d1b742697a2f7d5ed5c911f4ba692bfb7f4ed00b4ef5095f52e2e1c26447",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "package.nls.json",
       "role": "editable-source",
-      "sha256": "6c9e09e9f15ed0660d57bb23cd44d5391b4921e7a713227c4cf058cdee34cc44",
+      "sha256": "a18c43f944e3012d08e09eb0ead2ce4ab69ed1f7f823eadf8a8751edd0f0e124",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "package.nls.zh-cn.json",
       "role": "editable-source",
-      "sha256": "73cff2d44f87653b54d262e64fceb6cb4fb4655b9c407be77d8aae1542726ba3",
+      "sha256": "b40ac596164e8769cd6bba56d83cbc8c5b8659c717ca2bb264cb863386c26bb8",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -2788,6 +2778,12 @@
       "reason": "public-product-language-check"
     },
     {
+      "path": "scripts/build/learn.cjs",
+      "role": "editable-source",
+      "sha256": "dde37e42f037edd5aeef28c672895310447625072f1a884ad10d2596f72423c7",
+      "reason": "public-contribution"
+    },
+    {
       "path": "scripts/build/publish-files.cjs",
       "role": "editable-source",
       "sha256": "1de6b7c92f31475600cdaaebb14b2ed165f3dbd3c6c9f59d9cbf962fab12f023",
@@ -2934,7 +2930,7 @@
     {
       "path": "scripts/maintenance/validate-project-contracts.cjs",
       "role": "editable-source",
-      "sha256": "7bd01c67f50a6bc45fb41b260689f978b0f6c872aebe457613dcf02ae9e43cc6",
+      "sha256": "46d4955f60960124ab3c8974a3225ff65bea079597cc5e99918584e41de19b8f",
       "reason": "independent-build-package-or-integrity-tool"
     },
     {
@@ -3078,7 +3074,7 @@
     {
       "path": "scripts/release/validate-public-source-boundary.cjs",
       "role": "editable-source",
-      "sha256": "5fa5be49ebb55ac6964937c644a38e9dbc15d5d510a63a6cb13497d4864ed496",
+      "sha256": "96a3c873787e2f023ffe39a2211bae0a0fd0870ab3b0c82cc0582b39a0035014",
       "reason": "independent-build-package-or-integrity-tool"
     },
     {
@@ -3120,13 +3116,13 @@
     {
       "path": "src/client/EntityReferencesWebviewProvider.ts",
       "role": "editable-source",
-      "sha256": "375934c0b5da04b7955af6f67dccf6f377bcf229a3dc5ba31b6924f7a14cb8d1",
+      "sha256": "fea7c776fe983a492fc2d2d58718afe84d2ff85876899fb300443a189ac907b6",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "src/client/KeywordOptionsWebviewProvider.ts",
       "role": "editable-source",
-      "sha256": "9db72067b8ed44a809e286af341165baa41dcc896313faa1a0ae793e56137925",
+      "sha256": "6590ab3298072baa14c290bf170aafb8917862e21c1b391c3396313409d2c220",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -3180,19 +3176,19 @@
     {
       "path": "src/client/entityKindLabels.ts",
       "role": "editable-source",
-      "sha256": "fc2ff3d3a891f31af9f2c200ea86a17bc3615ad408715167044c2e12e6da447a",
+      "sha256": "1f2c21fcd19a92f2c788fc7d7cc7b90ce90da7556e7159cccb018c9e3d2d946e",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "src/client/entityReferencesProtocol.ts",
       "role": "editable-source",
-      "sha256": "e566560fc725527d618f259bae00793c7ab52af7356f5ada19f7849505f3322a",
+      "sha256": "ee85256d268020810d51d51b98a9e384a22957734559f53c762a832b67c2200d",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "src/client/keywordOptionsProtocol.ts",
       "role": "editable-source",
-      "sha256": "0e3b4078246a8ca1171cc2fe62e684c4a7e27e2a87baabba035f72a05c47c1ef",
+      "sha256": "e30491da787cd46612473c06ac1a5f024fd317b9abc5d5d2deb05fef72237f1c",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -3212,6 +3208,42 @@
       "role": "editable-source",
       "sha256": "f505ad17feb286063892517a41e9b109e53445b9270e5eb90f967bbab129fbdd",
       "reason": "editable-product-source-or-resource"
+    },
+    {
+      "path": "src/client/learn/center.ts",
+      "role": "editable-source",
+      "sha256": "844ad276b28bd4afe288b62fe0a6f68953cf36c72563fc18b25cb2029c6cdb36",
+      "reason": "public-contribution"
+    },
+    {
+      "path": "src/client/learn/check.ts",
+      "role": "editable-source",
+      "sha256": "da1616e03636125b41c71ff47c6b906a6759584a3077d288be0d42d4a63e31ac",
+      "reason": "public-contribution"
+    },
+    {
+      "path": "src/client/learn/course.js",
+      "role": "editable-source",
+      "sha256": "338986972c38fe73f294c2c48c38d48a4fd6da492001b1005de524e0b970e55e",
+      "reason": "public-contribution"
+    },
+    {
+      "path": "src/client/learn/inlineGuide.ts",
+      "role": "editable-source",
+      "sha256": "94920fd0d1580c9e1b6c5cefca3112fb6193b8b41f94b17455c61a2cf4020144",
+      "reason": "public-contribution"
+    },
+    {
+      "path": "src/client/learn/page.ts",
+      "role": "editable-source",
+      "sha256": "f8dda77c88a1715c3be635db4636fc223a8a7f65aae1b397674fd124b6c78bdf",
+      "reason": "public-contribution"
+    },
+    {
+      "path": "src/client/learn/practice.ts",
+      "role": "editable-source",
+      "sha256": "1b816c1696aaeca731e5a42ab1b6e4dbda01ef32e5dfb2d08aec64fbf310a56a",
+      "reason": "public-contribution"
     },
     {
       "path": "src/client/providers/documentOutlineProviders.ts",
@@ -3258,7 +3290,7 @@
     {
       "path": "src/client/runtime/activation.ts",
       "role": "editable-source",
-      "sha256": "d8d9bd045dea8a59c76d60f70da2b891b87eaca7a61a776fead31606abbcee95",
+      "sha256": "03828ce6f84a7c9b749ac2006e7680b310022857527a889843bef6e5960f2ba2",
       "reason": "public-contribution"
     },
     {
@@ -3270,7 +3302,7 @@
     {
       "path": "src/client/runtime/diagnostics/includeDiagnostics.ts",
       "role": "editable-source",
-      "sha256": "724b287a0d9626218024c339c6fa4f2db4b68209d14d39ddbe92f56bfb9f66ce",
+      "sha256": "906a40b441bbdf817942eb744e669496702261969e8eb046be68cf8dbac2eca0",
       "reason": "public-contribution"
     },
     {
@@ -3300,7 +3332,7 @@
     {
       "path": "src/client/runtime/editing/cellEditing.ts",
       "role": "editable-source",
-      "sha256": "d61b9752b2459155226bfb3cacb0eb2fef1dfede1b4ed9689fb1d981d20eb3f0",
+      "sha256": "87114547e6fabf396fab4ae1233a8111d537884eacfdc72ea7f2b48f9e55aa42",
       "reason": "public-contribution"
     },
     {
@@ -3366,7 +3398,7 @@
     {
       "path": "src/client/runtime/editing/registerEditorInput.ts",
       "role": "editable-source",
-      "sha256": "fb8e25ab3e318794093e79a57ecc3d0324e21eef503f8fb52f13c6d69fc0607a",
+      "sha256": "665902945e60625d62e90452ba40587e9ff5997e0bb8d6cee6b887c478ba4272",
       "reason": "public-contribution"
     },
     {
@@ -3384,7 +3416,7 @@
     {
       "path": "src/client/runtime/hover/fieldHover.ts",
       "role": "editable-source",
-      "sha256": "22db7d7b1a8d3590808981787c7e29d881f2a76fa32da685bf85d5f1cc5d830a",
+      "sha256": "1cb9dc70d44a6a45aac955fc92e9f700e51880115d8976d2079ad51aa0d9052c",
       "reason": "public-contribution"
     },
     {
@@ -3492,7 +3524,7 @@
     {
       "path": "src/client/runtime/navigation/registerEntityReferences.ts",
       "role": "editable-source",
-      "sha256": "90719f2e4da7a2fcb7edf228ba6697374d89f86a92ecbfc9d28a77c4c487d36c",
+      "sha256": "0d5b9bb5911bdb310e45dccd895e324b1070163e4c9cf64fb6c24f98409bb76c",
       "reason": "public-contribution"
     },
     {
@@ -3648,7 +3680,7 @@
     {
       "path": "src/client/runtime/project/registerProjectLifecycle.ts",
       "role": "editable-source",
-      "sha256": "f17ec04dd2db790e8def61995a46d12e343f8305a39b2d746d3282b73500d84c",
+      "sha256": "bde99e47883ee11d7ea0d128b120590f14515595d2c32cf7c47b8148acf61a73",
       "reason": "public-contribution"
     },
     {
@@ -3758,6 +3790,12 @@
       "role": "editable-source",
       "sha256": "976ec2938a3404b538bead8b7b7b285a8eb3d5b5a7e6af8f6e467642d830c7cb",
       "reason": "editable-product-source-or-resource"
+    },
+    {
+      "path": "src/client/services/formatDiagnostics.ts",
+      "role": "editable-source",
+      "sha256": "99128a0121ba5c5cc88df3d70de91afc8ba99c66ea3431e1e971c07b08eafa86",
+      "reason": "public-contribution"
     },
     {
       "path": "src/client/services/formatSelectionCommand.ts",
@@ -3912,7 +3950,7 @@
     {
       "path": "src/client/services/projectDiagnosticStore.ts",
       "role": "editable-source",
-      "sha256": "803423f07e02c97cdaf1aca62159fc8cdadfb792fc42115b0234fb609b5599c6",
+      "sha256": "232c23c2a5e0c7e6e9815bd71d2eabe59c43bb28fc5f3433e35fbd1273b9bca7",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4054,6 +4092,12 @@
       "reason": "editable-product-source-or-resource"
     },
     {
+      "path": "src/core/diagnostics/lightweightFormatScanner.ts",
+      "role": "editable-source",
+      "sha256": "bef279246ff9c2dd05950801027ab8a420c20a958b11b8371f651a9c3682010a",
+      "reason": "public-contribution"
+    },
+    {
       "path": "src/core/edit/cardCellComposition.ts",
       "role": "editable-source",
       "sha256": "723323aa39be30d3146d09633f3cd88009cc3147d8d748fbd1599ff3aecb026f",
@@ -4164,7 +4208,7 @@
     {
       "path": "src/core/i18n/project.ts",
       "role": "editable-source",
-      "sha256": "332cba4f51fb9f3094a64382a9eec85769ad3531798461ae2fa68fc0c735a355",
+      "sha256": "91a88376051e482edcc7bdd5f3ba9b8480a071fef6e47ad9f23e90f5f51ee9c3",
       "reason": "public-contribution"
     },
     {
@@ -4176,7 +4220,7 @@
     {
       "path": "src/core/incremental/blockIndex.ts",
       "role": "editable-source",
-      "sha256": "19d8ad531dc633cb8c2ba99bd20d1a5deb95290f123eae9a2b5b4c42fb941d28",
+      "sha256": "c854e387b8324a0187f37dfd654699bdb856bc09f99dc5ffbffeec44e2876833",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4206,7 +4250,7 @@
     {
       "path": "src/core/keywordDisplayIdentity.ts",
       "role": "editable-source",
-      "sha256": "560e579f36492f18de2a2f26c0a115e6fbfac8b0ab95d7520892076530e96bd2",
+      "sha256": "cefbbecfcb928cc2e2b766f29115f89b38f964d641a853b86931dea518c7df17",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4272,7 +4316,7 @@
     {
       "path": "src/core/parser/blockScanner.ts",
       "role": "editable-source",
-      "sha256": "01e3bd9909a5ec83c64f6653642c2900007789f26613f5c0e1f52587a8fad9cd",
+      "sha256": "fc57302ddb039c909f02d2effd0234419b08996874ab0c0a3acae91d06ed5110",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4322,6 +4366,12 @@
       "role": "editable-source",
       "sha256": "22bb1cb2ea5584bfb459fc993f7a956f4fba37a5edceddab750c7a5ce9ff826e",
       "reason": "editable-product-source-or-resource"
+    },
+    {
+      "path": "src/core/parser/leadingCards.ts",
+      "role": "editable-source",
+      "sha256": "cc1511414179ce14e0c60c187f0b29d35cce55700562c59b4115b0de016faafc",
+      "reason": "public-contribution"
     },
     {
       "path": "src/core/parser/linkedRename.ts",
@@ -4506,7 +4556,7 @@
     {
       "path": "src/core/references/onDemandReferenceScanner.ts",
       "role": "editable-source",
-      "sha256": "32c97e73102ae430e1749bf108186def9fc19d8f73f260cdb06d6fb654429df2",
+      "sha256": "6874f1fdb3c9e975c4639429bd9b5d5bb63fd1f1422b2ab5bf305e7f99db02c0",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4590,7 +4640,7 @@
     {
       "path": "src/core/references/registryReferenceScanner.ts",
       "role": "editable-source",
-      "sha256": "027e4a977f529aac718ceb50ca7911ab41efcbe0afaff7eb608895c746fba551",
+      "sha256": "f4e12cbaec003ace9d7f8f7303b4275c9bd13b78c784043b3cf2e4b4b1db74c9",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4638,13 +4688,13 @@
     {
       "path": "src/core/scanner/fileIndexBuilder.ts",
       "role": "editable-source",
-      "sha256": "4b19b880be3999a81f9c231ab3306c3e4643c27c786e47b64187eaafb96fdb4f",
+      "sha256": "12706a5dfe3334725eb4057892f3f2645372f7ebd1bad789253f8e15b5c325d1",
       "reason": "editable-product-source-or-resource"
     },
     {
       "path": "src/core/scanner/keywordSkeletonScanner.ts",
       "role": "editable-source",
-      "sha256": "169a976bec388a58bc3f8f52e3dd90acbbc819d33669773ab17220f9a8662b78",
+      "sha256": "c3acfa3983af4835f0521a3b928bda046cc6e1d3222178590f15fc392314c1ac",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4662,7 +4712,7 @@
     {
       "path": "src/core/scanner/scannerContracts.ts",
       "role": "editable-source",
-      "sha256": "500113f578de488f6f5ab08ab7ce06c2a633754a57b6e986b8e1280a02bfa80d",
+      "sha256": "7a075d3ef33f10e802a5ff32bd4f17822ec5700e33b44d891a9b91fe236555e7",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -4788,7 +4838,7 @@
     {
       "path": "src/core/semantics/nativeFileReadContext.ts",
       "role": "editable-source",
-      "sha256": "078761b76ef07ffaeea2de90800dc9269ce574f84e3cb4c6d45cfe7df86678ae",
+      "sha256": "4194fd9829cbd1513c8f144df830b8366542da29f4cbc052de62ecf0cb156ca9",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -5172,7 +5222,7 @@
     {
       "path": "src/worker/projectSessions.ts",
       "role": "editable-source",
-      "sha256": "7af422c029f512587e374ca2781be94d5af5266208f04722f588a167d4a7fad9",
+      "sha256": "f6fcf9d1e9436161468bcbcda3ac2c789519602909652f74ef1cf40c6b1d6a31",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -5322,7 +5372,7 @@
     {
       "path": "test/client/entityReferencesWebviewProvider.test.js",
       "role": "editable-source",
-      "sha256": "4f2379a594d8e05eeb6545df9f7626d9e1ed8cce449c62d46c33e6a3970e9deb",
+      "sha256": "7eeb791d54d26f8fc22aa907992f5235127036bb65b7c27e469491bc3967588a",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
@@ -5630,6 +5680,12 @@
       "role": "editable-source",
       "sha256": "039ecb37dda660e1d5c5ff6866d9c4eaf31710ea8e012f12c6e23883f5ea395d",
       "reason": "product-behavior-safety-or-host-test"
+    },
+    {
+      "path": "test/client/learn.test.js",
+      "role": "editable-source",
+      "sha256": "c5c8f223e7b6f2d412e8976c402f5eee93f5806f8c33e31835ebe61768bc9172",
+      "reason": "public-contribution"
     },
     {
       "path": "test/client/lsdynaNavigation.test.js",
@@ -6038,6 +6094,12 @@
       "role": "editable-source",
       "sha256": "378ea529230553f18d0c84d9b2ec206bb228d927f81b3eccfadfb204c13a5a53",
       "reason": "product-behavior-safety-or-host-test"
+    },
+    {
+      "path": "test/core/diagnostics/lightweightFormatScanner.test.js",
+      "role": "editable-source",
+      "sha256": "2439f7fca6bf403398d137d15bf96d99737b2a5fda8f0dfbc7681f7762e9091d",
+      "reason": "public-contribution"
     },
     {
       "path": "test/core/edit/cardCellModel.test.js",
@@ -6648,7 +6710,7 @@
     {
       "path": "test/core/references/onDemandReferenceScanner.test.js",
       "role": "editable-source",
-      "sha256": "a126b3cbc24eeedd67cc52a1271d74a7d75ce57dbdffbad70be731aa616381ed",
+      "sha256": "96764a08a24c1e04bdf19bdbf4aea39be9f6f3b4be2a7f91e3e16e13edf770da",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
@@ -8586,7 +8648,7 @@
     {
       "path": "test/scripts/maintenance/projectContracts.test.js",
       "role": "editable-source",
-      "sha256": "56a543b0657feb22a76598ede2dd5eee18cf1aa25651933f2fa133f945ec77d4",
+      "sha256": "72e0dd5dd96dd87aa774802b2b9741bf01b0973c37ed4fe57ca0cf54cb0115c3",
       "reason": "public-build-or-package-regression"
     },
     {
@@ -8622,7 +8684,7 @@
     {
       "path": "test/scripts/release/publicSourceBoundary.test.js",
       "role": "editable-source",
-      "sha256": "bef7714bde066dba87913fc2dd9145fa8bccfcb8a6e8336dbcf1ba65e94d3e2b",
+      "sha256": "38527ee2130bef7fecacadba7b20d182d4618f52c6c721896ecef2a516675bae",
       "reason": "public-build-or-package-regression"
     },
     {
@@ -8886,7 +8948,7 @@
     {
       "path": "webview/entity-references/src/EntityReferencesApp.tsx",
       "role": "editable-source",
-      "sha256": "7da06a00b31a038a42764ed9ad71a25cb9be800ae0077f92e53b54c0bcae7bd2",
+      "sha256": "4c2fa70db778a87e547728ba6573709c8969f7c830c76a28204d8f394cb73c73",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -8910,7 +8972,7 @@
     {
       "path": "webview/entity-references/src/styles.css",
       "role": "editable-source",
-      "sha256": "c097e530f1ae548fc161a8a061ace0a209d392cadb9bbf78c49f5cb2cb7805f4",
+      "sha256": "e5a265f005181d5ddda8d537aabd03f693721c67f66ed829d05c0e5800507cfa",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -8976,7 +9038,7 @@
     {
       "path": "webview/keyword-options/src/KeywordOptionsApp.tsx",
       "role": "editable-source",
-      "sha256": "bbcd22336538b8e3f78b91c2094ec13b082b86d9cdae9c7e5f0e873fd26f4fcf",
+      "sha256": "89f7f7551b65ce85e7576015cf4eaed4362bfac26b75b05aede46fc9b7623655",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -9000,7 +9062,7 @@
     {
       "path": "webview/keyword-options/src/styles.css",
       "role": "editable-source",
-      "sha256": "a3bc81f7954a1e060789994d519ac316861bdcdac0050e09889df223792d5070",
+      "sha256": "d829859af9c15e4dd57a10777b751ddda1de3ce83d35bfaf51862dfe81345a0e",
       "reason": "editable-product-source-or-resource"
     },
     {

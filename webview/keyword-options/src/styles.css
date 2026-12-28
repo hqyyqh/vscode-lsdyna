@@ -165,3 +165,24 @@ button, .field > span { transition: background-color 100ms ease, color 100ms eas
 .candidateLayouts { overflow-wrap: anywhere; }
 .candidateLayouts summary { cursor: pointer; }
 .controlsGrid .tagSelect select { appearance: auto; padding-inline-end: 20px; }
+.guideCue { position: relative; margin: 8px 0 6px; padding: 6px 10px; border-radius: 4px; border: 1px solid #7dd3fc; background: #f0f9ff; color: #0c4a6e; font-size: .9em; line-height: 1.45; }
+.guideCue.cueOptionTitle { margin: 8px 0 2px; }
+.guideCue.cueApply { margin: 8px 12px 6px; }
+.guideCueArrow { position: absolute; bottom: -5px; left: calc(32px + 54%); width: 8px; height: 8px; background: #f0f9ff; border-right: 1px solid #7dd3fc; border-bottom: 1px solid #7dd3fc; transform: rotate(45deg); }
+.guideCueArrowUp { position: absolute; top: -5px; left: 18px; width: 8px; height: 8px; background: #f0f9ff; border-top: 1px solid #7dd3fc; border-left: 1px solid #7dd3fc; transform: rotate(45deg); }
+.guideCue.cueApply .guideCueArrow { left: auto; right: 108px; }
+.controlsGrid .dynamicToggle.guideCheckSpotlight, .controlsGrid .tagSelect.guideCheckSpotlight { border-style: solid; border-color: #0284c7; background: #e0f2fe; color: #0369a1; font-weight: 600; }
+.controlsGrid .tagSelect.guideCheckSpotlight .dimensionName { color: #0369a1; font-weight: 600; }
+.field.guideSpotlight > span { background: #e0f2fe; color: #0369a1; font-weight: 600; box-shadow: inset 0 -1px 0 #0284c7; }
+.field.guideSpotlight .fieldEditor > input { outline: 1px solid #0284c7; outline-offset: -1px; background: #f8fcff; }
+.toolbarTextAction.guideSpotlight { box-shadow: 0 0 0 2px rgba(2, 132, 199, .35); }
+body.vscode-dark .guideCue { border-color: rgba(56, 189, 248, .45); background: #0f2133; color: #e0f2fe; }
+body.vscode-dark .guideCueArrow, body.vscode-dark .guideCueArrowUp { background: #0f2133; border-color: rgba(56, 189, 248, .45); }
+body.vscode-dark .controlsGrid .dynamicToggle.guideCheckSpotlight, body.vscode-dark .controlsGrid .tagSelect.guideCheckSpotlight { border-color: #38bdf8; background: rgba(56, 189, 248, .18); color: #7dd3fc; }
+body.vscode-dark .controlsGrid .tagSelect.guideCheckSpotlight .dimensionName { color: #7dd3fc; }
+body.vscode-dark .field.guideSpotlight > span { background: rgba(56, 189, 248, .18); color: #7dd3fc; box-shadow: inset 0 -1px 0 #38bdf8; }
+body.vscode-dark .field.guideSpotlight .fieldEditor > input { outline-color: #38bdf8; background: rgba(14, 116, 144, .16); }
+body.vscode-dark .toolbarTextAction.guideSpotlight { box-shadow: 0 0 0 2px rgba(56, 189, 248, .42); }
+body.vscode-high-contrast .guideCue, body.vscode-high-contrast-light .guideCue { background: var(--vscode-editorWidget-background); border-color: var(--vscode-contrastBorder); color: var(--vscode-foreground); }
+body.vscode-high-contrast .guideCueArrow, body.vscode-high-contrast-light .guideCueArrow,
+body.vscode-high-contrast .guideCueArrowUp, body.vscode-high-contrast-light .guideCueArrowUp { background: var(--vscode-editorWidget-background); border-color: var(--vscode-contrastBorder); }

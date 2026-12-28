@@ -3,6 +3,10 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const os = require('node:os'), zlib = require('node:zlib');
 const { scanPublicSourceBoundary } = require("../../../scripts/release/validate-public-source-boundary.cjs");
 describe('public source and package production boundary', () => {
+    it('blocks maintenance files and unapproved help assets under docs', () => {
+        const files = ['docs/notes.md', 'docs/user-guide/assets/image.png'];
+        assert.deepEqual(scanPublicSourceBoundary('', files).findings.map(item => item.file), files);
+    });
     it('preserves the exact required relative source identity without allowing private paths or a renamed source', () => {
         const file = 'keywords/sources/definition-registry/authoring.json.gz';
         const location = ['lspp-keyword-' + 'database', 'normalized', 'link_census', 'authoring_semantic_handoff'].join('/');

@@ -83,6 +83,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
     const showEmptyActions = !state.message && !state.activeSession && state.status === 'empty' && !busy;
     const targetDefinition = !state.scanning && !state.ambiguous && target?.entityKindLabel && target.definitionCount === 1 && state.definitions.length === 1
         ? state.definitions[0] : undefined;
+    const cueSplit = state.guideCue?.target === 'split' && Boolean(targetDefinition);
 
     return <main ref={mainRef} tabIndex={-1} lang={state.locale} aria-label={state.labels.title}>
         {(state.message || error || target) && <section className="query-editor">
@@ -99,7 +100,7 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
                     <button type="button" className="icon-button" disabled={!navigable} aria-label={state.labels.openDefinition} title={`${state.labels.openDefinition}\n${targetDefinition.detail}`} onClick={() => void open(targetDefinition.locationId, false)}>
                         <ReferenceIcon name="definition" />
                     </button>
-                    <button type="button" className="icon-button" disabled={!navigable} aria-label={state.labels.openSide} title={`${state.labels.openSide}\n${targetDefinition.detail}`} onClick={() => void open(targetDefinition.locationId, true)}>
+                    <button type="button" className={`icon-button${cueSplit ? ' guide-spotlight' : ''}`} disabled={!navigable} aria-label={state.labels.openSide} title={`${state.labels.openSide}\n${targetDefinition.detail}`} onClick={() => void open(targetDefinition.locationId, true)}>
                         <ReferenceIcon name="side" />
                     </button>
                 </div>}
@@ -107,6 +108,10 @@ export function EntityReferencesApp({ transport }: { transport: EntityReferences
                     title={targetDefinition.detail} onClick={() => void open(targetDefinition.locationId, false)}>
                     {target.keyword && `${target.keyword} · `}<FileLocation item={targetDefinition} /></button>
                     : target.keyword && <span className="target-keyword">{target.keyword}</span>}
+            </div>}
+            {cueSplit && state.guideCue && <div className="guide-cue" role="status">
+                <span className="guide-cue-arrow" aria-hidden="true" />
+                <span>{state.guideCue.text}</span>
             </div>}
             {target?.entityName && <div className="target-name" title={target.entityName}>{target.entityName}</div>}
             {target?.scopePath && resolvedScope === 'project' && <div className="source-file" title={target.scopePath}>

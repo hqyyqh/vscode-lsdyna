@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import { resolveFieldLocation } from '../presentation/fieldLocation';
 import { knownInputFormat, prepareHeader } from '../presentation/fieldEvidence';
 import { resolveFieldContextAsync } from '../hover/fieldContext';
@@ -44,6 +45,22 @@ function orderedCellInput() {
     };
 }
 
+const JIT_FIXED_DELETE_KEY = 'dynasense.jit.fixedDeleteSeen';
+function cellDeleteCommand(context, run, dir: 'left' | 'right') {
+    return () => run(async () => {
+        const doc = vscode.window.activeTextEditor?.document;
+        if (await handleCardCellDelete(dir) !== true || !doc || !context?.globalState || !context?.globalStorageUri) return;
+        if (context.globalState.get(JIT_FIXED_DELETE_KEY)) return;
+        if (doc.fileName.toLowerCase().startsWith(path.join(context.globalStorageUri.fsPath, 'learn-v2').toLowerCase())) return;
+        void context.globalState.update(JIT_FIXED_DELETE_KEY, true);
+        const zh = i18n.getLanguage() === 'zh-cn';
+        vscode.window.setStatusBarMessage(
+            zh ? '$(lock) DynaSense 已自动补空格保护右侧列位' : '$(lock) DynaSense padded spaces to keep right columns aligned',
+            4000,
+        );
+    });
+}
+
 export async function registerEditorInput({ context, changeMarksController }) {
 
     if (vscode.window.activeTextEditor) {
@@ -74,8 +91,8 @@ export async function registerEditorInput({ context, changeMarksController }) {
     // Cell protect: Delete/Backspace clear cells; type-over only after Tab markA/Ap.
     ensureCardCellEditGuard();
     context.subscriptions.push(
-        vscode.commands.registerCommand('extension.lsdynaCellDeleteRight', () => run(() => handleCardCellDelete('right'))),
-        vscode.commands.registerCommand('extension.lsdynaCellDeleteLeft', () => run(() => handleCardCellDelete('left'))),
+        vscode.commands.registerCommand('extension.lsdynaCellDeleteRight', cellDeleteCommand(context, run, 'right')),
+        vscode.commands.registerCommand('extension.lsdynaCellDeleteLeft', cellDeleteCommand(context, run, 'left')),
         vscode.commands.registerCommand(
             'extension.lsdynaApplyInlineEditChoice',
             (sessionId, choiceId) => applyInlineEditChoice(sessionId, choiceId),

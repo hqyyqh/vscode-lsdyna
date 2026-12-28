@@ -208,6 +208,7 @@ async function handleCardCellDelete(direction) {
         if (fi >= 0) guard.markAp(editor.document, plan.lineNum, fi, plan.selStart);
     }
     vscode.commands.executeCommand('setContext', 'lsdyna.cellEditActive', guard.shouldCellEditActive(editor));
+    return true;
 }
 
 async function cancelCardCellComposition(document, state) {

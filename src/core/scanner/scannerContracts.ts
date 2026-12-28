@@ -1,7 +1,7 @@
 'use strict';
 
 // Increment whenever the persisted file-index shape or scanner semantics change.
-const SCANNER_VERSION = 88;
+const SCANNER_VERSION = 91;
 
 function createCancellationError(message = 'Operation cancelled') {
     const error = new Error(message);

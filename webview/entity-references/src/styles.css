@@ -85,3 +85,11 @@ main { min-width: 0; padding: 0 8px 8px; display: flex; flex-direction: column; 
 body.vscode-high-contrast .result-row, body.vscode-high-contrast-light .result-row { outline: 1px solid var(--vscode-contrastBorder); outline-offset: -1px; }
 
 .pinned-select:focus-visible small::after { content: attr(data-path); display: block; }
+.guide-spotlight { border-color: #0284c7; background: #e0f2fe; color: #0369a1; }
+.guide-cue { position: relative; margin-top: 6px; padding: 6px 8px; border-radius: 4px; border: 1px solid #7dd3fc; background: #f0f9ff; color: #0c4a6e; font-size: .88em; line-height: 1.45; }
+.guide-cue-arrow { position: absolute; top: -5px; right: 7px; width: 8px; height: 8px; background: #f0f9ff; border-top: 1px solid #7dd3fc; border-left: 1px solid #7dd3fc; transform: rotate(45deg); }
+body.vscode-dark .guide-spotlight { border-color: #38bdf8; background: rgba(56, 189, 248, .16); color: #7dd3fc; }
+body.vscode-dark .guide-cue { border-color: rgba(56, 189, 248, .45); background: #0f2133; color: #e0f2fe; }
+body.vscode-dark .guide-cue-arrow { background: #0f2133; border-color: rgba(56, 189, 248, .45); }
+body.vscode-high-contrast .guide-cue, body.vscode-high-contrast-light .guide-cue { background: var(--vscode-editorWidget-background); border-color: var(--vscode-contrastBorder); color: var(--vscode-foreground); }
+body.vscode-high-contrast .guide-cue-arrow, body.vscode-high-contrast-light .guide-cue-arrow { background: var(--vscode-editorWidget-background); border-color: var(--vscode-contrastBorder); }

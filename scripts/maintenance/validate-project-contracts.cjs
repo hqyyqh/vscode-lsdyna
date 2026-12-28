@@ -252,10 +252,11 @@ function validateWorkflowCoverage(root, errors) {
 function validateTrackedPaths(files, errors) {
     for (const rawPath of files) {
         const filePath = rawPath.replace(/\\/g, '/');
+        const isTrackedHelp = filePath.startsWith('docs/user-guide/') || (filePath.startsWith('docs/site/') && !/^docs\/site\/(?:\.vitepress\/(?:cache|dist)|node_modules)\//.test(filePath));
         if (FORBIDDEN_TRACKED_FILES.has(filePath) ||
             FORBIDDEN_TRACKED_PREFIXES.some(prefix => filePath.startsWith(prefix)) ||
             (filePath.startsWith('.github/') && !ALLOWED_GITHUB_TRACKED_FILES.has(filePath)) ||
-            (filePath.startsWith('docs/') && !ALLOWED_DOCS_TRACKED_FILES.has(filePath))) {
+            (filePath.startsWith('docs/') && !ALLOWED_DOCS_TRACKED_FILES.has(filePath) && !isTrackedHelp)) {
             errors.push(`process artifact must not be tracked: ${filePath}`);
         }
     }

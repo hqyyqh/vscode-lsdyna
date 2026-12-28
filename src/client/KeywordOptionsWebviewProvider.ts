@@ -23,6 +23,7 @@ import {
     KeywordManagerUpdateFieldRequest,
     KeywordOptionsStateChangedNotification,
     KeywordOptionsTogglePinRequest,
+    type KeywordOptionsGuideCue,
     type KeywordOptionsMutationResult,
     type KeywordOptionsViewState,
     type KeywordManagerHelpRequest,
@@ -55,6 +56,7 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
     private mutationPending = false;
     private pathSetKey = '';
     private pathLabels = new Map<string, string>();
+    private guideCue: KeywordOptionsGuideCue | null = null;
 
     private withDisplayPaths<T extends Omit<KeywordOptionsViewState, 'revision'>>(state: T): T {
         const paths = [...new Set(state.instances.flatMap(instance => instance.filePath ? [instance.filePath] : []))].sort();
@@ -107,16 +109,26 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
     }
 
     publish(next: Omit<KeywordOptionsViewState, 'revision'> | KeywordOptionsViewState): KeywordOptionsViewState {
-        this.state = { ...this.withDisplayPaths(next), revision: this.state.revision + 1 };
+        this.state = { ...this.withDisplayPaths(next), guideCue: this.guideCue, revision: this.state.revision + 1 };
         if (this.participant) {
             this.messenger.sendNotification(KeywordOptionsStateChangedNotification, this.participant, this.state);
         }
+        this.onInteraction?.(this.state, 'state');
         return this.state;
+    }
+
+    setGuideCue(cue: KeywordOptionsGuideCue | null): void {
+        if (JSON.stringify(this.guideCue) === JSON.stringify(cue)) return;
+        this.guideCue = cue;
+        this.state = { ...this.state, guideCue: cue };
+        if (this.participant) this.messenger.sendNotification(KeywordOptionsStateChangedNotification, this.participant, this.state);
     }
 
     setPanelTitle(title: string): void {
         if (this.panel) this.panel.title = title;
     }
+
+    onInteraction?: (source: KeywordOptionsViewState, action: 'apply' | 'select' | 'state', fieldId?: string) => void;
 
     getState(): KeywordOptionsViewState { return this.state; }
 
@@ -160,6 +172,7 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
             if (applying) this.publish({ ...before, status: 'applying', canApply: false });
             const outcome = await action();
             const accepted = outcome === true;
+            if (applying && accepted) this.onInteraction?.(before, 'apply');
             if (applying && this.state.status === 'applying') this.publish({ ...before,
                 instances: this.state.instances, directoryStatus: this.state.directoryStatus });
             return {
@@ -201,6 +214,7 @@ export class KeywordOptionsWebviewProvider implements vscode.Disposable {
                     if (!this.accepts(request.revision)) return { ...request, accepted: false, reason: 'stale-revision' };
                     if (request.instanceId !== this.state.selectedInstanceId) return { ...request, accepted: false, reason: 'stale-instance' };
                     const help = this.actions.selectField(request);
+                    if (help) this.onInteraction?.(this.state, 'select', request.fieldId);
                     return help ? { ...request, accepted: true, help }
                         : { ...request, accepted: false, reason: 'stale-context' };
                 }, sender),

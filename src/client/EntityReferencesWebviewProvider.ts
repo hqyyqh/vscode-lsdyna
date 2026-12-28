@@ -24,13 +24,14 @@ import {
     EntityReferencesStateChangedNotification,
     EntityReferencesTogglePinRequest,
     type EntityReferenceScopePreference,
+    type EntityReferencesGuideCue,
     type EntityReferencesViewState,
 } from './entityReferencesProtocol';
 const i18n = require('../core/i18n');
 const { normalizeIndexedEntityId } = require('../core/references/indexedEntityQuery');
 
 import { directoryHints, displayPathLabels } from '../shared/displayPathLabels';
-import { ENTITY_KIND_LABELS, shortEntityKindLabel } from './entityKindLabels';
+import { cursorSearchPickItem, ENTITY_KIND_LABELS, shortEntityKindLabel } from './entityKindLabels';
 
 const PAGE_SIZE = 200;
 
@@ -38,6 +39,7 @@ export type EntityReferencesWebviewActions = {
     follow?: () => void;
     stopFollow?: () => void;
     query: (targetKind: string, id: string, scope: EntityReferenceScopePreference) => boolean | Promise<boolean>;
+    cursorTarget?: () => Promise<{ targetKind: string; id: string | number } | null | undefined>;
     infer: () => boolean | Promise<boolean>;
     refresh: () => boolean | Promise<boolean>;
     togglePin: (sessionKey: string) => boolean | Promise<boolean>;
@@ -87,6 +89,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
     private searchPicker: vscode.QuickPick<any> | undefined;
     private lastSearchKind: string | undefined;
     private largeFileOffer: { token: string; uri: vscode.Uri; reason: string } | undefined;
+    private guideCue: EntityReferencesGuideCue | null = null;
 
     constructor(
         private readonly extensionRoot: string,
@@ -130,6 +133,12 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
         view.webview.html = this.html(view.webview, dist);
         this.publish();
         if (this.pendingFocus) this.focusForm();
+    }
+
+    setGuideCue(cue: EntityReferencesGuideCue | null): void {
+        if (JSON.stringify(this.guideCue) === JSON.stringify(cue)) return;
+        this.guideCue = cue;
+        this.publish();
     }
 
     setScopeContext(context: ScopeContext): void {
@@ -258,51 +267,53 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
         this.setMessage('');
         let feedback = this.feedbackSequence;
         let querySessionKey = this.model.getActiveSession?.()?.key;
-        try { if (this.prepareKinds) await this.prepareKinds(); }
-        catch { this.searchPending = false; if (feedback === this.feedbackSequence && !this.disposed) this.setMessage(() => i18n.get('entityReferencesIncompleteHint')); return false; }
+        let availableKinds: string[];
+        try {
+            if (this.prepareKinds) await this.prepareKinds();
+            availableKinds = this.targetKinds();
+        } catch { this.searchPending = false; if (feedback === this.feedbackSequence && !this.disposed) this.setMessage(() => i18n.get('entityReferencesIncompleteHint')); return false; }
+        let rawCursor;
+        try { if (this.actions.cursorTarget) rawCursor = await this.actions.cursorTarget(); }
+        catch { /* Cursor inference is optional. Keep manual search available. */ }
         if (this.disposed) { this.searchPending = false; return false; }
+        const kinds = [...SEARCH_KIND_PRIORITY.filter(kind => availableKinds.includes(kind)),
+            ...availableKinds.filter(kind => !SEARCH_KIND_PRIORITY.includes(kind))];
+        const zh = i18n.getLanguage() === 'zh-cn';
+        const cursorItem = cursorSearchPickItem(rawCursor, kinds, normalizeIndexedEntityId, zh);
         const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { targetKind?: string; id?: string; sessionKey?: string }>();
         this.searchPicker = picker;
-        const zh = i18n.getLanguage() === 'zh-cn';
-        picker.title = zh ? '查找对象' : 'Find Entity';
-        picker.placeholder = zh ? '输入 ID，或“类型 ID”（例如：曲线 1001），选择后按 Enter' : 'Enter an ID or “type ID” (for example: curve 1001), then select and press Enter';
-        picker.ignoreFocusOut = true;
-        picker.matchOnDescription = true;
-        let kinds: string[] = [];
-        let activeKind: string | undefined;
-        let filteringFocus = false;
+        picker.placeholder = cursorItem
+            ? (zh ? `按 Enter 查找光标处 ${cursorItem.label}，或直接输入其他 ID /“类型 ID”` : `Press Enter for ${cursorItem.label} at cursor, or type another ID / “type ID”`)
+            : (zh ? '输入 ID，或“类型 ID”（例如：曲线 1001），选择后按 Enter' : 'Enter an ID or “type ID” (for example: curve 1001), then select and press Enter');
+        picker.ignoreFocusOut = picker.matchOnDescription = true;
+        let activeKind: string | undefined, filteringFocus = false;
         const update = () => {
             filteringFocus = false;
-            const parts = picker.value.trim().split(/\s+/);
-            const id = normalizeIndexedEntityId(parts.pop());
-            const filter = parts.join(' ').toLowerCase().replace(/^\*/, '');
-            const project = this.selectedScope() === 'project';
-            const sourcePath = project ? this.scopeContext.projectRoot : this.scopeContext.filePath;
-            picker.items = id ? kinds.filter(kind =>
-                `${kind} ${this.shortKindLabel(kind)} ${this.kindLabel(kind)}`.toLowerCase().includes(filter),
-            ).map(targetKind => ({
-                label: this.shortKindLabel(targetKind),
-                description: [ENTITY_KIND_LABELS[targetKind]?.[1], targetKind === this.lastSearchKind &&
-                    (zh ? '上次使用' : 'Last used')].filter(Boolean).join(' · '),
-                alwaysShow: true, targetKind, id: String(id),
-            })) : (this.model.pinnedKeys || []).map((key: string) => this.model.getSession(key))
+            const trimmed = picker.value.trim(), parts = trimmed.split(/\s+/);
+            const id = normalizeIndexedEntityId(parts.pop()), filter = parts.join(' ').toLowerCase().replace(/^\*/, '');
+            const project = this.selectedScope() === 'project', sourcePath = project ? this.scopeContext.projectRoot : this.scopeContext.filePath;
+            const pinned = (this.model.pinnedKeys || []).map((key: string) => this.model.getSession(key))
                 .filter((session: any) => session && session.identity.scope?.kind === (project ? 'project' : 'single-file')
                     && sourcePath && path.relative(sourcePath, session.identity.scope.rootFile || session.identity.scope.filePath) === '')
                 .map((session: any) => ({ label: this.sessionSummary(session).label, description: zh ? '已固定查询' : 'Pinned query', sessionKey: session.key }));
+            picker.items = id ? kinds.filter(kind => `${kind} ${this.shortKindLabel(kind)} ${this.kindLabel(kind)}`.toLowerCase().includes(filter))
+                .map(targetKind => ({
+                    label: this.shortKindLabel(targetKind),
+                    description: [ENTITY_KIND_LABELS[targetKind]?.[1], targetKind === this.lastSearchKind && (zh ? '上次使用' : 'Last used')].filter(Boolean).join(' · '),
+                    alwaysShow: true, targetKind, id: String(id),
+                })) : (!trimmed && cursorItem ? [cursorItem, ...pinned] : pinned);
             if (!id && !picker.items.length) picker.items = [{ label: zh ? '输入 ID，例如：曲线 1001' : 'Enter an ID, for example: curve 1001', alwaysShow: true }];
-            const preferred = picker.items.find(item => item.targetKind === activeKind)
+            const preferred = (!id && !trimmed && cursorItem) ? cursorItem
+                : picker.items.find(item => item.targetKind === activeKind)
                 ?? (!filter ? picker.items.find(item => item.targetKind === this.lastSearchKind) : undefined)
                 ?? picker.items[0];
             picker.activeItems = preferred ? [preferred] : [];
-            picker.title = picker.value.trim() && !picker.items.length
+            picker.title = trimmed && !picker.items.length
                 ? (zh ? '未匹配类型或 ID 格式不正确，例如：曲线 1001' : 'No matching type or invalid ID. Example: curve 1001')
                 : (zh ? '查找对象' : 'Find Entity') + (id ? ` · ID ${id}` : '');
         };
         const listeners: vscode.Disposable[] = [];
         try {
-            const availableKinds = this.targetKinds();
-            kinds = [...SEARCH_KIND_PRIORITY.filter(kind => availableKinds.includes(kind)),
-                ...availableKinds.filter(kind => !SEARCH_KIND_PRIORITY.includes(kind))];
             const selected = await new Promise<{ targetKind?: string; id?: string; sessionKey?: string } | undefined>(resolve => {
                 listeners.push(picker.onDidChangeValue(update),
                     picker.onDidChangeActive(items => {
@@ -618,6 +629,7 @@ export class EntityReferencesWebviewProvider implements vscode.WebviewViewProvid
                     reason: this.largeFileOffer.reason,
                 },
             } : {}),
+            ...(this.guideCue ? { guideCue: this.guideCue } : {}),
             labels: this.viewLabels(),
         };
         const { boundedIndexPage, assertIndexPayload } = require('../shared/indexPages');

@@ -1,4 +1,7 @@
 {
+    "learn.title": "交互指南",
+    "learn.description": "在一个独立练习窗口中 5 站走完核心操作：引用树、材料追查、定宽防串位、关键字管理器和格式排雷。",
+    "learn.link": "[交互指南](command:extension.dynasenseLearn)",
     "config.scan.basic": "标准（最多 4 个文件）",
     "config.scan.adaptiveFiles": "自动提速（最多 16 个文件）",
     "config.scan.basic.description": "默认：最多同时扫描 4 个文件，资源占用保守。",

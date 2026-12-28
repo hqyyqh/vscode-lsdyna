@@ -137,3 +137,21 @@ export function shortEntityKindLabel(kind: string): string {
     return i18n.getLanguage() === 'zh-cn' ? ENTITY_KIND_LABELS[kind]?.[0] || kind
         : ENTITY_KIND_LABELS[kind]?.[2] || kind.replace(/-/g, ' ').replace(/^./, letter => letter.toUpperCase());
 }
+
+export function cursorSearchPickItem(
+    raw: { targetKind?: string; id?: string | number } | null | undefined,
+    kinds: readonly string[],
+    normalizeId: (value: unknown) => string | number | null,
+    zh: boolean,
+) {
+    const kind = raw?.targetKind;
+    const id = kind && kinds.includes(kind) ? normalizeId(raw?.id) : null;
+    if (!kind || id == null) return undefined;
+    return {
+        label: `${shortEntityKindLabel(kind)} ${id}`,
+        description: [zh ? '当前光标' : 'At cursor', ENTITY_KIND_LABELS[kind]?.[1]].filter(Boolean).join(' · '),
+        alwaysShow: true,
+        targetKind: kind,
+        id: String(id),
+    };
+}
