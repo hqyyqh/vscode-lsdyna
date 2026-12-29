@@ -88,7 +88,7 @@ describe('include preview resource ownership', () => {
         assert.ok(!text.includes('extension.openIncludeSplit'));
         assert.ok(!text.includes('extension.openIncludeFolder'));
         assert.ok(!text.includes('```lsdyna'));
-        assert.ok(text.includes(process.platform === 'win32'
+        assert.ok(text.includes(fs.existsSync(path.join(root, 'CHILD.K'))
             ? i18n.get('includePathCaseMismatch', 'CHILD.K', 'child.k')
             : i18n.get('fileNotFound', 'CHILD.K')));
     });
