@@ -11,7 +11,7 @@ const row = (n, before = '&old', after = '&value') => [n, { before, after }];
 describe('Direct parameter rename', function () {
     let dir, a, b, batch;
     beforeEach(async () => {
-        dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dynasense-rename-test-'));
+        dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'dynasense-rename-test-'));
         a = path.join(dir, 'main.key');
         b = path.join(dir, 'mesh.key');
         for (const file of [a, b]) await fs.writeFile(file, '&old\n');
