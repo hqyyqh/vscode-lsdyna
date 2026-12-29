@@ -2585,7 +2585,7 @@
     {
       "path": "package-lock.json",
       "role": "editable-source",
-      "sha256": "4056e0b79512fe053b7ddf7f09a24d6451d645040b50e05e5764434c550a23ab",
+      "sha256": "8ec5a8f1badf96f624df54338e7a0cc81846faeeab9d590909efa226e70897df",
       "reason": "editable-product-source-or-resource"
     },
     {
