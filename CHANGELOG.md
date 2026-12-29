@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed / 修复
 
+- Parameter rename now uses unsaved edits in files opened through Windows short paths or directory aliases.
+  通过 Windows 短路径或目录别名打开 K 文件时，重命名参数也会包含尚未保存的修改。
 - Editing an include path or search directory now clears outdated matches. A scan that finishes later can no longer bring them back.
   修改引用路径或搜索目录后，旧的匹配结果会及时清除，先前启动的扫描结束后也不会再显示这些结果。
 - When looking up an ID from an include file, project searches now preserve required blank cards when reading definitions. This fixes missed matches such as a load curve defined in another include file.

@@ -121,7 +121,8 @@ function buildStatePayload(session: ScopeSession, value: string, evalSeq: number
         file: item.file, label: shortLabel(item.file, hints), line: item.line,
         reasonText: i18n.get(item.reason === 'local-shadow' ? 'renameExcludedLocalShadow' : 'renameExcludedOtherScope'),
     }));
-    const dirty = session.direct && [...evaluated.rows.keys()].find(dirtyTarget);
+    const dirty = session.direct && [...evaluated.rows.keys()].find(file =>
+        session.snapshots.get(file)?.document?.isDirty || dirtyTarget(file));
     const kind: WorkbenchStatePayload['kind'] = session.shared.length ? 'shared' : readonlyFiles.length || dirty ? 'readonly' : evaluated.kind;
     let alertMessage: string | undefined;
     let alertTarget: WorkbenchStatePayload['alertTarget'];

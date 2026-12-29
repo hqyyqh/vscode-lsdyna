@@ -138,6 +138,31 @@ describe('parameter tree navigation', () => {
 
 describe('Local rename candidates', () => {
     const { listDeckCandidates } = require('../../src/client/runtime/navigation/renameRoots');
+    it('renames against unsaved rows through a directory alias and rejects duplicate editors', async () => {
+        const { analyzeScope } = require('../../src/client/runtime/navigation/renameScope');
+        const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dynasense-alias-'));
+        const previous = vscodeMock.workspace.textDocuments;
+        try {
+            const real = path.join(dir, 'model'), alias = path.join(dir, 'alias');
+            fs.mkdirSync(real);
+            fs.symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir');
+            const file = path.join(fs.realpathSync.native(real), 'main.k');
+            fs.writeFileSync(file, '*KEYWORD\n*PARAMETER\nR endtime 1.0\n*END');
+            const doc = fakeDoc('*KEYWORD\n*PARAMETER\nR endtime 1.0\n*NODE\n1,&endtime,0,0\n*END', path.join(alias, 'main.k'));
+            doc.uri.scheme = 'file';
+            doc.isDirty = true;
+            vscodeMock.workspace.textDocuments = [doc];
+            const session = await analyzeScope([file], { file, line: 2, character: 3 }, 'endtime', {}, []);
+            assert.strictEqual(session.snapshots.get(file).document, doc);
+            assert.ok(session.scope.occurrences.some(o => o.line === 4));
+            await session.validate();
+            vscodeMock.workspace.textDocuments.push({ ...doc, uri: { scheme: 'file', fsPath: file } });
+            await assert.rejects(session.validate(), /renameAmbiguous/);
+        } finally {
+            vscodeMock.workspace.textDocuments = previous;
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
     it('discovers unindexed parents, inherits paths and rechecks new and dirty decks', async () => {
         const discover = require('../../src/client/runtime/navigation/renameDiscovery').createRenameDiscovery();
         const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dynasense-decks-'));

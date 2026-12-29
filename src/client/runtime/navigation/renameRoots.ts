@@ -36,7 +36,7 @@ async function localScope(document: vscode.TextDocument, from: string) {
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true,
         title: i18n.get('renameAnalyzing') }, async (_, token) => {
         const file = document.uri.fsPath;
-        const { lines, retained } = await readSnapshot(file, token);
+        const { lines, retained } = await readSnapshot(file, token, document);
         const data = await collectIncludeDirectivesForRename(lines, path.dirname(file), () => token.isCancellationRequested, retained)
             .catch(() => { throw token.isCancellationRequested ? new vscode.CancellationError() : new RenameProblem('renameUnsupported', file); });
         if (includes(data)) return { hasIncludes: true, local: () => false };

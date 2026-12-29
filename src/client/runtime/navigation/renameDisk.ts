@@ -21,11 +21,10 @@ export async function stamp(file: string) {
 
 // At most one large disk projection survives between commands. Never cache live documents.
 let projection: { file: string; stamp: string; deck: Deck } | undefined;
-export async function readSnapshot(file: string, token: vscode.CancellationToken): Promise<Snapshot> {
+export async function readSnapshot(file: string, token: vscode.CancellationToken, live?: vscode.TextDocument): Promise<Snapshot> {
     if (token.isCancellationRequested) throw new vscode.CancellationError();
     const { key: before, size } = await stamp(file);
-    const live = vscode.workspace.textDocuments.find(doc => !doc.isClosed && doc.uri.scheme === 'file' &&
-        path.relative(doc.uri.fsPath, file) === '');
+    if (live?.isClosed) throw new RenameProblem('renameChanged', file);
     const large = size >= LARGE_FILE_THRESHOLD_BYTES;
     const deferred = live && shouldSkipAutomaticDocumentScan(live);
     if (deferred && live.isDirty && !large) {

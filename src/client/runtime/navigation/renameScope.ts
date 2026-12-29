@@ -33,6 +33,17 @@ async function resolveDeck(name: string, paths: string[]) {
     return fs.realpath(result.realPath);
 }
 
+async function openDecks(token: vscode.CancellationToken) {
+    const paths = new Map<vscode.TextDocument, string>();
+    for (const doc of vscode.workspace.textDocuments) {
+        if (token.isCancellationRequested) throw new vscode.CancellationError();
+        if (doc.uri.scheme !== 'file' || doc.isClosed) continue;
+        const real = await fs.realpath(doc.uri.fsPath).catch(() => undefined);
+        if (real) paths.set(doc, real);
+    }
+    return paths;
+}
+
 export async function analyzeScope(
     roots: string[],
     cursor: { file: string; line: number; character: number },
@@ -41,6 +52,8 @@ export async function analyzeScope(
     directories: string[], discover = createRenameDiscovery(),
 ): Promise<ScopeSession> {
     const snapshots = new Map<string, Snapshot>();
+    // Use the same physical paths as the include resolver, keeping the editor's original URI for edits.
+    const open = new Map([...await openDecks(token)].map(([doc, file]) => [file, doc]));
     const routes: Array<{ name: string; paths: string[]; file: string }> = [];
     const read = async (name: string, paths: string[]) => {
         const file = await resolveDeck(name, paths).catch(err => {
@@ -50,7 +63,7 @@ export async function analyzeScope(
         routes.push({ name, paths, file });
         const previous = snapshots.get(file);
         if (previous) return previous;
-        const snapshot = await readSnapshot(file, token);
+        const snapshot = await readSnapshot(file, token, open.get(file));
         snapshots.set(file, snapshot);
         return snapshot;
     };
@@ -89,17 +102,18 @@ export async function analyzeScope(
         }
     };
     const validate = async () => {
-        for (const doc of vscode.workspace.textDocuments) {
-            if (doc.uri.scheme !== 'file' || doc.isClosed) continue;
-            const real = await fs.realpath(doc.uri.fsPath).catch(() => undefined);
-            if (real && snapshots.has(real) && snapshots.get(real)!.document !== doc) throw new RenameProblem('renameAmbiguous', real);
+        const current = await openDecks(token);
+        for (const [doc, real] of current) {
+            if (snapshots.has(real) && snapshots.get(real)!.document !== doc) throw new RenameProblem('renameAmbiguous', real);
         }
         for (const route of routes) {
             if (await resolveDeck(route.name, route.paths) !== route.file) throw new RenameProblem('renameChanged', route.name);
         }
         const latest = await discover(directories, covered, touched, token, snapshots);
         for (const { file, document, stamp: before } of snapshots.values()) {
+            if (document && current.get(document) !== file) throw new RenameProblem('renameChanged', file);
             if (touched.has(file)) {
+                if (direct && document?.isDirty) throw new RenameProblem('renameDirty', file);
                 if (latest.parents(file).length || (await otherRoots(file, scope.root)).some(r => !covered.has(r))) throw new RenameProblem('renameChanged', file);
                 if (await (document ? isDocumentReadonlyForAutomaticEdit(document) : diskReadonly(file))) throw new RenameProblem('renameReadOnly', file);
             }

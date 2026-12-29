@@ -485,7 +485,7 @@
     {
       "path": "CHANGELOG.md",
       "role": "editable-source",
-      "sha256": "1be5242a0972c30540d506976f0a4ca17e221f718ff8c818bb00b8d65b8894ee",
+      "sha256": "c5a1707671d01593ee1bf246e3983764d72c5724e6a6d469eaa75d6c5c7527b8",
       "reason": "editable-product-source-or-resource"
     },
     {
@@ -3545,25 +3545,25 @@
     {
       "path": "src/client/runtime/navigation/renameDisk.ts",
       "role": "editable-source",
-      "sha256": "532bd096f8eee6402b11ae145931511d2c1ba35ae1012c82195f8cab7ab8c307",
+      "sha256": "745df04d9dca63bdaa54df22923cdbc59898426874f416683324af00d469f21e",
       "reason": "public-contribution"
     },
     {
       "path": "src/client/runtime/navigation/renameParameter.ts",
       "role": "editable-source",
-      "sha256": "5fc1ff774f3da2231eb80d6fbc08d9484b254c9b433e7d3ed4f831a9f9180811",
+      "sha256": "e2ea3d9950d7aa8c460aec201a559cea7f4be79bf2411a895d5ed6ecd8d088f8",
       "reason": "public-contribution"
     },
     {
       "path": "src/client/runtime/navigation/renameRoots.ts",
       "role": "editable-source",
-      "sha256": "88b7d34b200b0d0eb11a91c7e54ef466e2dad61e681c5a9872d5879b6750a3f0",
+      "sha256": "197dece4330940d51a94e2b5198829d359c4edc3c22defcb631245e7fcde1c67",
       "reason": "public-contribution"
     },
     {
       "path": "src/client/runtime/navigation/renameScope.ts",
       "role": "editable-source",
-      "sha256": "8bd97ce21bb83c9b05be021b6194eded7dbd52dae8a728f4783e6387fcc14fef",
+      "sha256": "8d7e11d8a40fc8113981dda7ecac6298262cb6a23ac92dc5f4ed5e0cb95b646b",
       "reason": "public-contribution"
     },
     {
@@ -8477,7 +8477,7 @@
     {
       "path": "test/integration/extension.parameters.js",
       "role": "editable-source",
-      "sha256": "38b6d7f83338b6af1565ca1b40b629f9fb89963fee9949c3cbccdba102b86235",
+      "sha256": "bdfa1366b7387949f07e0c537bd8f67d843a89f5b333c58b7e0f543cbec8a7a5",
       "reason": "public-contribution"
     },
     {
