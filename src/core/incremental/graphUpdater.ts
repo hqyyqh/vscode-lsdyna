@@ -247,10 +247,7 @@ function createGraphUpdater({
         const children = includeChildren(graph);
         for (const { entry, resolved } of resolvedIncludes) {
             if (!resolved) {
-                const candidatePaths = [...new Map(searchPaths.map(searchPath => {
-                    const candidate = path.resolve(searchPath, entry.fileName);
-                    return [normalizeKey(candidate), candidate];
-                })).values()];
+                const candidatePaths = require('../project/includeCandidates').includeCandidates(entry.fileName, searchPaths);
                 graph.addMissingFile({
                     ...entry,
                     fromFile: resolvedPath,

@@ -4,6 +4,7 @@ import {
     globalInputFormatFromKeywordLine, isDeckHeader, keywordInputFormat,
     stripKeywordInputFormatMarker, type KeywordInputFormatMode,
 } from '../parser/inputFormat';
+import { nextSolidCard } from '../parser/solidCards';
 import { classifyOpaqueCommentDirective, isColumnZeroKeywordBoundary } from '../parser/opaqueCommentRange';
 import { isSafeCardGeometry, type CardField } from '../edit/cardCellModel';
 const { createPgpScan } = require('../parser/pgp');
@@ -41,6 +42,9 @@ export interface FileFormatScanSummary {
     issues: FormatIssue[];
     omittedCount: number;
 }
+
+// Document-only review. Disk indexes always keep the unfiltered scan.
+export type FormatFilter = (issue: FormatIssue, keyword: string, block: number, mode: KeywordInputFormatMode) => boolean;
 
 type FieldGrid = {
     bounds: Int32Array;
@@ -85,6 +89,10 @@ const SOLID10_NODE_LABELS = ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9
 const ELEM_GRIDS: Partial<Record<KeywordInputFormatMode, FieldGrid>> = {
     standard: makeUniformIntGrid(10, 8, ELEM8_LABELS),
     i10: makeUniformIntGrid(10, 10, ELEM8_LABELS),
+};
+const ORTHO_GRIDS: Record<number, FieldGrid> = {
+    3: { bounds: new Int32Array([0, 16, 32, 48]), intMask: 0, labels: ['A1', 'A2', 'A3'] },
+    4: { bounds: new Int32Array([0, 16, 32, 48]), intMask: 0, labels: ['D1', 'D2', 'D3'] },
 };
 const SOLID_CARD2_GRIDS: Partial<Record<KeywordInputFormatMode, FieldGrid>> = {
     standard: makeUniformIntGrid(10, 8, SOLID10_NODE_LABELS),
@@ -276,6 +284,8 @@ function scanLeadingKeywordHeader(text: string, customValid?: ReadonlySet<string
 }
 
 export class ByteFormatScanner {
+    private block = -1;
+    private readonly filter?: FormatFilter;
     private issues: FormatIssue[] = [];
     private omittedCount = 0;
     private ended = false;
@@ -289,20 +299,21 @@ export class ByteFormatScanner {
     private meshGrid: FieldGrid | null = null;
     private beforeFirstKeyword = true;
     private commaColumn = -1;
-    private isSolidExact = false;
-    private awaitingSolidNode = false;
+    private solidCard = 0;
     private dataOrdinal = 0;
     private observedLines: string[] = [];
     private lazySchema: any;
     private customValid?: ReadonlySet<string>;
 
-    constructor(options: { customValidKeywords?: ReadonlySet<string>; schema?: any } = {}) {
+    constructor(options: { customValidKeywords?: ReadonlySet<string>; schema?: any; filter?: FormatFilter } = {}) {
+        this.filter = options.filter;
         this.customValid = options.customValidKeywords;
         this.lazySchema = options.schema;
     }
 
     private pushIssue = (issue: FormatIssue) => {
         if (issue.line === 0 && this.issues[0]?.code === 'format-utf8-bom') return;
+        if (this.filter && !this.filter(issue, this.baseName, this.block, this.effectiveMode)) return;
         if (this.issues.length < MAX_FORMAT_ISSUES_PER_FILE) this.issues.push(issue);
         else this.omittedCount++;
     };
@@ -314,26 +325,22 @@ export class ByteFormatScanner {
         this.baseName = upper.startsWith('*') ? upper.slice(1) : upper;
         this.keywordText = headerText;
         this.traits = classifyBlockTraits(this.baseName);
-        this.isSolidExact = this.baseName === 'ELEMENT_SOLID';
-        this.awaitingSolidNode = false;
+        this.solidCard = this.baseName === 'ELEMENT_SOLID' ||
+            (this.baseName === 'ELEMENT_SOLID_ORTHO' && this.effectiveMode === 'standard') ? 1 : 0;
         this.dataOrdinal = 0;
         this.observedLines = [];
         this.meshGrid = this.baseName === 'NODE' ? NODE_GRIDS[this.effectiveMode]
-            : (this.baseName === 'ELEMENT_SHELL' || this.isSolidExact) ? (ELEM_GRIDS[this.effectiveMode] || null) : null;
+            : (this.baseName === 'ELEMENT_SHELL' || this.solidCard) ? (ELEM_GRIDS[this.effectiveMode] || null) : null;
     }
 
-    private updateSolidStateBytes(buf: Uint8Array, start: number, end: number) {
-        if (this.awaitingSolidNode) { this.awaitingSolidNode = false; return; }
-        let commas = 0, hasComma = false;
+    private separateSolidNodes(buf: Uint8Array, start: number, end: number): boolean {
+        const width = this.effectiveMode === 'long' ? 40 : this.effectiveMode === 'i10' ? 20 : 16;
+        let commas = 0, hasNodes = false;
         for (let i = start; i < end; i++) {
-            if (buf[i] === 0x2c) { hasComma = true; commas++; }
+            if (buf[i] === 0x2c && ++commas > 1) return false;
+            if (i >= start + width && buf[i] !== 0x20 && buf[i] !== 0x09) hasNodes = true;
         }
-        if (hasComma) { this.awaitingSolidNode = commas <= 1; return; }
-        const twoFieldWidth = this.effectiveMode === 'long' ? 40 : this.effectiveMode === 'i10' ? 20 : 16;
-        for (let i = start + twoFieldWidth; i < end; i++) {
-            if (buf[i] !== 0x20 && buf[i] !== 0x09) return;
-        }
-        this.awaitingSolidNode = true;
+        return commas === 1 || !hasNodes;
     }
 
     private checkDataTabs(text: string, line: number) {
@@ -350,43 +357,32 @@ export class ByteFormatScanner {
     acceptMeshFastRow(buf: Uint8Array, start: number, rawEnd: number, line: number, chunkHasTab: boolean, chunkHasParam: boolean) {
         if (this.ended || this.opaqueActive) return;
         // A comma anywhere on this row rules out fixed columns. Adjacent mesh IDs often have the same width.
-        if (!chunkHasTab && !this.isSolidExact && this.commaColumn >= 0 &&
+        if (!chunkHasTab && !this.solidCard && this.commaColumn >= 0 &&
             start + this.commaColumn < rawEnd && buf[start + this.commaColumn] === 0x2c) return;
         const end = rawEnd > start && buf[rawEnd - 1] === 0x0d ? rawEnd - 1 : rawEnd;
+        const card = this.solidCard;
+        if (card) this.solidCard = nextSolidCard(card, this.baseName === 'ELEMENT_SOLID_ORTHO',
+            card === 1 && this.separateSolidNodes(buf, start, end));
         if (chunkHasTab) {
             for (let i = start; i < end; i++) {
                 if (buf[i] === 0x09) {
                     const text = Buffer.from(buf.subarray(start, end)).toString('utf8');
                     this.checkDataTabs(text, line);
-                    if (this.isSolidExact) this.updateSolidStateBytes(buf, start, end);
                     return;
                 }
             }
         }
-        if (!this.meshGrid) {
-            if (this.isSolidExact) this.updateSolidStateBytes(buf, start, end);
-            return;
-        }
+        if (!this.meshGrid) return;
         if (chunkHasParam) {
             for (let i = start; i < end; i++) {
                 if (buf[i] === 0x26 || buf[i] === 0x3c) {
-                    if (this.isSolidExact) this.updateSolidStateBytes(buf, start, end);
                     return;
                 }
             }
         }
-        const wasCard2 = this.isSolidExact && this.awaitingSolidNode;
-        const grid = wasCard2 ? (SOLID_CARD2_GRIDS[this.effectiveMode] || this.meshGrid) : this.meshGrid;
+        const grid = card === 2 ? SOLID_CARD2_GRIDS[this.effectiveMode] || this.meshGrid
+            : ORTHO_GRIDS[card] || this.meshGrid;
         this.commaColumn = checkSplitOrOverflowOnBufferGrid(buf, start, end, grid, line, this.pushIssue);
-        if (this.isSolidExact) {
-            if (this.commaColumn >= 0 || wasCard2) this.updateSolidStateBytes(buf, start, end);
-            else {
-                const twoW = this.effectiveMode === 'i10' ? 20 : 16;
-                let hasNodes = false;
-                for (let i = start + twoW; i < end; i++) { if (buf[i] !== 0x20) { hasNodes = true; break; } }
-                this.awaitingSolidNode = !hasNodes;
-            }
-        }
     }
 
     private tryAcceptKeywordHeader(lineBuf: Buffer, line: number): boolean {
@@ -395,6 +391,8 @@ export class ByteFormatScanner {
         if (!header || !header.recognized) return false;
         this.beforeFirstKeyword = false;
         const beforeComment = text.split('$')[0];
+        this.block = line;
+        this.enterKeyword(beforeComment, header.rawKeyword);
         const tabs = findFirstTabSpan(isDeckHeader(header.rawKeyword) || header.rawKeyword.toUpperCase() === '*MAT_ELASTIC'
             ? beforeComment : beforeComment.trimEnd());
         if (header.hasNbsp) {
@@ -410,10 +408,9 @@ export class ByteFormatScanner {
         }
         if (header.indent === 0 && header.rawKeyword.toUpperCase() === '*END') { this.ended = true; return true; }
         if (classifyOpaqueCommentDirective(lineBuf)) {
-            this.opaqueActive = true; this.baseName = ''; this.meshGrid = null; this.isSolidExact = false;
+            this.opaqueActive = true; this.baseName = ''; this.meshGrid = null; this.solidCard = 0;
             return true;
         }
-        this.enterKeyword(beforeComment, header.rawKeyword);
         return true;
     }
 
@@ -451,7 +448,7 @@ export class ByteFormatScanner {
             this.pushIssue({ code: 'format-utf8-bom', severity: 'error', line: 0, startChar: 0, endChar: Math.min(1, lineBuf.length) });
         }
         const isPgp = pgpActive !== undefined ? pgpActive : this.encrypted(lineBuf);
-        if (isPgp) { this.opaqueActive = false; this.awaitingSolidNode = false; return; }
+        if (isPgp) { this.opaqueActive = false; this.solidCard = 0; this.meshGrid = null; this.baseName = ''; return; }
         if (this.opaqueActive) {
             if (!isColumnZeroKeywordBoundary(lineBuf)) return;
             this.opaqueActive = false;
@@ -466,9 +463,9 @@ export class ByteFormatScanner {
             return;
         }
         if (ws === lineBuf.length) {
-            if (this.isSolidExact && this.awaitingSolidNode) {
+            if (this.solidCard === 2 && this.baseName === 'ELEMENT_SOLID') {
                 this.pushIssue({ code: 'format-solid-blank-continuation', severity: 'error', line, startChar: 0, endChar: lineBuf.length });
-                this.awaitingSolidNode = false;
+                this.solidCard = 1;
             }
             return;
         }
@@ -488,7 +485,7 @@ export class ByteFormatScanner {
             return;
         }
 
-        if (this.meshGrid || this.isSolidExact) {
+        if (this.meshGrid || this.solidCard) {
             this.acceptMeshFastRow(lineBuf, 0, lineBuf.length, line, chunkHasTab, true);
             return;
         }
@@ -516,9 +513,10 @@ export async function collectDocumentFormatIssuesAsync(
         hasUtf8Bom?: boolean;
         schema?: any;
         shouldCancel?: () => boolean;
+        filter?: FormatFilter;
     } = {},
 ): Promise<FileFormatScanSummary | null> {
-    const scanner = new ByteFormatScanner({ customValidKeywords: options.customValidKeywords, schema: options.schema });
+    const scanner = new ByteFormatScanner(options);
     let sliceStart = performance.now();
     for (let i = 0; i < lineCount; i++) {
         if ((i & 511) === 0) {

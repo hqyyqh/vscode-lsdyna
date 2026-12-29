@@ -11,6 +11,7 @@
  * Role in System: Client-side VS Code Tree View UI provider.
  */
 
+import { conflictAt, matchHover } from '../services/includeConflicts';
 import { directoryHints } from '../../shared/displayPathLabels';
 import { isLsdynaUri } from '../services/deckFiles';
 import { includeFileIcon } from '../services/iconStyle';
@@ -138,6 +139,12 @@ function applyVividDescription(item, relDir, showSize = true) {
 function withDirectory(description: string, folder: string) {
     return description?.startsWith('· ') ? folder + ' ' + description
         : [description, folder].filter(Boolean).join(' · ');
+}
+
+function matchForItem(element) {
+    const match = conflictAt(element?.matchLocation);
+    return match && element?.filePath && normalizePathKey(match.filePath) === normalizePathKey(element.filePath)
+        ? match : undefined;
 }
 
 /**
@@ -654,6 +661,7 @@ class LsdynaIncludeTreeProvider {
      */
     _buildItemFromTreeNode(node, rootPath, parentId = '', preparedChildren?) {
         const item = new IncludeItem(node.filePath, !node.missing && !node.pending, preparedChildren || node.scanState ? { size: node.size } : undefined);
+        item.matchLocation = node.fromFile && { root: rootPath, file: node.fromFile, line: node.lineIndex };
         item.scanState = node.scanState;
         item.id = parentId ? `${parentId}/${node.occurrenceId || `${node.fromFile}:${node.lineIndex}`}` : `include:${node.filePath}`;
         if (node.pending) {
@@ -865,7 +873,7 @@ class LsdynaIncludeTreeProvider {
      * @returns {Promise<IncludeItem>} Resolved tree item.
      */
     async resolveTreeItem(item, element, token) {
-        if (!item.filePath || !fs.existsSync(item.filePath)) {
+        if (item.contextValue === 'fileConflict' || !item.filePath || !fs.existsSync(item.filePath)) {
             return item;
         }
         try {
@@ -893,6 +901,7 @@ class LsdynaIncludeTreeProvider {
             tooltip.appendMarkdown(`[${i18n.get('openToSide')}](command:extension.openToSide?${encodeURIComponent(JSON.stringify({ resourceUri: vscode.Uri.file(item.filePath) }))}) | `);
             tooltip.appendMarkdown(`[${i18n.get('revealInExplorer')}](command:extension.revealInExplorer?${encodeURIComponent(JSON.stringify({ resourceUri: vscode.Uri.file(item.filePath) }))})`);
             tooltip.isTrusted = true;
+            tooltip.supportThemeIcons = true;
             
             item.tooltip = tooltip;
         } catch (e) {
@@ -908,6 +917,13 @@ class LsdynaIncludeTreeProvider {
 
     getTreeItem(element) {
         const showFileIcon = element.contextValue === 'file' && !element.iconPath;
+        const match = matchForItem(element);
+        if (match) {
+            const count = (match.identical ? '' : '⚠ ') + i18n.get('matchCount', match.alternatives.length + 1);
+            return { ...element, contextValue: 'fileConflict', iconPath: element.iconPath || (this.fileIcon ??= includeFileIcon()),
+                description: [element.rootLabel, element.directoryHint || element.flatDirectoryHint, count, this.showSize && element.fileSizeStr].filter(Boolean).join(' · '),
+                tooltip: matchHover(element.matchLocation, match) };
+        }
         if (!showFileIcon && !element.directoryHint) return element;
         const item = { ...element };
         if (showFileIcon) item.iconPath = this.fileIcon ??= includeFileIcon();
@@ -932,12 +948,14 @@ class LsdynaIncludeTreeProvider {
         // Flatten
         const flatMap = new Map();
         const walk = (node) => {
-            if (!flatMap.has(node.filePath)) {
+            const existing = flatMap.get(node.filePath);
+            if (!existing) {
                 // clone node to avoid mutating tree state
                 const clone = new IncludeItem(node.filePath, !isMissingIncludeItem(node), { size: node.fileSizeVal });
                 clone.contextValue = node.contextValue;
                 clone.iconPath = node.iconPath;
                 clone.description = node.description;
+                clone.matchLocation = node.matchLocation;
                 clone.tooltip = node.tooltip;
                 clone.fileSizeVal = node.fileSizeVal;
                 clone.relDir = node.relDir || (this.root?.filePath && node !== this.root ? path.dirname(path.relative(path.dirname(this.root.filePath), node.filePath)).replace(/^\.$/, '') : '');
@@ -945,9 +963,12 @@ class LsdynaIncludeTreeProvider {
                 if (!clone.description) applyVividDescription(clone, clone.relDir, this.showSize);
                 if (node === this.root) {
                     const main = i18n.getLanguage() === 'zh-cn' ? '主文件' : 'Main deck';
+                    clone.rootLabel = main;
                     clone.description = [main, clone.description.replace(/^· /, '')].filter(Boolean).join(' · ');
                 }
                 flatMap.set(node.filePath, clone);
+            } else if (!matchForItem(existing) && matchForItem(node)) {
+                existing.matchLocation = node.matchLocation;
             }
             if (node.children) node.children.forEach(walk);
         };
@@ -956,6 +977,7 @@ class LsdynaIncludeTreeProvider {
         const hints = directoryHints([...flatMap.keys()]);
         for (const [file, folder] of hints) {
             const item = flatMap.get(file);
+            item.flatDirectoryHint = folder;
             item.description = withDirectory(item.description, folder);
         }
         const arr = Array.from(flatMap.values());

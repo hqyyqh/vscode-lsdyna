@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added / 新增
 
+- When an include matches files in several directories, the Include Tree shows the match count. Hover over the include path to see which file DynaSense resolved, reveal a file in its folder or compare another match with the resolved file.
+  多个目录中有同名引用文件时，引用文件树会显示匹配数量。将鼠标悬停在引用路径上，可查看当前引用的文件、定位到所在文件夹，或直接与其他同名文件对比。
 - Open **DynaSense: Interactive Guide** from the Command Palette to practice on a separate copy of a rigid barrier impact model. Follow the includes, trace a material, edit fixed-width fields and check the deck for format errors. The exercises work offline.
   在命令面板打开 **DynaSense: 交互指南**，用刚性壁碰撞模型的独立副本离线练习。沿引用树查找子文件、追溯材料、编辑定宽字段，再检查模型的输入格式。
 - Format diagnostics flag issues such as tabs, misplaced keyword lines and values that run into the next field.
@@ -16,11 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed / 修复
 
+- Editing an include path or search directory now clears outdated matches. A scan that finishes later can no longer bring them back.
+  修改引用路径或搜索目录后，旧的匹配结果会及时清除，先前启动的扫描结束后也不会再显示这些结果。
 - When looking up an ID from an include file, project searches now preserve required blank cards when reading definitions. This fixes missed matches such as a load curve defined in another include file.
   从子文件按 ID 查询时，工程扫描会保留关键字要求的空白卡片，修复了在载荷文件中查不到其他子文件所定义曲线等漏查问题。
 
 ### Changed / 改进
 
+- The file picker shows one short path per row. With three or more matches, comparing two files no longer triggers a separate content check across all matches.
+  对比列表每行显示一条短路径，方便区分同名文件。有三份及以上匹配文件时，选取两份对比后，插件不再额外校验全部文件的内容。
 - In the Parameters view, choose **Search Parameters** and enter a name with or without `&`. Select a result to jump to its definition or, if no definition was found, to a use.
   在参数面板选择“搜索参数”，输入参数名即可查找，也可带上 `&`。选择结果可跳转到定义，未找到定义时则跳转到使用位置。
 - Right-click in the editor and choose **LS-DYNA Folding → Fold Comments and Encrypted Blocks** to collapse consecutive comments, `*COMMENT`, `*COMMENT_NOECHO` and PGP messages. Field headers (`$#`) stay visible. You can expand keyword blocks separately.

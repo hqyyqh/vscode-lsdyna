@@ -110,7 +110,7 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 <details>
 <summary>全部设置与默认值</summary>
 
-设置界面共 31 项，分为五组。前三组包含 13 项日常设置，后两组包含 18 项高级设置。
+设置界面共 32 项，分为五组。前三组包含 13 项日常设置，后两组包含 19 项高级设置。
 
 ### 编辑
 
@@ -150,6 +150,7 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 | `lsdyna.unknownKeywordSeverity` | `"warning"` | 不在内置库或自定义有效列表中的关键字所使用的诊断级别。不影响以 ** 开头的格式错误或小写关键字警告。 |
 | `lsdyna.warnLowercaseKeyword` | `false` | 当关键字含小写字母（如 *node）时给出警告。LS-DYNA 关键字大小写不敏感，故默认关闭；若团队约定关键字全大写可开启。 |
 | `lsdyna.include.pathCaseCheck` | `"crossPlatform"` | 如何检查 `*INCLUDE` 和 `*INCLUDE_PATH` 的路径大小写。Windows 常能打开大小写不一致的路径，Linux 上的 LS-DYNA 通常不能。 |
+| `lsdyna.diagnostics.includePathConflicts` | `true` | 扫描项目时，检查其他搜索目录中是否存在同路径的引用文件。 |
 | `lsdyna.autoFormat` | `"disabled"` | 实验性：离开行时自动格式化定宽卡片，可能改写间距，建议保持关闭（启用 VSCodeVim 时不生效）。 |
 | `lsdyna.clearAutoIndentOnEnter` | `false` | 按 Enter 后清除自动缩进；默认关闭以保留手动缩进与粘贴内容（启用 VSCodeVim 时由 Vim 接管）。 |
 

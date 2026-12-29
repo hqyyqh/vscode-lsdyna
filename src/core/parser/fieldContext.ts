@@ -1,3 +1,4 @@
+import { advanceSolidRow } from './solidCards';
 import { classifyKeywordLine, isKeywordCommentLine } from './keywordLine';
 import { classifyOpaqueCommentDirective } from './opaqueCommentRange';
 import { globalInputFormatFromKeywordLine, type KeywordInputFormatMode } from './inputFormat';
@@ -34,6 +35,7 @@ export type FieldContext = {
     keywordText: string;
     currentText: string;
     dataLineOrdinal?: number;
+    solidCard?: number;
     homogeneousRepeat?: boolean;
     recordOrdinalOnly?: boolean;
     observedDataLines: string[];
@@ -42,7 +44,9 @@ export type FieldContext = {
     cacheIdentity?: object;
 };
 type Failure = { status: 'unresolved' | 'unsupported' | 'truncated'; reason: string };
+const failure = (status: Failure['status'], reason: string): Failure => ({ status, reason });
 type Result = Failure | { status: 'resolved'; context: FieldContext; commentHeaders?: string[] };
+type Cursor = { nextLine: number; ordinal: number; solidCard?: number };
 type Snapshot = {
     lines: Map<number, string>;
     bytes: number;
@@ -55,9 +59,10 @@ type Snapshot = {
     failure?: Failure;
     failureTarget?: number;
     globalMode?: KeywordInputFormatMode;
-    cursor?: { nextLine: number; ordinal: number };
-    work?: { target: number; nextLine: number; ordinal: number };
-    checkpoints?: Map<number, number>;
+    cursor?: Cursor;
+    work?: Cursor & { target: number };
+    checkpoints?: Map<number, Cursor>;
+    solidCards?: Map<number, number>;
     checkpointStride?: number;
     segmentedRecords?: boolean;
 };
@@ -90,7 +95,6 @@ export function readFieldContext(document: any, target: number, schema: object, 
     if (!snapshot) snapshot = { lines: new Map(), bytes: 0, ordinal: 0, ordinals: new Map(), records: [], recordLines: [] };
     const state = snapshot;
     let ordinalOnly = false, reads = 0, inputBytes = 0;
-    const failure = (status: Failure['status'], reason: string): Failure => ({ status, reason });
     const read = (line: number): string => {
         if (options.cancellationToken?.isCancellationRequested) throw failure('truncated', 'field-context-cancelled');
         const found = state.lines.get(line);
@@ -114,6 +118,7 @@ export function readFieldContext(document: any, target: number, schema: object, 
                 if (oldLine === state.keywordLine || oldLine === target) continue;
                 state.lines.delete(oldLine);
                 state.ordinals.delete(oldLine);
+                state.solidCards?.delete(oldLine);
                 state.bytes -= Buffer.byteLength(oldText, 'utf8');
             }
         }
@@ -164,40 +169,7 @@ export function readFieldContext(document: any, target: number, schema: object, 
         state.segmentedRecords = cacheEligible && !ordinalOnly && !!options.segmentedRecords?.(keywordText);
         // The header and cursor row stay pinned; one slot is needed to advance.
         if ((ordinalOnly || state.segmentedRecords) && maxLines < 3) return failure('truncated', 'field-context-line-limit');
-        if (ordinalOnly) {
-            state.checkpoints ||= new Map([[keywordLine! + 1, 0]]);
-            state.checkpointStride ||= FIELD_CONTEXT_LIMITS.lines;
-            if (!state.ordinals.has(target)) {
-                let cursor = { nextLine: keywordLine! + 1, ordinal: 0 };
-                for (const [line, ordinal] of state.checkpoints) {
-                    if (line <= target && line > cursor.nextLine) cursor = { nextLine: line, ordinal };
-                }
-                if (state.cursor && state.cursor.nextLine <= target && state.cursor.nextLine > cursor.nextLine) cursor = { ...state.cursor };
-                if (state.work?.target === target && state.work.nextLine <= target && state.work.nextLine > cursor.nextLine) cursor = { ...state.work };
-                state.work = { target, ...cursor };
-                let processed = 0;
-                for (let line = cursor.nextLine; line <= target; line++) {
-                    if (processed++ >= maxLines) throw failure('truncated', 'field-context-checkpoint-pending');
-                    const text = read(line);
-                    if (classifyKeywordLine(text).isKeyword) return failure('unresolved', 'keyword-block-changed');
-                    const comment = isKeywordCommentLine(text);
-                    if (!comment) cursor.ordinal++;
-                    state.ordinals.set(line, cursor.ordinal + Number(comment));
-                    cursor.nextLine = line + 1;
-                    state.work = { target, ...cursor };
-                    if (!state.cursor || cursor.nextLine > state.cursor.nextLine) state.cursor = { ...cursor };
-                    if ((cursor.nextLine - keywordLine! - 1) % state.checkpointStride === 0) {
-                        state.checkpoints.set(cursor.nextLine, cursor.ordinal);
-                        if (state.checkpoints.size > 512) {
-                            state.checkpointStride *= 2;
-                            for (const checkpoint of state.checkpoints.keys()) {
-                                if ((checkpoint - keywordLine! - 1) % state.checkpointStride) state.checkpoints.delete(checkpoint);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        if (ordinalOnly) scanOrdinal(state, keywordText, keywordLine!, target, maxLines, read);
         if (!ordinalOnly && !suppliedOrdinal && options.keywordBlockEnd !== undefined && target <= options.keywordBlockEnd &&
             options.homogeneousRepeat?.(keywordText)) {
             // Cache the prefix, not every visited row of a million-record block.
@@ -240,7 +212,7 @@ export function readFieldContext(document: any, target: number, schema: object, 
         return { status: 'resolved', commentHeaders, context: {
             keywordLine: keywordLine!, keywordText, currentText,
             dataLineOrdinal: ordinal, observedDataLines: ordinalOnly ? [] : options.observedDataLines || state.records,
-            ...(ordinalOnly ? { recordOrdinalOnly: true } : {}),
+            ...(state.solidCards ? { solidCard: state.solidCards.get(target) } : ordinalOnly ? { recordOrdinalOnly: true } : {}),
             recordLines: options.recordLines || (options.observedDataLines ? undefined : state.recordLines),
             parameterContext: options.parameterContext?.documentVersion === document.version ? options.parameterContext : undefined,
             globalInputFormat: mode,
@@ -265,6 +237,50 @@ export function readFieldContext(document: any, target: number, schema: object, 
                 const oldest = cache.entries.get(oldestKey)!;
                 bytes -= size(oldest);
                 cache.entries.delete(oldestKey);
+            }
+        }
+    }
+}
+
+// Keep card position alongside line count: solid elements may mix one- and two-line connectivity.
+function scanOrdinal(state: Snapshot, keywordText: string, keywordLine: number, target: number,
+    maxLines: number, read: (line: number) => string) {
+    const solid = /^\*ELEMENT_SOLID(_ORTHO)?(?:\s|$)/i.exec(keywordText);
+    const start: Cursor = { nextLine: keywordLine + 1, ordinal: 0, solidCard: solid ? 1 : undefined };
+    state.checkpoints ||= new Map([[start.nextLine, start]]);
+    if (solid) state.solidCards ||= new Map();
+    state.checkpointStride ||= FIELD_CONTEXT_LIMITS.lines;
+    if (!state.ordinals.has(target)) {
+        let cursor = { ...start };
+        for (const [line, checkpoint] of state.checkpoints) {
+            if (line <= target && line > cursor.nextLine) cursor = { ...checkpoint };
+        }
+        if (state.cursor && state.cursor.nextLine <= target && state.cursor.nextLine > cursor.nextLine) cursor = { ...state.cursor };
+        if (state.work?.target === target && state.work.nextLine <= target && state.work.nextLine > cursor.nextLine) cursor = { ...state.work };
+        state.work = { target, ...cursor };
+        let processed = 0;
+        for (let line = cursor.nextLine; line <= target; line++) {
+            if (processed++ >= maxLines) throw failure('truncated', 'field-context-checkpoint-pending');
+            const text = read(line);
+            if (classifyKeywordLine(text).isKeyword) throw failure('unresolved', 'keyword-block-changed');
+            const comment = isKeywordCommentLine(text);
+            if (cursor.solidCard) {
+                state.solidCards!.set(line, cursor.solidCard);
+                if (!comment) cursor.solidCard = advanceSolidRow(cursor.solidCard, !!solid?.[1], text);
+            }
+            if (!comment) cursor.ordinal++;
+            state.ordinals.set(line, cursor.ordinal + Number(comment));
+            cursor.nextLine = line + 1;
+            state.work = { target, ...cursor };
+            if (!state.cursor || cursor.nextLine > state.cursor.nextLine) state.cursor = { ...cursor };
+            if ((cursor.nextLine - keywordLine - 1) % state.checkpointStride === 0) {
+                state.checkpoints.set(cursor.nextLine, { ...cursor });
+                if (state.checkpoints.size > 512) {
+                    state.checkpointStride *= 2;
+                    for (const checkpoint of state.checkpoints.keys()) {
+                        if ((checkpoint - keywordLine - 1) % state.checkpointStride) state.checkpoints.delete(checkpoint);
+                    }
+                }
             }
         }
     }

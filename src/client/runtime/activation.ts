@@ -1,3 +1,4 @@
+import { registerFormatReview } from './diagnostics/formatActions';
 import { registerLanguageFeatures } from './registerLanguageFeatures';
 import { registerKeywordManager } from './keywordOptions/registerKeywordManager';
 import { registerManualCommands } from './presentation/registerManualCommands';
@@ -169,7 +170,6 @@ async function activate(context) {
     require('../services/entityQueryDiagnostics').registerEntityQueryDiagnostics(context, entityBudget);
 
     const diagnostics = vscode.languages.createDiagnosticCollection('lsdyna');
-    context.subscriptions.push(diagnostics);
     const structureCollection = vscode.languages.createDiagnosticCollection('lsdyna-structure');
     const structureDiagnostics = createKeywordStructureDiagnostics({ collection: structureCollection,
         analyze: analyzeKeywordStructureForDocument, describe: keywordStructureDefiniteLabel,
@@ -186,7 +186,7 @@ async function activate(context) {
             if (matches(event.opened, document)) structureDiagnostics.schedule(document);
         }
     }) || { dispose() {} });
-    context.subscriptions.push(structureDiagnostics, structureCollection, { dispose() { workspaceState.keywordStructureDiagnosticsRef = null; } });
+    context.subscriptions.push(diagnostics, structureDiagnostics, structureCollection, { dispose() { workspaceState.keywordStructureDiagnosticsRef = null; } });
 
     function updateDiagnostics(document) {
         structureDiagnostics.schedule(document);
@@ -357,6 +357,7 @@ async function activate(context) {
         columnGuides, getJumpPulseController: () => jumpPulseController,
         refreshActiveIncludeDecorations: () => refreshActiveIncludeDecorations(), views,
     });
+    registerFormatReview(context, updateDiagnostics, () => includeTreeProvider.root?.filePath);
     let learn;
     const openLearn = async (restore = false, action?: unknown) => {
         const { LearningCenter } = await import('../learn/center');

@@ -48,6 +48,8 @@
         "onCommand:extension.entityReferences.chooseProjectScope",
         "onCommand:extension.groupParameters",
         "onView:lsdynaParameters",
+        "onCommand:extension.reviewFormat",
+        "onCommand:extension.includeMatch",
         "onCommand:extension.scanIncludeTree",
         "onCommand:extension.manageFileAssociations",
         "onCommand:extension.selectIconStyle",
@@ -628,6 +630,16 @@
                 "command": "extension.selectIconStyle",
                 "title": "%commands.selectIconStyle.title%",
                 "category": "LS-DYNA"
+            },
+            {
+                "command": "extension.reviewFormat",
+                "title": "%commands.reviewFormat.title%",
+                "category": "DynaSense"
+            },
+            {
+                "command": "extension.includeMatch",
+                "title": "%commands.includeMatch.title%",
+                "category": "DynaSense"
             },
             {
                 "command": "extension.scanIncludeTree",
@@ -1391,6 +1403,12 @@
                         "description": "%config.include.pathCaseCheck.description%",
                         "order": 5
                     },
+                    "lsdyna.diagnostics.includePathConflicts": {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "%config.includePathConflicts%",
+                        "order": 6
+                    },
                     "lsdyna.autoFormat": {
                         "type": "string",
                         "enum": [
@@ -1507,6 +1525,10 @@
         ],
         "menus": {
             "commandPalette": [
+                {
+                    "command": "extension.includeMatch",
+                    "when": "false"
+                },
                 {
                     "command": "extension.parameterTree.search",
                     "when": "false"
@@ -2029,6 +2051,11 @@
             ],
             "view/item/context": [
                 {
+                    "command": "extension.includeMatch",
+                    "when": "view == lsdynaIncludeTree && viewItem == fileConflict",
+                    "group": "1_compare"
+                },
+                {
                     "command": "extension.parameterTree.findReferences",
                     "when": "view == lsdynaParameters && (viewItem == parameterDefinition || viewItem == parameterUse || viewItem == missingParameterUse)",
                     "group": "navigation@1"
@@ -2050,17 +2077,17 @@
                 },
                 {
                     "command": "extension.openToSide",
-                    "when": "view == lsdynaIncludeTree && viewItem == file || view == lsdynaKeywordIndex && (viewItem == file || viewItem == keywordAggregate)",
+                    "when": "view == lsdynaIncludeTree && (viewItem == file || viewItem == fileConflict) || view == lsdynaKeywordIndex && (viewItem == file || viewItem == keywordAggregate)",
                     "group": "inline"
                 },
                 {
                     "command": "extension.revealInExplorer",
-                    "when": "view == lsdynaIncludeTree && viewItem == file || view == lsdynaKeywordIndex && (viewItem == file || viewItem == keywordAggregate)",
+                    "when": "view == lsdynaIncludeTree && (viewItem == file || viewItem == fileConflict) || view == lsdynaKeywordIndex && (viewItem == file || viewItem == keywordAggregate)",
                     "group": "navigation"
                 },
                 {
                     "command": "extension.copyIncludeTreeItem",
-                    "when": "view == lsdynaIncludeTree && (viewItem == file || viewItem == file-missing)",
+                    "when": "view == lsdynaIncludeTree && (viewItem == file || viewItem == fileConflict || viewItem == file-missing)",
                     "group": "1_copy@1"
                 }
             ],

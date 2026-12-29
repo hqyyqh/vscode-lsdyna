@@ -17,8 +17,7 @@ export type Entry = {
     published?: boolean; viewerProgress?: any; reconcileChanges?: boolean;
     hints?: { count: number; files?: Entry['manifest']['files']; directories: Map<string, string>; targets: Map<string, string> };
     ownedSizes: Map<string, number>; ownedBytes: number;
-    unpublishedOwnership?: Set<string>;
-    lastAccess: number;
+    unpublishedOwnership?: Set<string>; lastAccess: number;
     store?: any; build?: any; pending: Map<string, any>; fileOrder: Map<string, number>;
     flushing?: Promise<void>; committed: number; heartbeat?: ReturnType<typeof setInterval>;
 };
@@ -98,8 +97,9 @@ export class ProjectSessions {
             nativeReadEvents: fileIndex.nativeReadEvents, largeFileLineMap: fileIndex.largeFileLineMap,
             includeEntries: fileIndex.includeEntries, pathEntries: fileIndex.pathEntries,
             searchPaths: fileIndex.searchPaths, formatIssues: fileIndex.formatIssues }, this.maxBytes * 4);
-        this.publish(entry, `file:${filePath}`, { type: 'file', filePath, state: 'complete', revision: fileIndex.sourceRevision,
-            size: Number.isInteger(fileIndex.documentVersion) ? undefined : fileIndex.size, ...formatFields(fileIndex) }, metadataBytes);
+        this.publish(entry, `file:${filePath}`, { type: 'file', filePath, state: 'complete', effectivePaths: event.effectivePaths,
+            pathDeclarations: fileIndex.pathEntries?.map(({searchPath, keywordLine, lineIndex, endLineIndex, startChar, endChar}) => ({searchPath, keywordLine, lineIndex, endLineIndex, startChar, endChar})),
+            revision: fileIndex.sourceRevision, size: Number.isInteger(fileIndex.documentVersion) ? undefined : fileIndex.size, ...formatFields(fileIndex) }, metadataBytes);
         for (const block of entry.includeGraphOnly ? [] : fileIndex.keywordBlocks || []) {
             this.block(entry, block, true);
             if (entry.store && entry.bytes >= Math.min(this.maxBytes / 4, 512 * 1024)) await this.flush(entry);
@@ -245,7 +245,7 @@ export class ProjectSessions {
             current.ready = Promise.resolve().then(async () => {
                 this.publish(current, `file:${rootFile}`, { type: 'file', filePath: rootFile, state: 'scanning' });
                 current.store = await this.getStore?.();
-                const viewKey = options.keywordView && 'keyword-view-v1:' + key;
+                const viewKey = options.keywordView && 'keyword-view-v3:' + key;
                 const parser = viewKey && require('../core/cache/fileScanCacheStore').FILE_SCAN_CACHE_SCHEMA_VERSION;
                 if (current.store) {
                     if (viewKey) {

@@ -1,3 +1,4 @@
+import { registerIncludeChecks, clearIncludeChecks } from '../../services/includeConflicts';
 import { registerProjectCommands } from './registerProjectCommands';
 import { getActiveUri } from '../presentation/documentLinks';
 import { refreshCurrentEntityQueryAfterProjectScan } from '../navigation/entityQueries';
@@ -18,7 +19,7 @@ const i18n = require('../../../core/i18n');
 const fs = require('fs');
 const path = require('path');
 const { LsdynaEntityReferenceProvider } = require('../../providers/entityReferenceProvider');
-const { createProjectDiagnosticStore, collectProjectDiagnostics } = require('../../services/projectDiagnosticStore');
+const { createProjectDiagnosticStore } = require('../../services/projectDiagnosticStore');
 const {
     createBatchedManifestInvalidator, createProjectSnapshotRefreshQueue,
 } = require('../../services/projectRefreshQueue');
@@ -41,8 +42,8 @@ export async function registerProjectLifecycle({
     });
     context.subscriptions.push(entityReferenceProvider);
     const projectDiagnostics = vscode.languages.createDiagnosticCollection('lsdyna-project');
-    context.subscriptions.push(projectDiagnostics);
     const projectDiagnosticStore = createProjectDiagnosticStore(projectDiagnostics, {
+        onClear: clearIncludeChecks,
         resolveRootForFile(filePath) {
             const mainDeckContext = getMainDeckContextForDocumentPath(filePath);
             if (mainDeckContext.state === 'ambiguous') return null;
@@ -50,7 +51,8 @@ export async function registerProjectLifecycle({
         },
     });
     hoverActionsState.projectDiagnosticStoreRef = projectDiagnosticStore;
-    context.subscriptions.push(projectDiagnosticStore);
+    context.subscriptions.push(projectDiagnosticStore, projectDiagnostics);
+    const publishProject = registerIncludeChecks(context, projectDiagnosticStore, () => includeTreeProvider, getMainDeckContextForDocumentPath);
     const originalLoadProjectSnapshot = indexClient.loadProjectSnapshot;
     // Read through the existing loader without retaining an oversized project or
     // publishing unrelated UI updates on every Hover request.
@@ -76,7 +78,7 @@ export async function registerProjectLifecycle({
         cacheReferenceIndexFromSnapshot(snapshot);
         refreshMainDeckContextUi();
         refreshEntityReferenceScopeContext();
-        projectDiagnosticStore.publish(snapshot.rootFile, collectProjectDiagnostics(snapshot));
+        publishProject(snapshot, cancellationToken);
         return snapshot;
     };
     if (indexClient.loadProjectStructure) {
@@ -91,7 +93,7 @@ export async function registerProjectLifecycle({
                 rootFile: snapshot.rootFile, files: snapshot.files, lastAccessedAt: ++projectCacheState.activeProjectCacheAccessSequence,
             });
             refreshMainDeckContextUi(); refreshEntityReferenceScopeContext();
-            projectDiagnosticStore.publish(snapshot.rootFile, collectProjectDiagnostics(snapshot));
+            publishProject(snapshot, cancellationToken);
             includeTreeProvider?.updateProjectStructure?.(snapshot);
             await keywordIndexProvider?.updateProjectStructure?.(snapshot);
             return snapshot;

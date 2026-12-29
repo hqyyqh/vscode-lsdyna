@@ -133,6 +133,20 @@ describe('Long field location and checkpoint safety', function () {
 
 describe('Repeated field layouts beyond the retained prefix', function () {
     this.timeout(30000);
+    it('restores ORTHO card positions across checkpoints when jumping between elements', async () => {
+        const head = '20870445 2000026';
+        const nodes = '       1'.repeat(10);
+        const directions = ['               1               0               0', '               0               1               0'];
+        const group = [head, nodes, ...directions, '$ comment', head + nodes.slice(0, 64), ...directions];
+        const doc = fakeDoc('*ELEMENT_SOLID_ORTHO' + ('\n' + group.join('\n')).repeat(700));
+        doc.version = 1;
+        for (const start of [5201, 265, 4097]) {
+            for (const [offset, expected] of [[0, 'PID'], [1, 'N2'], [2, 'A2'], [3, 'D2'], [5, 'PID'], [7, 'D2']]) {
+                const labels = (await complete(doc, start + offset, 2)).map(item => item.label);
+                assert.ok(labels.some(label => label.startsWith(expected + ' ')), [start, offset, labels].join(':'));
+            }
+        }
+    });
     for (const key of ['NODE', 'ELEMENT_SHELL', 'ELEMENT_SOLID', 'ELEMENT_BEAM', 'DEFINE_CURVE']) {
         it('matches the short layout for ' + key, async () => {
             const doc = fakeDoc('*' + key + ('\n' + '       1'.repeat(10)).repeat(5110));

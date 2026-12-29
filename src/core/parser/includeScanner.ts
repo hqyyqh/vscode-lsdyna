@@ -351,7 +351,7 @@ function flushPathEntry(state) {
             : pathStr;
         state.searchPaths.push(searchPath);
         const { lineIndex, startChar, endLineIndex, endChar, segments, isRelative } = state.pendingPath;
-        state.pathEntries.push({ lineIndex, startChar, endLineIndex, endChar, pathName: pathStr, searchPath, isRelative, segments });
+        state.pathEntries.push({ keywordLine: state.keywordLine, lineIndex, startChar, endLineIndex, endChar, pathName: pathStr, searchPath, isRelative, segments });
     }
     state.pendingPath = null;
 }

@@ -111,7 +111,7 @@ Most features work out of the box. Useful settings in VS Code Preferences (`Ctrl
 <details>
 <summary>All settings and defaults</summary>
 
-The Settings editor lists 31 settings in five groups. The first three contain 13 everyday settings and the last two contain 18 advanced settings.
+The Settings editor lists 32 settings in five groups. The first three contain 13 everyday settings and the last two contain 19 advanced settings.
 
 ### Editing
 
@@ -151,6 +151,7 @@ The Settings editor lists 31 settings in five groups. The first three contain 13
 | `lsdyna.unknownKeywordSeverity` | `"warning"` | Diagnostic severity for keywords not found in the built-in library or custom valid list. This does not affect keywords beginning with ** or lowercase-keyword warnings. |
 | `lsdyna.warnLowercaseKeyword` | `false` | Warn when a keyword contains lowercase letters (e.g. *node). LS-DYNA is case-insensitive, so this is off by default; enable it if your team keeps keywords uppercase. |
 | `lsdyna.include.pathCaseCheck` | `"crossPlatform"` | How path casing is checked for `*INCLUDE` and `*INCLUDE_PATH`. Windows can open mismatched casing; Linux LS-DYNA usually cannot. |
+| `lsdyna.diagnostics.includePathConflicts` | `true` | Check other search directories for matching include files during a project scan. |
 | `lsdyna.autoFormat` | `"disabled"` | Experimental: auto-format fixed-width cards on line blur. May rewrite spacing; keep disabled unless needed (skipped under VSCodeVim). |
 | `lsdyna.clearAutoIndentOnEnter` | `false` | Clear automatic indentation after Enter. Off by default to preserve manual indentation and pastes (VSCodeVim handles Enter when enabled). |
 

@@ -1,3 +1,4 @@
+import { solidCardOrdinal } from './parser/solidCards';
 import * as catalog from './keywordSchemaCatalog';
 import {
     maximumFiniteRenderedCardCount, cardForObservedDataLine, keywordLineName, findTextCard, normalizeKeywordName,
@@ -123,7 +124,10 @@ export function resolveCardFromContext(
     const leadingText = ordinal <= (prefix?.length || 0) &&
         prefix![ordinal - 1].every(field => field.t === 'string');
     if (!geometryOnly && !isTextCard && !leadingText && context.currentText.includes(',')) return fail('unsupported', 'free-format-input');
-    const cardOrdinal = keyword === 'BOUNDARY_PRESCRIBED_MOTION_RIGID' && repeatedRigidMotion(context.observedDataLines, ordinal) ? 1 : ordinal;
+    const cardOrdinal = keyword === 'ELEMENT_SOLID' || keyword === 'ELEMENT_SOLID_ORTHO'
+        ? context.solidCard ?? solidCardOrdinal(context.observedDataLines, ordinal, keyword === 'ELEMENT_SOLID_ORTHO')
+        : keyword === 'BOUNDARY_PRESCRIBED_MOTION_RIGID' && repeatedRigidMotion(context.observedDataLines, ordinal) ? 1 : ordinal;
+    if (cardOrdinal === undefined) return fail('unresolved', 'record-position-unavailable');
     const bodyOrdinal = cardOrdinal - (prefix?.length || 0);
     const schemaCard = isTextCard ? textCard.card
         : cardForObservedDataLine(lookup.entry, lookup.activeOptions, cardOrdinal, prefix);

@@ -112,7 +112,7 @@ export async function followProjectStructure(request: (params: any, token?: any)
                     const error = Object.assign(new Error(i18n.get('scanStructureIncomplete')), { reason: page.error });
                     error.name = 'ProjectIncompleteError'; throw error;
                 }
-                return snapshot();
+                return { ...snapshot(), effectiveSearchPathsByFile: new Map([...files].map(([file, row]) => [file, row.effectivePaths])) };
             }
             if (!page.pending) await waitForProjectProgress(token);
         }

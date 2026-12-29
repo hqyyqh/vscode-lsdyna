@@ -141,6 +141,37 @@ describe('lightweightFormatScanner solid continuation and numeric column hazards
 });
 
 describe('lightweightFormatScanner mixed mesh formats', () => {
+    const solid = [
+        '20870408 2000026',
+        '2030069920299822203020252030203720281308202807712028080520280800       0       0',
+        '  -1.7873556E-12      0.98289055      0.18419056',
+        '  -1.7554713E-13      0.18419056     -0.98289055',
+        '20870445 2000026',
+    ];
+    it('starts each ORTHO element at EID, including beyond the mesh scan prefix', async () => {
+        const rows = ['*ELEMENT_SOLID_ORTHO', ...solid, '$ nodes', ...solid.slice(1, 4)];
+        for (let n = 0; n < 50; n++) rows.push(...solid.slice(0, 4));
+        rows.push(solid[4], solid[1], solid[2], '  1 2           ' + solid[3].slice(16));
+        const file = path.join(makeTempDirectory(path.join(os.tmpdir(), 'solid-ortho-')), 'solid.k');
+        fs.writeFileSync(file, rows.join('\r\n'));
+        for (const issues of [(await buildFileStructure(file)).formatIssues,
+            (await collectDocumentFormatIssuesAsync(rows.length, i => rows[i])).issues]) {
+            assert.deepStrictEqual(issues.map(i => [i.line, i.field, i.sample]), [[rows.length - 1, 'D1', '1 2']]);
+        }
+    });
+    it('uses the same card boundaries for field lookup and diagnostics in both solid formats', () => {
+        const ks = require('../../../out/core/keywordSchema');
+        const schema = ks.loadKeywordSchema(() => 'en');
+        for (const ortho of [false, true]) {
+            const directions = ortho ? solid.slice(2, 4) : [];
+            const rows = ['*ELEMENT_SOLID' + (ortho ? '_ORTHO' : ''), solid[0] + solid[1].slice(0, 64),
+                ...directions, solid[4], solid[1], ...directions, solid[0]];
+            const doc = fakeDoc(rows.join('\n'));
+            const fields = rows.slice(1).map((_, i) => ks.resolveCardForDocumentLine(doc, i + 1, schema).cardInfo.card[0].n);
+            assert.deepStrictEqual(fields, ortho ? ['EID', 'A1', 'D1', 'EID', 'N1', 'A1', 'D1', 'EID'] : ['EID', 'EID', 'N1', 'EID']);
+            assert.deepStrictEqual(scanString(rows.join('\n')).issues, []);
+        }
+    });
     it('keeps free format and adjacent left-aligned values out of fixed-width errors', () => {
         assert.deepStrictEqual(scanString('*NODE\n123456781.0\n123456789,1,2,3\n1 2,3,4,5').issues, []);
         assert.deepStrictEqual(scanString('\uFEFF *NODE\n1,2,3').issues.map(x => x.code), ['format-utf8-bom']);

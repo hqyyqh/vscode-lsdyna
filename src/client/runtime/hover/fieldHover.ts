@@ -1,3 +1,4 @@
+import { appendMatchHover, conflictAt } from '../../services/includeConflicts';
 import { parameterKey } from '../../../core/parser/parameterSyntax';
 import { resolveFieldLocation } from '../presentation/fieldLocation';
 import {
@@ -183,25 +184,34 @@ class LsdynaFieldHoverProvider {
             const rangeOnLine = ranges.find(r => r.lineIndex === position.line && position.character >= r.startChar && position.character <= r.endChar);
             if (rangeOnLine) {
                 try {
-                    const resolved = await resolveIncludeForNavigation(includeEntry.fileName, getSearchPath(document), document.uri);
-                    if (!isCurrent()) return null;
-                    if (!resolved.ok) {
-                        return new vscode.Hover(new vscode.MarkdownString().appendText(resolved.message),
-                            new vscode.Range(rangeOnLine.lineIndex, rangeOnLine.startChar, rangeOnLine.lineIndex, rangeOnLine.endChar));
-                    }
-                    const fullPath = resolved.fullPath;
+                    const file = document.uri.fsPath;
                     const hoverRange = new vscode.Range(rangeOnLine.lineIndex, rangeOnLine.startChar, rangeOnLine.lineIndex, rangeOnLine.endChar);
-
-                    const origin = { source: document.uri.fsPath, name: includeEntry.fileName, version: document.version };
-                    const includeArgs = encodeURIComponent(JSON.stringify([fullPath, origin]));
-                    const md = new vscode.MarkdownString(
-                        `[${detailed ? i18n.get('openNewTab') : '$(go-to-file)'}](command:extension.openIncludeNewTab?${includeArgs} "${escapeMarkdownLinkTitle(i18n.get('openNewTab') + (detailed ? '' : ' · ' + fullPath))}") &nbsp;&nbsp;&nbsp;&nbsp; ` +
-                        `[${detailed ? i18n.get('openSplit') : '$(split-horizontal)'}](command:extension.openIncludeSplit?${includeArgs} "${i18n.get('openSplit')}") &nbsp;&nbsp;&nbsp;&nbsp; ` +
-                        `[${detailed ? i18n.get('openFolder') : '$(folder-opened)'}](command:extension.openIncludeFolder?${includeArgs} "${i18n.get('openFolder')}")`
-                    );
+                    const at = { root: getMainDeckContextForDocumentPath(file).rootFile, file, line: includeEntry.lineIndex };
+                    const match = at.root && conflictAt(at);
+                    const matched = match && match.fileName === includeEntry.fileName ? match : null;
+                    const resolved = matched ? { ok: true, fullPath: matched.filePath }
+                        : await resolveIncludeForNavigation(includeEntry.fileName, getSearchPath(document), document.uri);
+                    if (!isCurrent()) return null;
+                    if (!resolved.ok) return new vscode.Hover(new vscode.MarkdownString().appendText(resolved.message), hoverRange);
+                    const fullPath = resolved.fullPath;
+                    const includeArgs = encodeURIComponent(JSON.stringify([fullPath, { source: file, name: includeEntry.fileName, version: document.version }]));
+                    const md = new vscode.MarkdownString();
                     md.isTrusted = HOVER_TRUST;
                     md.supportThemeIcons = true;
-
+                    if (matched) {
+                        appendMatchHover(md, at, matched);
+                        md.appendMarkdown(
+                            (matched.alternatives.length > 2 ? ' &nbsp; ' : '\n\n') +
+                            `[${detailed ? i18n.get('openSplit') : '$(split-horizontal)'}](command:extension.openIncludeSplit?${includeArgs} "${escapeMarkdownLinkTitle(i18n.get('openSplit'))}")` +
+                            (detailed ? '' : ` &nbsp; [$(ellipsis)](command:extension.hoverMore?${encodeURIComponent(JSON.stringify([request.id]))} "${escapeMarkdownLinkTitle(i18n.get('hoverMore'))}")`)
+                        );
+                    } else {
+                        md.appendMarkdown(
+                            `[${detailed ? i18n.get('openNewTab') : '$(go-to-file)'}](command:extension.openIncludeNewTab?${includeArgs} "${escapeMarkdownLinkTitle(i18n.get('openNewTab') + (detailed ? '' : ' · ' + fullPath))}") &nbsp;&nbsp;&nbsp;&nbsp; ` +
+                            `[${detailed ? i18n.get('openSplit') : '$(split-horizontal)'}](command:extension.openIncludeSplit?${includeArgs} "${i18n.get('openSplit')}") &nbsp;&nbsp;&nbsp;&nbsp; ` +
+                            `[${detailed ? i18n.get('openFolder') : '$(folder-opened)'}](command:extension.openIncludeFolder?${includeArgs} "${i18n.get('openFolder')}")`
+                        );
+                    }
                     const preview = detailed ? await getIncludeFilePreview(fullPath, getLsdynaConfigurationValue('hover.previewMaxLines', 20)) : null;
                     if (!isCurrent()) return null;
                     if (preview) {
@@ -209,8 +219,7 @@ class LsdynaFieldHoverProvider {
                         if (preview.text) md.appendCodeblock(preview.text, 'lsdyna');
                         if (detailed && preview.truncated) md.appendMarkdown(`\n\n> ${i18n.get('includePreviewTruncated').replace(/\n/g, '  \n> ')}`);
                     }
-
-                    return new vscode.Hover(detailed ? md : compactHoverCard(`**${new vscode.MarkdownString().appendText(path.basename(fullPath)).value}**`, '', '', request, md.value), hoverRange);
+                    return new vscode.Hover(detailed || matched ? md : compactHoverCard(`**${new vscode.MarkdownString().appendText(path.basename(fullPath)).value}**`, '', '', request, md.value), hoverRange);
                 } catch (e) {
                     // File does not exist, fall through to default keyword/field hover
                 }

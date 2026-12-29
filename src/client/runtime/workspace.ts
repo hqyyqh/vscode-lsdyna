@@ -159,6 +159,7 @@ const HOVER_TRUST = { enabledCommands: [
     "extension.openIncludeFolder",
     "extension.openIncludeNewTab",
     "extension.openIncludeSplit",
+    "extension.includeMatch",
     "extension.openLsdynaReferenceDefinition",
     "extension.openManual",
     "extension.pickSimilarKeywordHelp",

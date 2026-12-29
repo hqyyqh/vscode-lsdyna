@@ -49,7 +49,7 @@ type FileScanResult = {
         startChar: number;
         endChar: number;
         keyword?: string;
-        keywordLine?: number;
+        keywordLine?: number; endLineIndex?: number;
         transform?: any;
         parameterizedFileName?: boolean;
         inputFormatOverride?: 'long' | 'standard';
@@ -190,17 +190,10 @@ async function resolveIncludeFromSearchPathsAsync(fileName, searchPaths, resolut
     return null;
 }
 
+const { includeCandidates } = require('./includeCandidates');
+
 async function resolveIncludeWithCandidatesAsync(fileName, searchPaths, resolutionCache) {
-    const candidatePaths = [];
-    const seen = new Set();
-    for (const searchPath of searchPaths) {
-        const candidate = path.resolve(searchPath, fileName);
-        const key = process.platform === 'win32' ? candidate.toLowerCase() : candidate;
-        if (!seen.has(key)) {
-            seen.add(key);
-            candidatePaths.push(candidate);
-        }
-    }
+    const candidatePaths = includeCandidates(fileName, searchPaths);
     const resolvedPath = await resolveIncludeFromSearchPathsAsync(fileName, searchPaths, resolutionCache);
     return { resolvedPath, candidatePaths };
 }
@@ -699,7 +692,7 @@ function createProjectIndexer({
                         startChar,
                         endChar,
                         keyword,
-                        keywordLine,
+                        keywordLine, endLineIndex,
                         transform,
                         parameterizedFileName,
                         inputFormatOverride,
@@ -716,7 +709,7 @@ function createProjectIndexer({
                             filePath: candidatePaths[0] || path.resolve(path.dirname(resolvedFilePath), fileName),
                             candidatePaths,
                             keyword,
-                            keywordLine,
+                            keywordLine, endLineIndex,
                             transform,
                             parameterizedFileName,
                             inputFormatOverride,
@@ -740,7 +733,7 @@ function createProjectIndexer({
                             startChar,
                             endChar,
                             keyword,
-                            keywordLine,
+                            keywordLine, endLineIndex,
                             transform,
                             parameterizedFileName,
                             inputFormatOverride,
@@ -756,7 +749,7 @@ function createProjectIndexer({
                         startChar,
                         endChar,
                         keyword,
-                        keywordLine,
+                        keywordLine, endLineIndex,
                         transform,
                         parameterizedFileName,
                         inputFormatOverride,
@@ -771,7 +764,7 @@ function createProjectIndexer({
                         });
                     }
                 }
-                await options.onStructureFile?.({ filePath: resolvedFilePath, fileIndex: scanResult.fileIndex, graph });
+                await options.onStructureFile?.({ filePath: resolvedFilePath, fileIndex: scanResult.fileIndex, graph, effectivePaths });
             }
 
             currentLevel = nextLevel;

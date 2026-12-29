@@ -5,8 +5,9 @@ import {
     setForegroundFormatOwner, translateFormatDiagnostics,
 } from '../../services/formatDiagnostics';
 import {
-    collectDocumentFormatIssuesAsync,
+    collectDocumentFormatIssuesAsync, type FormatFilter,
 } from '../../../core/diagnostics/lightweightFormatScanner';
+import { reviewFor } from '../../services/formatReview';
 import {
     prepareDocumentPresentation, shouldSkipAutomaticDocumentScan,
 } from '../presentation/documentPresentation';
@@ -200,20 +201,23 @@ async function collectIncludePathCaseDiagnostics(document, options: any = {}) {
 }
 
 const FOREGROUND_FORMAT_SCAN_MAX_LINES = 100000;
-async function collectLightweightFormatDiagnostics(document, current: () => boolean) {
-    if (!document || !isLsdynaFile(document) || shouldSkipAutomaticDocumentScan(document) ||
-        document.lineCount > FOREGROUND_FORMAT_SCAN_MAX_LINES) {
-        return { covered: false, diagnostics: [] };
-    }
+export function scanDocumentFormats(document, current: () => boolean, filter?: FormatFilter) {
     const config = vscode.workspace.getConfiguration('lsdyna', document.uri);
     const customList: string[] = (config && typeof config.get === 'function'
         ? config.get('customValidKeywords') : null) || keywordValidator.DEFAULT_CUSTOM_VALID_KEYWORDS;
     const customValidKeywords = new Set<string>(customList.map(keywordValidator.normalizeKeyword));
-    const summary = await collectDocumentFormatIssuesAsync(
+    return collectDocumentFormatIssuesAsync(
         document.lineCount,
         line => document.lineAt(line).text,
-        { customValidKeywords, hasUtf8Bom: document.encoding === 'utf8bom', shouldCancel: () => !current() },
+        { customValidKeywords, hasUtf8Bom: document.encoding === 'utf8bom', shouldCancel: () => !current(), filter },
     );
+}
+
+async function collectLightweightFormatDiagnostics(document, current: () => boolean, filter?: FormatFilter) {
+    if (!filter && (shouldSkipAutomaticDocumentScan(document) || document.lineCount > FOREGROUND_FORMAT_SCAN_MAX_LINES)) {
+        return { covered: false, diagnostics: [] };
+    }
+    const summary = await scanDocumentFormats(document, current, filter);
     if (!summary || !current()) return { covered: false, diagnostics: [] };
     return {
         covered: true,
@@ -239,7 +243,9 @@ async function updateDocumentDiagnostics(document, diagnostics, options: any = {
         clearDocumentDiagnostics(document, diagnostics);
         return;
     }
-    const current = createDocumentReadGuard(document);
+    const guard = createDocumentReadGuard(document);
+    const review = reviewFor(document);
+    const current = () => guard() && review === reviewFor(document);
     if (!shouldSkipAutomaticDocumentScan(document) && !await prepareDocumentPresentation(document)) return;
     if (!current()) return;
     const lineLengthDiagnostics = collectLineLengthDiagnostics(document);
@@ -250,7 +256,7 @@ async function updateDocumentDiagnostics(document, diagnostics, options: any = {
     );
     const [includePathCaseDiagnostics, formatResult] = await Promise.all([
         collectIncludePathCaseDiagnostics(document, options),
-        collectLightweightFormatDiagnostics(document, current),
+        collectLightweightFormatDiagnostics(document, current, review?.filter),
     ]);
     if (!current()) return;
     setForegroundFormatOwner(document.uri?.fsPath, formatResult.covered);

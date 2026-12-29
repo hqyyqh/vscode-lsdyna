@@ -44,8 +44,9 @@ function collectTrackedProjectPaths(projects: Map<string, Map<string, { filePath
 export function createProjectDiagnosticStore(
     collection: any,
     {
-        resolveRootForFile = null,
+        onClear = undefined, resolveRootForFile = null,
     }: {
+        onClear?: (root?: string) => void;
         resolveRootForFile?: ((filePath: string, rootFiles: string[]) => string | null | undefined) | null,
     } = {}
 ) {
@@ -109,6 +110,7 @@ export function createProjectDiagnosticStore(
     }
 
     function clear(rootFile: string): void {
+        onClear?.(rootFile);
         const rootKey = normalizePathKey(rootFile);
         const previous = projects.get(rootKey);
         if (!previous) return;
@@ -128,6 +130,7 @@ export function createProjectDiagnosticStore(
     }
 
     function clearAll(): void {
+        onClear?.();
         const { uriKeys, fallbackPaths } = collectTrackedProjectPaths(projects);
         projects.clear();
         projectRootFiles.clear();
