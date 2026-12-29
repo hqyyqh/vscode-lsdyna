@@ -12,7 +12,10 @@ const course = require('../../src/client/learn/course');
 describe('DynaSense Learn barrier-case storage and evaluation', () => {
     let dir;
     const makeTempDir = trackTempDirectories();
-    beforeEach(() => { dir = makeTempDir(path.join(require('node:os').tmpdir(), 'dynasense-learn-unit-')); });
+    beforeEach(async () => {
+        // Resolve Windows short names in TEMP the same way as the practice store.
+        dir = await fs.realpath(makeTempDir(path.join(require('node:os').tmpdir(), 'dynasense-learn-unit-')));
+    });
 
     it('checks the new LCID line after applying the ID option, not the previous search', async () => {
         const record = await createCopy(dir, 3);
