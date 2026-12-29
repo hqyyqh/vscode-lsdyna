@@ -137,6 +137,8 @@ async function assertHoneycombCurvePreview() {
     const evidence = process.env.LSDYNA_CURVE_PREVIEW_EVIDENCE;
     const results = [];
     try {
+        // Keep both hover layouts clear of the window edges on small CI desktops.
+        await devTools.call('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
         for (const character of [5, 15, 25]) {
             const position = new vscode.Position(3, character);
@@ -162,7 +164,9 @@ async function assertHoneycombCurvePreview() {
                 fs.writeFileSync(path.join(evidence, `curve-${character}.png`), Buffer.from(screenshot.data, 'base64'));
             }
         }
-        const toggleState = async () => (await devTools.call('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+        const toggleState = async () => (await devTools.call('Runtime.evaluate', { returnByValue: true, awaitPromise: true, expression: `(async () => {
+            await document.fonts.ready;
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
             const link = Array.from(document.querySelectorAll('.monaco-hover a')).find(a =>
                 (a.getAttribute('data-href') || a.getAttribute('href') || '').includes('command:extension.toggleCurveHover'));
             if (!link) return null;
@@ -183,11 +187,12 @@ async function assertHoneycombCurvePreview() {
             help = await toggleState();
             assert.ok(help && !help.image && help.text.includes('Load curve ID'));
             assert.ok(help.focused, 'switch lost Hover focus');
+            assert.ok(Math.abs(help.x-initial.x)<2 && Math.abs(help.y-initial.y)<2,
+                `toggle button moved from (${initial.x}, ${initial.y}) to (${help.x}, ${help.y})`);
         }, 5000);
-        assert.ok(Math.abs(help.x-initial.x)<2 && Math.abs(help.y-initial.y)<2, 'toggle button moved');
         const firstSwitchFrames = (await devTools.call('Runtime.evaluate', {returnByValue:true,
             expression:'window.curveToggleUntil=0; window.curveToggleFrames'})).result.value;
-        await dispatchRendererMouseClick(devTools, help);
+        await dispatchRendererMouseClick(devTools, initial);
         await waitForAssertion(async () => assert.ok((await toggleState())?.image), 5000);
         await dispatchRendererMouseClick(devTools, await toggleState());
         await waitForAssertion(async () => assert.equal((await toggleState())?.image, false), 5000);
@@ -206,7 +211,10 @@ async function assertHoneycombCurvePreview() {
         assert.equal(document.getText(), original);
         if (evidence) fs.writeFileSync(path.join(evidence, 'result.json'), JSON.stringify({ passed: true,
             host: vscode.version, results, detailedPreview: true, navigationLine: 7, unchanged: true }, null, 2));
-    } finally { devTools.close(); }
+    } finally {
+        await devTools.call('Emulation.clearDeviceMetricsOverride');
+        devTools.close();
+    }
 }
 
 async function assertFieldCommentsAreDiscoverableAndUndoable() {
