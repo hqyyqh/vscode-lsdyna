@@ -129,7 +129,7 @@ describe('bounded project sessions', () => {
     });
 
     it('opens a progressive viewer immediately and serves confirmed context while the scan is paused', async () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-partial-'));
+        const root = temporary(path.join(os.tmpdir(), 'viewer-partial-'));
         const file = path.join(root, 'deck.k');
         fs.writeFileSync(file, '*KEYWORD I10=Y\n*MAT_ELASTIC\n         7\n*NODE\n' + '       1       0\n'.repeat(9000) + '*END');
         const indexer = createProjectIndexer({ getFileSignature: entityFileSignature });
@@ -496,7 +496,8 @@ describe('bounded project sessions', () => {
     });
 
     it('pages the dependency manifest across SQLite facts for a large Include tree', async function () {
-        this.timeout(30000);
+        // Windows hosted runners can spend over 45 s populating and reopening the 205-file SQLite cache.
+        this.timeout(process.platform === 'win32' ? 120000 : 30000);
         const dir = temporary(path.join(os.tmpdir(), 'keyword-manifest-')), root = path.join(dir, 'main.k');
         const children = Array.from({ length: 205 }, (_, i) => 'child-' + i + '.k');
         for (const child of children) fs.writeFileSync(path.join(dir, child), '*END\n');

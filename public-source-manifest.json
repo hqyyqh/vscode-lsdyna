@@ -8975,7 +8975,7 @@
     {
       "path": "test/worker/projectSessions.test.js",
       "role": "editable-source",
-      "sha256": "54de0756cf8d09f2be14e071473640e0cb95885ae24a69d5b29d30aad7a6495f",
+      "sha256": "96e67111c6ff552bdb20171d023e4057df77b162ef8a8e7aa068ea1378455278",
       "reason": "product-behavior-safety-or-host-test"
     },
     {
