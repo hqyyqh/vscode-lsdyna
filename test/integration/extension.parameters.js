@@ -146,7 +146,7 @@ describe('Local rename candidates', () => {
             const file = path.join(dir, name);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.writeFileSync(file, contents);
-            return fs.realpathSync(file);
+            return fs.realpathSync.native(file);
         };
         try {
             const body = write('Shared/Body.key', '*NODE\n1,&speed,0,0');
