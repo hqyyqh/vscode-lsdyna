@@ -66,6 +66,7 @@ const indexer = createProjectIndexer({
     maxFileScanCacheBytes: workerData?.fileScanMemoryCacheBytes,
     getFileSignature: liveSource.signature,
     loadFileStructure: liveSource.structure,
+    scanLiveFormats: liveSource.scanFormats,
 });
 const { buildProjectIndex } = indexer;
 const entityQueries = new EntityQueryWorker((rootFile, options, onProgress, cancellationToken) =>

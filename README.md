@@ -170,17 +170,6 @@ The Settings editor lists 32 settings in five groups. The first three contain 13
 | `lsdyna.cache.entityIndexMemoryMaxMiB` | `"auto"` | Memory limit for model indexing (auto adapts to available RAM, or enter 128–4096 MiB; reload window to apply). |
 | `lsdyna.cache.entityIndexDiskMaxMiB` | `4096` | Shared disk budget for model indexes in MiB, including databases, journals and temporary build files. If the budget is exhausted, queries fall back to scanning. Takes effect after the extension restarts. |
 
-<details>
-<summary>Retired settings migration</summary>
-
-Existing explicit values for the retired cache settings remain honored within their previous bounds; new profiles use the built-in defaults. VS Code may mark the retired JSON keys as unknown. Change marks now use a fixed 250 ms update delay. To silence setup notices, choose **Do not remind me again** in the notice; an existing `lsdyna.health.showFirstRunNotice: false` is still respected. The unaudited-catalog setting no longer enables unreviewed data; development use requires the existing environment-variable override.
-
-The retired `lsdyna.scanner.fullScanLargeFiles` switch is no longer needed: keyword and include discovery already reads through the file, including the middle of large files. Existing values do not change this behavior. Cancellation, scan budgets and incomplete-result reporting still apply; this is not a guarantee of complete entity-reference analysis.
-
-To clean up old settings, open **Preferences: Open User Settings (JSON)** and check workspace settings too. You may remove `lsdyna.scanner.fullScanLargeFiles` and `lsdyna.changeMarks.debounceMs`; they no longer control behavior. Keep an existing `lsdyna.health.showFirstRunNotice: false` if you still want to suppress notices. For retired cache limits, see the [compatibility defaults and migration notes](CONTRIBUTING.md#legacy-cache-settings--旧版缓存兼容设置) before deleting an override. The extension does not rewrite your settings.
-
-</details>
-
 </details>
 
 ---

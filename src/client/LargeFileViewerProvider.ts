@@ -1,3 +1,4 @@
+import { viewerColors } from './largeFileTheme';
 import { labels } from './largeFileLabels';
 
 import * as crypto from 'node:crypto';
@@ -17,6 +18,7 @@ import {
     LargeFileNavigateRequestType,
     LargeFileQueryFieldRequest,
     LargeFileReadyRequest,
+    ViewerColors, ViewerColorsChanged,
     LargeFileReloadRequest,
     LargeFileSearchRequestType,
     LargeFileSearchStepRequestType,
@@ -488,6 +490,11 @@ vscode.CustomEditorProvider<LargeFileDocument>, vscode.Disposable {
     private registerHandlers(session: ViewerSession): vscode.Disposable[] {
         const sender = { sender: session.participant };
         return [
+            this.messenger.onRequest(ViewerColors, viewerColors, sender),
+            vscode.workspace.onDidChangeConfiguration(event => {
+                if (event.affectsConfiguration('editor.tokenColorCustomizations'))
+                    this.messenger.sendNotification(ViewerColorsChanged, session.participant, undefined);
+            }),
             this.messenger.onRequest(LargeFileOpenNative, request => this.openNative({ ...request, viewer: session.state.viewer }), sender),
             this.messenger.onNotification(LargeFilePositionChanged, request => {
                 if (this.accepts(session, request.revision) && Number.isSafeInteger(request.line) &&

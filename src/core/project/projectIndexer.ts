@@ -298,6 +298,7 @@ function createProjectIndexer({
     collectKeywordsFromFile = keywordScanner.collectKeywordsFromFile,
     loadFileIndex = null,
     loadFileStructure = buildFileStructure,
+    scanLiveFormats = null,
     getFileSignature = readFileSignature,
     concurrency = DEFAULT_CONCURRENCY,
     scanScheduler = null,
@@ -458,7 +459,7 @@ function createProjectIndexer({
         const previous = options.structureOnly && options.previousFileIndexes?.get(resolvedFilePath);
         options.previousFileIndexes?.delete(resolvedFilePath);
         if (previous && previous.scannerVersion === SCANNER_VERSION &&
-            previous.structureOptionsKey === fileStructureOptionsKey(options) && areFileSignaturesEqual(previous, signature)) {
+            !previous.formatModes && previous.structureOptionsKey === fileStructureOptionsKey(options) && areFileSignaturesEqual(previous, signature)) {
             stats.reusedFileCount += 1;
             return { scanOptionsKey, filePath: resolvedFilePath, fileIndex: previous,
                 keywords: keywordsFromFileIndex(previous), includeEntries: previous.includeEntries || [],
@@ -774,10 +775,7 @@ function createProjectIndexer({
         const snapshot = {
             scope: options.singleFileOnly === true ? 'single-file' : 'project',
             rootFile: resolvedRootFile,
-            files,
-            fileIndexes,
-            graph,
-            keywordMap,
+            files, fileIndexes, graph, keywordMap,
             missingFiles: graph.missingFiles,
             cycles: graph.cycles,
             effectiveSearchPathsByFile,
@@ -795,6 +793,7 @@ function createProjectIndexer({
                 fileIndexes.set(filePath, result.fileIndex);
             }
         }
+        await require('../diagnostics/projectFormats').applyProjectFormats(snapshot, options, scanLiveFormats);
         if (staged) {
             // Reject mixed versions even when a previously completed file changes later.
             for (const [filePath, index] of fileIndexes) {

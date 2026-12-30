@@ -149,6 +149,14 @@ if (require.main === module) {
         const args = process.argv.slice(2);
         assert.ok(!args.length || args.length === 1 && args[0] === '--if-current', 'Use --if-current or no arguments');
         const result = buildPublicRuntimeData(root, { ifCurrent: args.length === 1 });
+        const index = path.join(root, 'out/core/diagnostics/formatLayouts.json');
+        if (result !== null || !fs.existsSync(index)) {
+            // Read the published runtime, independent of the compiler's temporary catalog roots.
+            const bytes = require('node:child_process').execFileSync(process.execPath,
+                [path.join(root, 'out/core/diagnostics/formatLayout.js')], { maxBuffer: 16 * 1024 * 1024 });
+            JSON.parse(bytes.toString());
+            require('../build/publish-files.cjs')([{ path: index, bytes }]);
+        }
         console.log(result === null ? 'Runtime data unchanged; verified cached input and output bytes.' :
             'Verified public engineering inputs and built runtime data.');
     }

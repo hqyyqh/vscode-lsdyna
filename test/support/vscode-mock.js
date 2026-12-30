@@ -173,6 +173,7 @@ module.exports = {
     TextEdit,
     CodeAction,
     CodeActionKind,
+    CodeActionTriggerKind: { Invoke: 1, Automatic: 2 },
     Uri: {
         file: p => ({ fsPath: p }),
         parse: value => ({ fsPath: value, scheme: String(value).split(':')[0], toString: () => value })

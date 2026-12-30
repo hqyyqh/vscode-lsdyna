@@ -480,10 +480,11 @@ function LineRow({ line, activeKeyword, state, select, query, point }: {
         for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) matchRanges.push([at, at + needle.length]);
     }
     const isComment = line.text.trimStart().startsWith('$');
+    const isPath = !line.keyword && !isComment && /^\*INCLUDE(?:_PATH(?:_RELATIVE)?)?(?:\s|$)/i.test(activeKeyword);
     const fixed10 = !line.keyword && !isComment && fields.length === 0 && !line.text.includes(',') &&
         !/^\*(?:NODE|ELEMENT)\b/i.test(activeKeyword) && line.text.trim().length > 0;
     const renderText = (text: string, offset: number) => {
-        const render = (value: string) => line.keyword || isComment ? value : syntaxText(value);
+        const render = (value: string) => line.keyword || isComment || isPath ? value : syntaxText(value);
         if (!matchRanges.length) return render(text);
         const out: ReactNode[] = [];
         let pos = 0;
@@ -518,7 +519,7 @@ function LineRow({ line, activeKeyword, state, select, query, point }: {
         else content.push(renderText(line.text, 0));
     }
     return <div data-vscode-context={JSON.stringify({ webviewSection: "largeFileRecord", viewer: state.viewer, revision: state.revision, line: line.lineNumber, largeFileCanCopy: !state.stale && !line.truncated, largeFileField: false, preventDefaultContextMenuItems: true })}
-        onClick={event => { if (!(event.target as HTMLElement).closest('.field')) point({ line: line.lineNumber }); }} className={`line ${line.keyword ? 'keyword-line' : isComment ? 'comment-line' : fixed10 ? 'fixed-10ch' : ''} ${!state.stale && state.navigationTarget?.line === line.lineNumber || matchRanges.length > 0 ? 'navigation-line' : ''}`}>
+        onClick={event => { if (!(event.target as HTMLElement).closest('.field')) point({ line: line.lineNumber }); }} className={`line ${line.keyword ? 'keyword-line' : isComment ? 'comment-line' : isPath ? 'path-line' : fixed10 ? 'fixed-10ch' : ''} ${!state.stale && state.navigationTarget?.line === line.lineNumber || matchRanges.length > 0 ? 'navigation-line' : ''}`}>
         <span className="line-number">{line.lineNumber + 1}</span>
         <span className="line-text">{content}</span>{line.truncated && <span className="truncated" title={state.labels.truncatedLine}>{'\u2026'}</span>}
     </div>;

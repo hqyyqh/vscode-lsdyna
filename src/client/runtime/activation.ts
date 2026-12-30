@@ -195,6 +195,10 @@ async function activate(context) {
         });
     }
 
+    context.subscriptions.push(require('./project/projectIndexes').mainDeckChanged.event(() => {
+        vscode.workspace.textDocuments.forEach(updateDiagnostics);
+    }));
+
     // Manual packs are independent of project scans. Keep one runtime-schema
     // repository per configured pack and let the sidebar and main reader share
     // it; a changed manifest automatically invalidates the cache.

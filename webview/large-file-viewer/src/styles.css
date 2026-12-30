@@ -70,7 +70,7 @@ main { container-type: inline-size; display: grid; grid-template-rows: auto auto
 .line:hover { background: var(--vscode-editor-hoverHighlightBackground, var(--vscode-list-hoverBackground)); }
 .line-number { background: var(--vscode-editorGutter-background); border-right: 1px solid var(--vscode-panel-border); color: var(--vscode-editorLineNumber-foreground); flex: 0 0 auto; padding: 0 10px 0 8px; text-align: right; user-select: none; width: calc((var(--line-digits) + 3) * 1ch); }
 .line-text { padding-right: 24px; user-select: text; }
-.keyword-line .line-text { color: var(--vscode-symbolIcon-keywordForeground, var(--vscode-editor-foreground)); font-weight: 600; }
+.keyword-line .line-text { font-weight: 600; }
 
 /* Field interactions preserve the source character columns. */
 .field { background: transparent; border: 0; border-radius: 0; color: inherit; display: inline-block; font: inherit; line-height: inherit; min-height: 0; padding: 0; margin: 0; white-space: pre; user-select: text; }
@@ -92,10 +92,18 @@ main { container-type: inline-size; display: grid; grid-template-rows: auto auto
 .loading button { margin-inline-start: 8px; }
 
 /* Explicit light/dark defaults: editor token colors are not exported to webviews. */
-:root { --deck-keyword: #0000ff; --deck-comment: #008000; --deck-number: #098658; --deck-parameter: #795e26; }
-body.vscode-dark { --deck-keyword: #569cd6; --deck-comment: #6a9955; --deck-number: #b5cea8; --deck-parameter: #dcdcaa; }
-body.vscode-high-contrast { --deck-keyword: #569cd6; --deck-comment: #7ca668; --deck-number: #b5cea8; --deck-parameter: #dcdcaa; }
+:root {
+    --deck-keyword: var(--vscode-symbolIcon-keywordForeground, var(--vscode-editor-foreground));
+    --deck-comment: var(--vscode-descriptionForeground);
+    --deck-number: var(--vscode-debugTokenExpression-number, var(--vscode-editor-foreground));
+    --deck-parameter: var(--vscode-symbolIcon-variableForeground, var(--vscode-editor-foreground));
+    --deck-path: var(--vscode-debugTokenExpression-string, var(--vscode-editor-foreground));
+}
+body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+body.vscode-dark, body.vscode-high-contrast { color-scheme: dark; }
 .keyword-line .line-text, .sticky-header { color: var(--deck-keyword); }
+.line-text ::selection, .line-text::selection { background: var(--vscode-editor-selectionBackground); color: var(--vscode-editor-selectionForeground, inherit); }
+.path-line .line-text { color: var(--deck-path); }
 .comment-line .line-text { color: var(--deck-comment); }
 .syntax-number { color: var(--deck-number); }
 .syntax-parameter { color: var(--deck-parameter); }

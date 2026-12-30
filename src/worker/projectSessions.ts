@@ -22,8 +22,7 @@ export type Entry = {
     flushing?: Promise<void>; committed: number; heartbeat?: ReturnType<typeof setInterval>;
 };
 
-const formatFields = (index: any) => ({ ...(index?.formatIssues?.length ? { formatIssues: index.formatIssues } : {}),
-    ...(index?.formatIssuesOmitted ? { formatIssuesOmitted: index.formatIssuesOmitted } : {}) });
+import { formatFields, projectFileSummary } from './projectFileSummary';
 /** Worker-owned structure sessions. Only requested, bounded projections cross the worker boundary. */
 export class ProjectSessions {
     private entries = new Map<string, Entry>();
@@ -91,15 +90,14 @@ export class ProjectSessions {
         if (complete) entry.completedBlocks.add(block);
     }
 
+    private fileSummary(entry: Entry, event: any) {
+        const { row, metadataBytes } = projectFileSummary(event, this.maxBytes);
+        this.publish(entry, `file:${row.filePath}`, row, metadataBytes);
+    }
+
     private async file(entry: Entry, event: any) {
+        this.fileSummary(entry, event);
         const { filePath, fileIndex, graph } = event;
-        const metadataBytes = estimateMemorySize({ parameterEvents: fileIndex.parameterEvents,
-            nativeReadEvents: fileIndex.nativeReadEvents, largeFileLineMap: fileIndex.largeFileLineMap,
-            includeEntries: fileIndex.includeEntries, pathEntries: fileIndex.pathEntries,
-            searchPaths: fileIndex.searchPaths, formatIssues: fileIndex.formatIssues }, this.maxBytes * 4);
-        this.publish(entry, `file:${filePath}`, { type: 'file', filePath, state: 'complete', effectivePaths: event.effectivePaths,
-            pathDeclarations: fileIndex.pathEntries?.map(({searchPath, keywordLine, lineIndex, endLineIndex, startChar, endChar}) => ({searchPath, keywordLine, lineIndex, endLineIndex, startChar, endChar})),
-            revision: fileIndex.sourceRevision, size: Number.isInteger(fileIndex.documentVersion) ? undefined : fileIndex.size, ...formatFields(fileIndex) }, metadataBytes);
         for (const block of entry.includeGraphOnly ? [] : fileIndex.keywordBlocks || []) {
             this.block(entry, block, true);
             if (entry.store && entry.bytes >= Math.min(this.maxBytes / 4, 512 * 1024)) await this.flush(entry);
@@ -279,9 +277,7 @@ export class ProjectSessions {
                     largeFileThresholdBytes: options.largeFileThresholdBytes, structureOnly: true,
                     cancellationToken: current.token,
                     onStructureQueued: (filePath, order) => current.fileOrder.set(filePath, order),
-                    onLargeFileProgress: progress => {
-                        if (options.singleFileOnly) current.viewerProgress = progress;
-                    },
+                    onLargeFileProgress: options.singleFileOnly ? progress => { current.viewerProgress = progress; } : undefined,
                     onStructureBlock: (block, complete) => { if (!options.includeGraphOnly) this.block(current, block, complete); },
                     onStructureStart: filePath => this.publish(current, `file:${filePath}`,
                         { type: 'file', filePath, state: 'scanning' }),
@@ -296,6 +292,7 @@ export class ProjectSessions {
                             { type: 'include', ...row, fromFile: filePath, pending: true,
                                 filePath: path.resolve(path.dirname(filePath), row.fileName) });
                     },
+                    onFormatFile: event => this.fileSummary(current, event),
                     onStructureFile: event => this.file(current, event),
                     onStructureRestart: async () => {
                         throwIfCancellationRequested(current.token);

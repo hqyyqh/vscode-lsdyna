@@ -206,10 +206,12 @@ export function scanDocumentFormats(document, current: () => boolean, filter?: F
     const customList: string[] = (config && typeof config.get === 'function'
         ? config.get('customValidKeywords') : null) || keywordValidator.DEFAULT_CUSTOM_VALID_KEYWORDS;
     const customValidKeywords = new Set<string>(customList.map(keywordValidator.normalizeKeyword));
+    const { documentFormatModes } = require('../project/projectIndexes');
+    const modes = documentFormatModes(document.uri?.fsPath);
     return collectDocumentFormatIssuesAsync(
         document.lineCount,
         line => document.lineAt(line).text,
-        { customValidKeywords, hasUtf8Bom: document.encoding === 'utf8bom', shouldCancel: () => !current(), filter },
+        { customValidKeywords, modes, hasUtf8Bom: document.encoding === 'utf8bom', shouldCancel: () => !current(), filter },
     );
 }
 
@@ -225,7 +227,10 @@ async function collectLightweightFormatDiagnostics(document, current: () => bool
     };
 }
 
+const pendingDiagnostics = new WeakMap<object, object>();
+
 function clearDocumentDiagnostics(document, diagnostics) {
+    pendingDiagnostics.delete(document);
     setForegroundFormatOwner(document?.uri?.fsPath, false);
     if (document?.uri) diagnostics.delete(document.uri);
 }
@@ -245,7 +250,8 @@ async function updateDocumentDiagnostics(document, diagnostics, options: any = {
     }
     const guard = createDocumentReadGuard(document);
     const review = reviewFor(document);
-    const current = () => guard() && review === reviewFor(document);
+    pendingDiagnostics.set(document, guard);
+    const current = () => pendingDiagnostics.get(document) === guard && guard() && review === reviewFor(document);
     if (!shouldSkipAutomaticDocumentScan(document) && !await prepareDocumentPresentation(document)) return;
     if (!current()) return;
     const lineLengthDiagnostics = collectLineLengthDiagnostics(document);

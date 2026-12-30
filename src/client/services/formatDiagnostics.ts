@@ -33,6 +33,8 @@ export function formatIssueMessage(issue: FormatIssue): string {
             }
             return i18n.get('formatSplitNumber', issue.field || '#', issue.colStart ?? 1, issue.colEnd ?? 1, issue.sample || '');
         case 'format-field-overflow':
+            if (issue.colEnd && !issue.field) return i18n.get('formatExtraNumber', issue.startChar + 1, issue.colEnd);
+            if (issue.colEnd) return i18n.get('formatPastField', issue.startChar + 1, issue.field, issue.colStart, issue.colEnd);
             return i18n.get('formatFieldOverflow', issue.field || '#', issue.width ?? 8);
     }
 }

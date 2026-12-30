@@ -101,6 +101,8 @@ export const LargeFileQueryFieldRequest:
 export const LargeFileReloadRequest:
     RequestType<LargeFileRevisionRequest, boolean> =
     { method: 'largeFile/reload' };
+export const ViewerColors: RequestType<string, Record<string, string>> = { method: 'largeFile/colors' };
+export const ViewerColorsChanged: NotificationType<void> = { method: 'largeFile/colorsChanged' };
 export const LargeFileStateChangedNotification: NotificationType<LargeFileViewerState> =
     { method: 'largeFile/stateChanged' };
 

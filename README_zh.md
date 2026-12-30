@@ -169,17 +169,6 @@ DynaSense 为 LS-DYNA 标准卡片提供了专用的定宽保护机制：
 | `lsdyna.cache.entityIndexMemoryMaxMiB` | `"auto"` | 模型索引内存上限（默认 auto 自动适配，也可填 128–4096 MiB；重载窗口生效）。 |
 | `lsdyna.cache.entityIndexDiskMaxMiB` | `4096` | 模型索引共用的磁盘预算（MiB），包括数据库、日志和临时构建文件。预算不足时，查询回退到扫描方式。重启扩展后生效。 |
 
-<details>
-<summary>旧版配置清理说明</summary>
-
-退出公开设置的缓存参数仍兼容已有的明确配置，并沿用原有上下限；新用户使用内置默认值。VS Code 可能将旧 JSON 键标记为未知。变更标记统一采用 250 毫秒更新延迟。可在配置提示中选择**不再提醒**；已有的 `lsdyna.health.showFirstRunNotice: false` 仍受尊重。原有的未审核数据设置不再启用未经审核的数据，开发调试需使用已有的环境变量入口。
-
-原有的 `lsdyna.scanner.fullScanLargeFiles` 开关已退出设置：关键字和引用指令发现本就读取整个文件，包括大文件的中间部分，已有开关值不影响这一行为。取消操作、扫描预算和不完整结果提示仍然有效；这不代表对象引用分析一定完整。
-
-如需清理旧配置，请打开 **首选项：打开用户设置(JSON)**，并同时检查工作区设置。`lsdyna.scanner.fullScanLargeFiles` 和 `lsdyna.changeMarks.debounceMs` 已不再控制行为，可以移除。如果仍需关闭配置提示，请保留已有的 `lsdyna.health.showFirstRunNotice: false`。删除旧缓存上限前，请先查看[兼容默认值和迁移说明](CONTRIBUTING.md#legacy-cache-settings--旧版缓存兼容设置)。插件不会自动改写你的设置。
-
-</details>
-
 </details>
 
 ---

@@ -61,6 +61,23 @@ function clearEffectiveSearchPathsForRoot(rootFile) {
     activeEffectiveSearchPathCache.clearRoot(rootFile);
 }
 
+export function formatModesByFile(snapshot) {
+    const result = new Map();
+    for (const [file, state] of snapshot.fileStates || snapshot.fileIndexes || []) {
+        if (state.formatModes) result.set(normalizeFileIndexKey(file), state.formatModes);
+    }
+    return result;
+}
+
+export function documentFormatModes(file: string) {
+    if (!file) return;
+    const main = getMainDeckContextForDocumentPath(file);
+    const roots = main.rootFile ? [main.rootFile] : main.candidates.map(projectRootFile);
+    const modes = roots.flatMap(root => activeProjectScopeCache.get(normalizeSnapshotRootKey(root))
+        ?.formatModes?.get(normalizeFileIndexKey(file)) || ['standard']);
+    return [...new Set(modes)];
+}
+
 function cacheReferenceIndexFromSnapshot(snapshot, { maxBytes = CLIENT_PROJECT_SEMANTIC_CACHE_BYTES } = {}) {
     if (!snapshot || !snapshot.rootFile) return false;
     const effectiveMaxBytes = Number.isFinite(maxBytes) && maxBytes > 0
@@ -68,7 +85,7 @@ function cacheReferenceIndexFromSnapshot(snapshot, { maxBytes = CLIENT_PROJECT_S
         : CLIENT_PROJECT_SEMANTIC_CACHE_BYTES;
     const rootKey = normalizeSnapshotRootKey(snapshot.rootFile);
     activeProjectScopeCache.set(rootKey, {
-        rootFile: snapshot.rootFile,
+        rootFile: snapshot.rootFile, formatModes: formatModesByFile(snapshot),
         files: Array.isArray(snapshot.files) ? [...snapshot.files] : [snapshot.rootFile],
         lastAccessedAt: ++projectCacheState.activeProjectCacheAccessSequence,
     });

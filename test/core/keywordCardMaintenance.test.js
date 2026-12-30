@@ -36,7 +36,7 @@ async function updateComments(lines, expectedCount, eol = 1) {
     assert.equal(action(doc(updated, eol), 0), null, 'a second update must be a no-op');
     return updated;
 }
-describe('keyword card maintenance', () => {
+describe('keyword card code actions', () => {
     for (const outcome of ['edited', 'closed', 'cancelled']) it(`rejects ${outcome} documents while preparing code actions`, async () => {
         const schema = require('../../out/core/keywordSchema');
         const originalPrepare = schema.prepareKeywordSchema;
@@ -54,16 +54,26 @@ describe('keyword card maintenance', () => {
             assert.deepEqual(await pending, []);
         } finally { schema.prepareKeywordSchema = originalPrepare; }
     });
-    it('offers one native action at the keyword and inside its bounded block', async () => {
+    it('offers field comments only on request at the keyword and inside its bounded block', async () => {
         const document = doc(['*MAT_024', row, '*END']);
+        const provider = new Provider();
+        const automatic = { triggerKind: vscode.CodeActionTriggerKind.Automatic };
         for (const line of [0, 1]) {
-            const actions = await new Provider().provideCodeActions(document, new vscode.Range(line, 0, line, 3), {}, {});
+            const range = new vscode.Range(line, 0, line, 3);
+            assert.deepEqual(await provider.provideCodeActions(document, range, automatic, {}), []);
+            const actions = await provider.provideCodeActions(document, range, { triggerKind: vscode.CodeActionTriggerKind.Invoke }, {});
             assert.equal(actions.length, 1);
             assert.equal(actions[0].command.command, 'extension.updateKeywordCards');
             assert.equal(actions[0].command.arguments[0].kind, 'comments');
         }
+        const missingTitle = doc(['*MAT_024_TITLE', header, row, '*END']);
+        const [title] = await provider.provideCodeActions(missingTitle, new vscode.Range(0, 0, 0, 0), automatic, {});
+        assert.equal(title.command.arguments[0].kind, 'title');
         assert.equal(action(doc(['*MAT_024', header, row, '*END']), 0), null);
     });
+});
+
+describe('keyword card maintenance', () => {
     it('preserves user comments, metadata and data; only adds missing field headers', async () => {
         const document = doc(['*MAT_024', '$ material note', '$HMNAME MAT 1 Steel', row, '*END'], 2);
         const request = action(document, 0).request;

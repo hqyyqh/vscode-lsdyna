@@ -11,7 +11,7 @@ import { nativeParameterRootVersions } from '../navigation/parameterContext';
 import {
     cacheReferenceIndexFromSnapshot, clearEffectiveSearchPathsForRoot, clearReferenceIndexForRoot,
     getContainingReferenceProjects, getMainDeckContextForDocumentPath, refreshMainDeckContextUi,
-    refreshScannedProjectStructure,
+    refreshScannedProjectStructure, formatModesByFile,
 } from './projectIndexes';
 import { activeProjectScopeCache, projectCacheState } from './projectEviction';
 const vscode = require('vscode');
@@ -90,7 +90,7 @@ export async function registerProjectLifecycle({
             await prepareReferenceDirectory(cancellationToken);
             if (requestEpoch !== activeProjectCacheEpoch || cancellationToken?.isCancellationRequested) return snapshot;
             activeProjectScopeCache.set(normalizeSnapshotRootKey(snapshot.rootFile), {
-                rootFile: snapshot.rootFile, files: snapshot.files, lastAccessedAt: ++projectCacheState.activeProjectCacheAccessSequence,
+                rootFile: snapshot.rootFile, files: snapshot.files, formatModes: formatModesByFile(snapshot), lastAccessedAt: ++projectCacheState.activeProjectCacheAccessSequence,
             });
             refreshMainDeckContextUi(); refreshEntityReferenceScopeContext();
             publishProject(snapshot, cancellationToken);

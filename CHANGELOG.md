@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-30
+
 ### Added / 新增
 
 - When an include matches files in several directories, the Include Tree shows the match count. Hover over the include path to see which file DynaSense resolved, reveal a file in its folder or compare another match with the resolved file.
@@ -16,23 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Format diagnostics flag issues such as tabs, misplaced keyword lines and values that run into the next field.
   格式检查可标出制表符、关键字行缩进和数值超出字段宽度等问题。
 
-### Fixed / 修复
-
-- Parameter rename now uses unsaved edits in files opened through Windows short paths or directory aliases.
-  通过 Windows 短路径或目录别名打开 K 文件时，重命名参数也会包含尚未保存的修改。
-- Editing an include path or search directory now clears outdated matches. A scan that finishes later can no longer bring them back.
-  修改引用路径或搜索目录后，旧的匹配结果会及时清除，先前启动的扫描结束后也不会再显示这些结果。
-- When looking up an ID from an include file, project searches now preserve required blank cards when reading definitions. This fixes missed matches such as a load curve defined in another include file.
-  从子文件按 ID 查询时，工程扫描会保留关键字要求的空白卡片，修复了在载荷文件中查不到其他子文件所定义曲线等漏查问题。
-
 ### Changed / 改进
+
+- The large file viewer follows the VS Code color theme. Switch themes without losing your place, selected field or search text.
+  大文件视图跟随 VS Code 主题切换，保留阅读位置、选中的字段和搜索内容。
+- Press `Ctrl+.` (`Cmd+.` on macOS) to update field comments. Moving the cursor no longer shows a lightbulb for this action.
+  更新字段注释时，按 `Ctrl+.`（macOS 按 `Cmd+.`）打开快捷修复。移动光标时，这项操作不再触发灯泡提示。
 
 - The file picker shows one short path per row. With three or more matches, comparing two files no longer triggers a separate content check across all matches.
   对比列表每行显示一条短路径，方便区分同名文件。有三份及以上匹配文件时，选取两份对比后，插件不再额外校验全部文件的内容。
 - In the Parameters view, choose **Search Parameters** and enter a name with or without `&`. Select a result to jump to its definition or, if no definition was found, to a use.
   在参数面板选择“搜索参数”，输入参数名即可查找，也可带上 `&`。选择结果可跳转到定义，未找到定义时则跳转到使用位置。
-- Right-click in the editor and choose **LS-DYNA Folding → Fold Comments and Encrypted Blocks** to collapse consecutive comments, `*COMMENT`, `*COMMENT_NOECHO` and PGP messages. Field headers (`$#`) stay visible. You can expand keyword blocks separately.
-  在编辑器中右键选择“LS-DYNA 折叠 → 折叠注释和加密段”，可收起连续注释、`*COMMENT`、`*COMMENT_NOECHO` 和 PGP 加密段。字段标题（`$#`）保持可见，关键字块可单独展开。
+- Right-click in the editor and choose **LS-DYNA Folding → Fold Comments and Encrypted Blocks** to collapse consecutive comments, `*COMMENT`, `*COMMENT_NOECHO` and PGP messages. You can expand keyword blocks separately.
+  在编辑器中右键选择“LS-DYNA 折叠 → 折叠注释和加密段”，可收起连续注释、`*COMMENT`、`*COMMENT_NOECHO` 和 PGP 加密段。关键字块可单独展开。
 - Scan a main deck to browse parameters, jump to uses across include files, and compare values across main decks. Type `&` in a numeric field to see parameters in scope. You can open results while the list is loading.
   扫描主文件后，可在参数面板查看参数、跳转到引用文件中的使用位置，也可对比不同主文件的参数值。在数值字段输入 `&` 即可补全当前位置可用的参数。列表加载时也能点击已显示的结果。
 - The Parameters view keeps the main deck and expanded rows when you follow a use. It shows compact values with full precision on hover. Expand a missing include to jump to the line that references it.
@@ -59,6 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed / 修复
 
+- Fixed-width checks now catch numbers beyond the last field on repeated cards, including a misplaced PID in `*ELEMENT_MASS`. The warning shows the column to check.
+  定宽检查可识别重复卡片末字段之外的数字，例如 `*ELEMENT_MASS` 中超出 PID 范围的数值。悬停可查看具体列号。
+- Wrapped metadata such as ANSA comments stays in one fold even when lines start with `$#`. Field headers immediately above data remain visible.
+  ANSA 等软件导出的连续注释中，`$#` 开头的元数据不再把整段拆成多组。紧邻数据行的字段表头仍然可见。
+
+- Parameter rename now uses unsaved edits in files opened through Windows short paths or directory aliases.
+  通过 Windows 短路径或目录别名打开 K 文件时，重命名参数也会包含尚未保存的修改。
+- Editing an include path or search directory now clears outdated matches. A scan that finishes later can no longer bring them back.
+  修改引用路径或搜索目录后，旧的匹配结果会及时清除，先前启动的扫描结束后也不会再显示这些结果。
+- When looking up an ID from an include file, project searches now preserve required blank cards when reading definitions. This fixes missed matches such as a load curve defined in another include file.
+  从子文件按 ID 查询时，工程扫描会保留关键字要求的空白卡片，修复了在载荷文件中查不到其他子文件所定义曲线等漏查问题。
 - PGP messages no longer interfere with parameter detection. Rename previews warn when references inside encrypted content cannot be updated.
   PGP 加密段不再干扰参数识别。重命名预览会提示加密内容中的引用无法同步修改。
 - In large files, comments and encrypted blocks now stay folded even when the cursor was inside them.

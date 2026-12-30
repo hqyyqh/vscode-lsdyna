@@ -341,24 +341,24 @@ function keywordCardMaintenanceAction(document, keywordLine) {
 }
 
 class LsdynaKeywordCardsCodeActionProvider {
-    async provideCodeActions(document, range, _context, token) {
-        if (!isLsdynaFile(document) || token?.isCancellationRequested || range.start.line !== range.end.line) return [];
+    async provideCodeActions(document, { start, end }, _context, token) {
+        if (!isLsdynaFile(document) || token?.isCancellationRequested || start.line !== end.line) return [];
         if (_context.only && !_context.only.contains(vscode.CodeActionKind.QuickFix)) return [];
-        const line = range.start.line;
         const current = createDocumentReadGuard(document, token);
-        let keywordLine = isKeywordLineText(document.lineAt(line).text) ? line : findEnclosingKeywordLine(document, line);
+        let keywordLine = isKeywordLineText(document.lineAt(start.line).text) ? start.line : findEnclosingKeywordLine(document, start.line);
         if (keywordLine === null && !shouldSkipAutomaticDocumentScan(document)) {
-            const location = await resolveFieldLocation(document, range.start, token);
+            const location = await resolveFieldLocation(document, start, token);
             if (!current() || location.status !== 'resolved') return [];
             keywordLine = location.keywordLine;
         }
         // Automatic code actions must not synchronously load catalogs ahead of Hover or the manager.
-        if (!await prepareFieldInteraction(document, range.start, { keywordLine, cancellationToken: token }) || !current()) return [];
+        if (!await prepareFieldInteraction(document, start, { keywordLine, cancellationToken: token }) || !current()) return [];
         await keywordStructureCatalog.prepare();
         await new Promise(resolve => setTimeout(resolve, 0));
         if (!current() || !await prepareCardCommentParameters(document, keywordLine, token) || !current()) return [];
         const available = keywordCardMaintenanceAction(document, keywordLine);
         if (!available || token?.isCancellationRequested) return [];
+        if (available.request.kind === 'comments' && _context.triggerKind === vscode.CodeActionTriggerKind.Automatic) return [];
         const action = new vscode.CodeAction(available.title, vscode.CodeActionKind.QuickFix);
         action.command = { command: 'extension.updateKeywordCards', title: available.title, arguments: [available.request] };
         return [action];

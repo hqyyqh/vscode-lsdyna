@@ -112,7 +112,7 @@ async function foldKeywordBlock(item, action: 'current' | 'foldAll' | 'unfoldAll
             }
             if (options.cancellationToken.isCancellationRequested) return;
             if (!clean() || (!document && before !== stamp(await fs.promises.stat(uri.fsPath)))) return warn('keywordFoldChanged');
-            const snapshot = reusable ? cached : { uri: uri.toString(), document, version, stamp: before, index, comments: comments.finish(index.blocks), nativeRangesReady: false };
+            const snapshot = reusable ? cached : { uri: uri.toString(), document, version, stamp: before, index, comments: comments.finish(index.blocks, index.lineCount), nativeRangesReady: false };
             structures.set(tab, snapshot);
             // Native fold-up would also collapse indentation parents spanning multiple keyword blocks.
             if (nativeCursor && index.blocks.some(block => block.keywordStartChar > 0)) return warn('keywordFoldCursorIndented');

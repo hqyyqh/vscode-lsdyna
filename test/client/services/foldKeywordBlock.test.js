@@ -341,3 +341,24 @@ describe('foldKeywordBlock', () => {
         await foldKeywordBlock(item); assert(!folded()); assert.equal(warnings.length, 2);
     });
 });
+
+describe('physical comment runs', () => {
+    const { createCommentFolds } = require('../../../src/client/services/commentFolds');
+    for (const bytes of [false, true]) {
+        function ranges(lines, count = lines.length) {
+            const folds = createCommentFolds();
+            lines.forEach((s, i) => { if (s !== null) folds.accept(bytes ? Buffer.from(s) : s, i); });
+            return folds.finish([], count).map(r => [r.startLine, r.endLine]);
+        }
+        it('keeps wrapped metadata together and only exposes a trailing header before data, bytes=' + bytes, () => {
+            const data = ['$ANSA_COLOR;1;', '$#EDB\\#K_length [mm];;User/CAD/', '$####2##;;User/CAD/', '$#K_material;;User/CAD/'];
+            assert.deepEqual(ranges([...data, '1']), [[0, 3]]);
+            assert.deepEqual(ranges([...data, '  $#   eid    nid', '1']), [[0, 3]]);
+            assert.deepEqual(ranges([...data, '$# pid', '*END']), [[0, 4]]);
+            assert.deepEqual(ranges([...data, '$# pid']), [[0, 4]]);
+            assert.deepEqual(ranges(['$a', '$# pid', null, '$b', '$c', '$# mid'], 7), [[3, 4]]);
+            assert.deepEqual(ranges(['$#a', '$#b', '', '$#c', '$#d', '-----BEGIN PGP MESSAGE-----', 'abc',
+                '-----END PGP MESSAGE-----']), [[0, 1], [3, 4], [5, 7]]);
+        });
+    }
+});

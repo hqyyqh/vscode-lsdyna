@@ -7,43 +7,59 @@ const { LiveFileSource } = require('../../out/worker/liveFileSource');
 const { createWorkerPool } = require('../../out/worker/workerPool');
 const { followEntityQuery } = require('../../out/client/services/progressiveEntityClient');
 
+function fixture(text) {
+    const root = temporary(path.join(os.tmpdir(), 'dynasense-live-source-'));
+    const file = path.join(root, 'main.k');
+    fs.writeFileSync(file, '*KEYWORD\n*PART\ndisk\n7,0,5\n*END\n');
+    let lines = text.split('\n');
+    const document = { uri: { scheme: 'file', fsPath: file, toString: () => 'file:///' + file },
+        version: 1, isDirty: true, isClosed: false, get lineCount() { return lines.length; },
+        lineAt: line => ({ text: lines[line] }) };
+    let documents = [document], builds = 0;
+    const indexes = new WeakMap();
+    const read = createDocumentSource(() => documents, async doc => {
+        let cached = indexes.get(doc);
+        if (cached?.version === doc.version) return cached.index;
+        const index = new BlockIndex(file);
+        index.buildIndex(doc.lineCount, line => doc.lineAt(line).text);
+        indexes.set(doc, { index, version: doc.version }); builds++;
+        return index;
+    });
+    const reads = [];
+    const source = request => { if (request.action === 'lines') reads.push(request); return read(request); };
+    return { root, file, document, source, reads, builds: () => builds,
+        edit: text => { lines = text.split('\n'); document.version++; },
+        editCharacter: (line, character, text) => {
+            const cached = indexes.get(document);
+            lines[line] = lines[line].slice(0, character) + text + lines[line].slice(character + text.length);
+            document.version++;
+            assert(cached.index.updateIndex({ startLine: line, endLine: line, startCharacter: character,
+                endCharacter: character + text.length }, text, lines.length, line => lines[line]));
+            cached.version = document.version;
+        },
+        reopen: () => { document.isClosed = true; documents = [{ ...document, isClosed: false,
+            version: 1, lineCount: lines.length }]; } };
+}
+
 describe('versioned live document source', function() {
     this.timeout(60000);
     const cleanup = [];
     afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
-    function fixture(text) {
-        const root = temporary(path.join(os.tmpdir(), 'dynasense-live-source-'));
-        const file = path.join(root, 'main.k');
-        fs.writeFileSync(file, '*KEYWORD\n*PART\ndisk\n7,0,5\n*END\n');
-        let lines = text.split('\n');
-        const document = { uri: { scheme: 'file', fsPath: file, toString: () => 'file:///' + file },
-            version: 1, isDirty: true, isClosed: false, get lineCount() { return lines.length; },
-            lineAt: line => ({ text: lines[line] }) };
-        let documents = [document], builds = 0;
-        const indexes = new WeakMap();
-        const read = createDocumentSource(() => documents, async doc => {
-            let cached = indexes.get(doc);
-            if (cached?.version === doc.version) return cached.index;
-            const index = new BlockIndex(file);
-            index.buildIndex(doc.lineCount, line => doc.lineAt(line).text);
-            indexes.set(doc, { index, version: doc.version }); builds++;
-            return index;
-        });
-        const reads = [];
-        const source = request => { if (request.action === 'lines') reads.push(request); return read(request); };
-        return { root, file, document, source, reads, builds: () => builds,
-            edit: text => { lines = text.split('\n'); document.version++; },
-            editCharacter: (line, character, text) => {
-                const cached = indexes.get(document);
-                lines[line] = lines[line].slice(0, character) + text + lines[line].slice(character + text.length);
-                document.version++;
-                assert(cached.index.updateIndex({ startLine: line, endLine: line, startCharacter: character,
-                    endCharacter: character + text.length }, text, lines.length, line => lines[line]));
-                cached.version = document.version;
-            },
-            reopen: () => { document.isClosed = true; documents = [{ ...document, isClosed: false,
-                version: 1, lineCount: lines.length }]; } };
-    }
+    it('reads unsaved numeric tails across pages and discards a stale document revision', async () => {
+        const { createByteFormatScanner } = require('../../out/core/diagnostics/lightweightFormatScanner');
+        const f = fixture(['*ELEMENT_MASS', ...Array(260).fill('1'.padStart(40)), '0'.padStart(45)].join('\n'));
+        const source = new LiveFileSource(f.source);
+        const first = await source.structure(f.file, {});
+        const scanner = createByteFormatScanner();
+        assert.equal(await source.scanFormats(f.file, first, scanner), true);
+        assert.deepStrictEqual(scanner.finish().issues.map(i => [i.line, i.startChar]), [[261, 44]]);
+        f.edit('*ELEMENT_MASS\n' + '0'.padStart(40));
+        await assert.rejects(source.scanFormats(f.file, first, scanner), { name: 'ScanChangedError' });
+        const latest = await source.structure(f.file, {});
+        const corrected = createByteFormatScanner();
+        await source.scanFormats(f.file, latest, corrected);
+        assert.deepStrictEqual(corrected.finish().issues, []);
+    });
     it('reuses the document block owner and rejects edits and reopened instances', async () => {
         const f = fixture('*KEYWORD\n*PART\nlive\n8,0,5\n*END\n');
         const source = new LiveFileSource(f.source);

@@ -57,6 +57,21 @@ export class LiveFileSource {
         if ((await this.signature(filePath)).sourceRevision !== signature.sourceRevision) throw this.changed();
         return result;
     };
+    scanFormats = async (filePath, index, scanner, token) => {
+        const revision = index.documentRevision;
+        const signature = await this.signature(filePath);
+        if (signature.sourceRevision !== revision) throw this.changed();
+        for (let offset = 0; offset < signature.lineCount;) {
+            const page = await this.read({ action: 'lines', filePath, revision, offset, endLine: signature.lineCount - 1 }, token);
+            if (page.state === 'limited') return false;
+            if (page.state !== 'live') throw this.changed();
+            for (const row of page.rows) scanner.acceptLineBuffer(Buffer.from(row.text), row.line);
+            if (page.complete) break;
+            if (page.next <= offset) throw new Error('Document cursor did not advance');
+            offset = page.next;
+        }
+        return true;
+    };
     blockText = async (block: any, options: any = {}) => {
         const parts = [];
         const limit = options.maxBytes ?? 8 * 1024 * 1024;

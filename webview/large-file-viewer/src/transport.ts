@@ -8,6 +8,7 @@ import {
     LargeFileNavigateRequestType,
     LargeFileQueryFieldRequest,
     LargeFileReadyRequest,
+    ViewerColors, ViewerColorsChanged,
     LargeFileReloadRequest,
     LargeFileSearchRequestType,
     LargeFileSearchStepRequestType,
@@ -39,6 +40,17 @@ function acquireApi(): VsCodeApi {
 export function createLargeFileViewerTransport(api: VsCodeApi = acquireApi()): LargeFileViewerTransport {
     const messenger = new Messenger(api);
     messenger.start();
+    let generation = 0;
+    async function refreshColors() {
+        const current = ++generation;
+        const colors = await messenger.sendRequest(ViewerColors, HOST_EXTENSION, document.body.dataset.vscodeThemeId || '');
+        if (current !== generation) return;
+        for (const key of ['keyword', 'comment', 'number', 'parameter', 'path'])
+            document.body.style.setProperty('--deck-' + key, colors[key] || '');
+    }
+    messenger.onNotification(ViewerColorsChanged, refreshColors);
+    new MutationObserver(refreshColors).observe(document.body, { attributes: true, attributeFilter: ['data-vscode-theme-id'] });
+    void refreshColors();
     const request = <P, R>(type: any, payload: P) =>
         messenger.sendRequest(type, HOST_EXTENSION, payload) as Promise<R>;
     return {

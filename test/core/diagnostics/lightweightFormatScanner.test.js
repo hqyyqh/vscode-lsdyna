@@ -141,6 +141,118 @@ describe('lightweightFormatScanner solid continuation and numeric column hazards
 });
 
 describe('lightweightFormatScanner mixed mesh formats', () => {
+    it('marks a displaced PID on repeated mass rows in both the editor and project scan', async () => {
+        const rows = ['*ELEMENT_MASS', '$#   eid     nid            mass     pid',
+            '  900001  900001         7.50E-2            0',
+            '  920001  920001         7.50E-2            0'];
+        const base = rows[2].slice(0, 32);
+        rows.push(base, base + '       0', base + '           ', base + '   $        0',
+            '900001,900001,7.50E-2,                       0', ...Array(64).fill(base + '       1'),
+            base + '          123');
+        const file = path.join(makeTempDirectory(path.join(os.tmpdir(), 'element-mass-')), 'mass.k');
+        fs.writeFileSync(file, rows.join('\r\n'));
+        for (const issues of [(await buildFileStructure(file)).formatIssues,
+            (await collectDocumentFormatIssuesAsync(rows.length, i => rows[i])).issues]) {
+            assert.deepStrictEqual(issues.map(i => [i.line, i.startChar, i.endChar, i.field, i.colStart, i.colEnd, i.severity]),
+                [[2, 44, 45, 'PID', 33, 40, 'warning'], [3, 44, 45, 'PID', 33, 40, 'warning'],
+                    [rows.length - 1, 42, 45, 'PID', 33, 40, 'warning']]);
+            assert.match(translateFormatDiagnostics(issues)[0].message, /45.*PID.*33.*40/);
+        }
+    });
+
+    it('uses the selected mass card width and does not apply it to other mass options', () => {
+        for (const [mode, start, end] of [['I10=Y', 37, 46], ['LONG=Y', 61, 80]]) {
+            const rows = ['*KEYWORD ' + mode, '*ELEMENT_MASS_NODE_SET', '1'.padStart(end), '2'.padStart(end + 1)];
+            assert.deepStrictEqual(scanString(rows.join('\n')).issues.map(i => [i.line, i.colStart, i.colEnd]),
+                [[3, start, end]]);
+        }
+        assert.deepStrictEqual(scanString('*ELEMENT_MASS_PART\n' + '1'.padStart(56)).issues, []);
+    });
+
+    it('handles numeric tails by physical card, including late real pairs and an occupied final field', () => {
+        const rows = ['*DEFINE_CURVE', '         1', ...Array(70).fill('1'.padStart(20) + '2'.padStart(20)),
+            ' '.repeat(40) + '-2.5D-03', ' '.repeat(37) + '1.2E-5', ' '.repeat(40) + '+.1-3',
+            '*ELEMENT_BEAM', ' '.repeat(80) + '8', '*DATABASE_POWER_SPECTRAL_DENSITY',
+            ' '.repeat(39) + '1   3', ' '.repeat(40) + '   $ 1234', ' '.repeat(38) + '&x',
+            '1,2,3,4,                         12345', ' '.repeat(40) + '&param', '*TITLE', ' '.repeat(40) + '2'];
+        const issues = scanString(rows.join('\n')).issues;
+        assert.deepStrictEqual(issues.map(i => [i.line, i.startChar, i.endChar, i.field]), [
+            [72, 40, 48, 'O1'], [73, 40, 43, 'O1'], [74, 40, 45, 'O1'], [76, 80, 81, 'LOCAL'], [78, 43, 44, undefined],
+        ]);
+    });
+
+    it('uses nested INCLUDE formats, intersects conflicting occurrences and isolates shared file caches', async () => {
+        const { createProjectIndexer } = require('../../../out/core/project/projectIndexer');
+        const dir = makeTempDirectory(path.join(os.tmpdir(), 'input-mode-'));
+        const child = path.join(dir, 'child.k');
+        fs.writeFileSync(child, '*ELEMENT_MASS\n' + '1'.padStart(45) + '\n*ELEMENT_MASS-\n' + '2'.padStart(45));
+        fs.writeFileSync(path.join(dir, 'sub.k'), '*INCLUDE\nchild.k\n');
+        const indexer = createProjectIndexer();
+        for (const [name, text, lines] of [
+            ['long', '*INCLUDE+\nsub.k', [3]], ['both', '*INCLUDE+\nsub.k\n*INCLUDE-\nchild.k', [3]],
+            ['standard', '*INCLUDE\nsub.k', [1, 3]], ['i10', '*KEYWORD I10=Y\n*INCLUDE\nsub.k', [3]],
+        ]) {
+            const root = path.join(dir, name + '.k');
+            fs.writeFileSync(root, text + '\n*END\n');
+            const snapshot = await indexer.buildProjectIndex(root);
+            assert.deepStrictEqual(snapshot.fileIndexes.get(child).formatIssues?.map(i => i.line), lines, name);
+        }
+    });
+
+});
+
+describe('physical format layouts', () => {
+    it('derives numeric boundaries from read slots and leaves gaps and text open', () => {
+        const { numericGrid } = require('../../../out/core/diagnostics/formatLayout');
+        const first = { n: 'ITEM', p: 0, w: 7, t: 'integer' };
+        const last = { n: 'SCALE', p: 7, w: 12, t: 'real' };
+        assert.deepStrictEqual(numericGrid([first, last]).bounds, [0, 7, 19]);
+        assert.deepStrictEqual(numericGrid([{ ...first, n: 'OTHER', w: 11 }]).labels, ['OTHER']);
+        assert.equal(numericGrid([first, { ...last, p: 9 }]), undefined);
+        assert.equal(numericGrid([first, { ...last, t: 'string' }]), undefined);
+    });
+
+    it('advances optional rows and counted continuations after the scan prefix, including free format', async () => {
+        const rows = ['*BOUNDARY_AMBIENT', ...Array(65).fill('1,2,1,0'), '1,2,4,0', '$ LCID',
+            '1'.padStart(21), '1'.padStart(40), '*SECTION_SHELL', '1,2,1,129,0,0,1,0',
+            '1,1,1,1', ...Array(16).fill('1,1,1'), '1'.padStart(81), '1'.padStart(81)];
+        const file = path.join(makeTempDirectory(path.join(os.tmpdir(), 'card-order-')), 'conditional.k');
+        fs.writeFileSync(file, rows.join('\r\n'));
+        for (const issues of [(await buildFileStructure(file, { highWaterMark: 37 })).formatIssues,
+            (await collectDocumentFormatIssuesAsync(rows.length, i => rows[i])).issues]) {
+            assert.deepStrictEqual(issues.map(i => [i.line, i.field, i.colEnd]),
+                [[68, 'LCID2', 20], [rows.length - 2, 'Bi', 80], [rows.length - 1, 'SETYP', 80]]);
+        }
+    });
+
+    it('reports the extra column when an exponent pushes the final node constraints to the right', () => {
+        const row = '       1             0.0             1.0          -2.5E-3       0       0';
+        const aligned = row.slice(0, 40) + row.slice(41);
+        const { issues } = scanString(['*NODE', row, aligned, aligned + ' $ 1 2 3'].join('\n'));
+        assert.deepStrictEqual(issues.map(i => [i.line, i.startChar, i.endChar, i.colEnd]), [[1, 72, 73, 72]]);
+    });
+
+    it('keeps parameters local and intersects occurrences before applying the cap', () => {
+        const row = '&eid'.padStart(8) + '0'.padStart(37);
+        const rows = ['*ELEMENT_MASS', ...Array(30).fill(row), '*ELEMENT_MASS-', row,
+            ' '.repeat(32) + ' $ abc  1234', '1, 2, 3, ' + '1'.padStart(42)];
+        const result = scanString(rows.join('\n'), { modes: ['standard', 'long'] });
+        assert.deepStrictEqual(result.issues.map(i => i.line), [32]);
+        assert.equal(result.omittedCount, 0);
+    });
+
+    it('keeps the same byte range before Chinese UTF-8 and GBK comments', () => {
+        for (const bytes of [Buffer.from('载荷'), Buffer.from('d4d8bac9', 'hex')]) {
+            const scan = createByteFormatScanner();
+            scan.acceptLineBuffer(Buffer.from('*ELEMENT_MASS'), 0);
+            scan.acceptLineBuffer(Buffer.concat([Buffer.from('1'.padStart(45) + ' $ '), bytes]), 1);
+            scan.acceptLineBuffer(Buffer.concat([bytes, Buffer.from('1'.padStart(45))]), 2);
+            assert.deepStrictEqual(scan.finish().issues.map(i => [i.line, i.startChar, i.endChar]), [[1,44,45]]);
+        }
+    });
+});
+
+describe('solid card order', () => {
     const solid = [
         '20870408 2000026',
         '2030069920299822203020252030203720281308202807712028080520280800       0       0',
